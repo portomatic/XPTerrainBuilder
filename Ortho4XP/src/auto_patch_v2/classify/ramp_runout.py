@@ -346,6 +346,7 @@ def mint_ramp_runouts(cl, airport, law: Law, rules: Rules, pm_base, z_base
     frame = getattr(airport, "frame", None)
     if dem is None or frame is None or pm_base is None or z_base is None:
         return cl, rep
+    to_ll = frame.transformers()[1]
     feet = ramp_feet(airport, law, frame.entry())
     rep["feet"] = len(feet)
     if not feet:
@@ -368,7 +369,6 @@ def mint_ramp_runouts(cl, airport, law: Law, rules: Rules, pm_base, z_base
     lead_z = np.array([float(z_base[v]) for v in lead_v], dtype=float)
     occupied = unary_union([Polygon(c.ring, c.holes) for c in cl.cells] + [landings])
     cells = list(cl.cells)
-    to_ll = frame.transformers()[1]
     from ..law.tables import airside_stage_roles
     air = frozenset(airside_stage_roles(law))
     for f in feet:

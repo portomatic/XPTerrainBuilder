@@ -828,3 +828,18 @@ def test_a_step_from_a_face_onto_the_dem_is_marked_an_upper_bound():
     edge, dem = {"lat": 1.0, "lon": 2.0}, {"lat": 1.0, "lon": 2.1}
     roadstep._mark_face_edges([edge, dem], seq)
     assert edge.get("face_edge") is True and "face_edge" not in dem
+
+
+def test_edges_list_a_road_that_leaves_the_patch_off_the_ground(tmp_path, monkeypatch):
+    """Every exit over the bar, not the worst step of the road: a road at
+    grade at the edge is none (owner 2026-12-12T13:41Z)."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools" / "harness"))
+    import drawn_roads as DR
+    import roadstep
+    patch = _face_patch(tmp_path / "faces.osm")
+    road = ("w", "service", [_ll(0.0, 0.0), _ll(150.0, 0.0)], False)
+    monkeypatch.setattr(DR, "road_lines", lambda *_a, **_k: [road])
+    site = ("s", LAT, LON, 200.0)
+    rows = roadstep.edge_rows(str(patch), site, "", {}, dem=lambda _la, _lo: 97.0)
+    assert [(r["way"], r["off_m"], r["ref"]) for r in rows] == [("w", 3.0, "pav1")]
+    assert roadstep.edge_rows(str(patch), site, "", {}, dem=lambda _la, _lo: 99.8) == []

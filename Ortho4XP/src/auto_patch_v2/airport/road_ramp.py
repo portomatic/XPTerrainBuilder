@@ -892,6 +892,53 @@ def _route_cap(items: _t.Sequence[tuple[float, int]], floor_of: _t.Mapping[int, 
     return max(follow, cap) if run > cap + 1e-9 else cap
 
 
+def _runs_on_past(pm: PlanarMap, all_ways: _t.Mapping[int, _t.Any],
+                  by_route: _t.Mapping[int, _t.Sequence[tuple[float, int]]], lane: float
+                  ) -> _t.Callable[[int, int], bool]:
+    """``(route, which end)`` -> whether the mapped road GOES ON PAST THE
+    PATCH'S EDGE there: a lane width beyond the route's last vertex its way,
+    or another way leaving the way's own end node, stands on no face.  Such an
+    end is no end of the road: a ramp keeps its design grade over it and the
+    road runs on outside (owner RULINGS 2026-12-12d;
+    ``classify/pad_road_exit.extend_graded_roads``)."""
+    memo: dict = {}
+    cover: list = []
+    at_node: dict[tuple, list] = {}
+
+    def node(w, k: int) -> tuple[float, float]:
+        return (round(float(w.xy[k][0]), 1), round(float(w.xy[k][1]), 1))
+
+    def open_ground(w, s: float) -> bool:
+        if not float(w.s[0]) <= s <= float(w.s[-1]):
+            return False
+        if not cover:
+            from shapely.prepared import prep
+            from ..geom.coverage import coverage_polygon
+            cover.append(prep(coverage_polygon(pm)))
+        return not cover[0].covers(w.line.interpolate(s))
+
+    def leaves(w, s: float, k: int) -> bool:
+        if float(w.s[0]) <= s <= float(w.s[-1]):
+            return open_ground(w, s)
+        if not at_node:
+            for q in all_ways.values():
+                for i in range(len(q.s)):
+                    at_node.setdefault(node(q, i), []).append((q, float(q.s[i])))
+        return any(q is not w and (open_ground(q, t - lane) or open_ground(q, t + lane))
+                   for q, t in at_node[node(w, k)])
+
+    def runs_on(r: int, end: int) -> bool:
+        if (r, end) not in memo:
+            w, lo, hi = all_ways.get(r), by_route[r][0][0], by_route[r][-1][0]
+            # a route of one section (the patch's edge at its first station)
+            # leaves by either end
+            memo[r, end] = w is not None and any(
+                leaves(w, s, k) for k, s in ((0, lo - lane), (-1, hi + lane))
+                if (k == 0) == (end == 0) or hi - lo <= lane)
+        return memo[r, end]
+    return runs_on
+
+
 def _carried_on_end(adj, frame, route_end, by_route, lane: float):
     """#2090 B7: the road's-end reader of a DECK END's ramp — ``route_end``,
     but ``None`` (no end) where any vertex of that route end's group (the
@@ -1176,16 +1223,18 @@ def road_ramp_targets(pm: PlanarMap, law: Law, airport: Airport,
             return seeds[v]
         return floor_of.get(v)
 
+    runs_on = _runs_on_past(pm, ways, by_route, lane)
+
     def _route_end(v: int) -> tuple | None:
         """(route, which end) where ``v`` stands within a lane width of its
-        route's first or last station — ``reach_contacts``' END."""
+        route's first or last station — ``reach_contacts``' END; ``None``
+        where the road goes on past the patch's edge (:func:`_runs_on_past`)."""
         f_ = frame.get(v)
         items = by_route.get(f_[0]) if f_ is not None else None
         if not items:
             return ("", v)
-        if f_[1] - items[0][0] <= lane:
-            return (f_[0], 0)
-        return (f_[0], 1) if items[-1][0] - f_[1] <= lane else None
+        end = 0 if f_[1] - items[0][0] <= lane else 1 if items[-1][0] - f_[1] <= lane else None
+        return None if end is None or runs_on(f_[0], end) else (f_[0], end)
 
     design = float(rc.ramp_grade)
     # #2090 B7 (RULINGS 2026-11-14e): a deck end's ramp follows its road to

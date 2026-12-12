@@ -968,35 +968,32 @@ def _build(icao: str, inputs: Inputs, out_dir: str | Path, config: Config | None
         _say(f"[{icao}] {_line}", out)
     pm = with_released_roads(pm, (design_rep.reach_seed or {}).get(_CP) or {})
     _late_report: dict | None = None
-    _last = None
-    from ..airport.ramp_feet import ramp_feet
-    if cl_gaps is not None or ramp_feet(airport, law, airport.frame.entry()):
-        # THE LAST STAGE: the full map through THIS build's own prefix, the followers solved
-        # against constants.  Everything below reads the full map.
-        t = time.perf_counter()
-        _pulse.tick("the last stage: the ramp feet's run-outs and the car lots")
-        from .late_stage import run_last_stages
-        _base_rep = design_rep
-        # the last stage re-mints the held registry (its own prefix run): the
-        # base solve's hold report is carried over it (``model.platform``)
-        from ..model.platform import install_hold_report
-        from .late_records import LateRecords
-        _late_records = LateRecords(
-            fc, {"airport": pre.keys.get("airport"), "rules": _fc_in.get("rules"),
-                 "options": fc.digest(cfg.options)},
-            identity(pre.keys.get("pm"), _solved.digest), law, cfg.options)
-        # the late derives' heartbeat names THEIR work (#2044)
-        derive.kw["heartbeat"] = "the last stage: the late map, shapes and constraints"
-        _late_base_pm = pm
-        with _clocks.collecting() as _late_clk:
-            _last = run_last_stages(
-                cl_gaps if cl_gaps is not None else cl, airport, law, derive,
-                {"pm": pm, "z": sol.z, "pin_yield": _pin_yield,
-                 "hard_conflict": hard_conflict, "cs": cs,
-                 "group_seat": (_base_rep.reach_seed or {}).get("group_seat")},
-                rules=load_rules(), options=cfg.options,
-                out=lambda m: _say(f"[{icao}] {m}", out), records=_late_records)
-        _solve_clk.extend(_late_clk)
+    # THE LAST STAGE: the full map through THIS build's own prefix, the followers solved
+    # against constants.  Everything below reads the full map.
+    t = time.perf_counter()
+    _pulse.tick("the last stage: the run-outs and the car lots")
+    from .late_stage import run_last_stages
+    _base_rep = design_rep
+    # the last stage re-mints the held registry (its own prefix run): the
+    # base solve's hold report is carried over it (``model.platform``)
+    from ..model.platform import install_hold_report
+    from .late_records import LateRecords
+    _late_records = LateRecords(
+        fc, {"airport": pre.keys.get("airport"), "rules": _fc_in.get("rules"),
+             "options": fc.digest(cfg.options)},
+        identity(pre.keys.get("pm"), _solved.digest), law, cfg.options)
+    # the late derives' heartbeat names THEIR work (#2044)
+    derive.kw["heartbeat"] = "the last stage: the late map, shapes and constraints"
+    _late_base_pm = pm
+    with _clocks.collecting() as _late_clk:
+        _last = run_last_stages(
+            cl_gaps if cl_gaps is not None else cl, airport, law, derive,
+            {"pm": pm, "z": sol.z, "pin_yield": _pin_yield,
+             "hard_conflict": hard_conflict, "cs": cs,
+             "group_seat": (_base_rep.reach_seed or {}).get("group_seat")},
+            rules=load_rules(), options=cfg.options,
+            out=lambda m: _say(f"[{icao}] {m}", out), records=_late_records)
+    _solve_clk.extend(_late_clk)
     if _last is not None:
         pm, sol, _late = _last
         install_hold_report(pm.registries.held, _base_rep.hold_report)

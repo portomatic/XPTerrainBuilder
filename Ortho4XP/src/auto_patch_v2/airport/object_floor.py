@@ -648,6 +648,9 @@ def read_object_floors(objects: _t.Sequence[_obj8.PlacedObject], cache: _obj8.Re
                                tuple(p.id for p in covers), zero, fz, foot, faces, (note,),
                                seats, rim_tops=tops))
     out = _deepest(_share_lift(out, notes), law, notes)
+    # RULINGS 2026-12-12l: a walled pit's cut follows its open road decks
+    from .pit_decks import open_deck_floors
+    out += open_deck_floors(out, placed, cache, law, ground, notes)
     # #1918: a floor whose own row the terrain reading leaves out of the
     # DSF is hidden like A7's shell -- it owns no ground (:func:`owns_ground`)
     from .ground_shell import hidden_by_pack

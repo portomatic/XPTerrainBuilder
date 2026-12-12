@@ -261,11 +261,13 @@ def _pad_terraces(terraces) -> dict[str, frozenset]:
 
 def _runouts(classification) -> dict[str, tuple]:
     """``PlanarMap.ramp_runouts`` from the cells ``classify/ramp_runout``
-    minted (issue #669): ref -> ``(x0, y0, dx, dy, z0)``."""
+    minted (issue #669): ref -> ``(x0, y0, dx, dy, z0)``; a mapped road run on
+    past the patch's edge (``classify/pad_road_exit``) -> ``()``."""
+    from ..classify.pad_road_exit import ROAD_RUN
     from ..classify.ramp_runout import runout_of
     out = {}
     for c in classification.cells:
-        r = runout_of(c)
+        r = () if c.evidence.get(ROAD_RUN) else runout_of(c)
         if r is not None:
             out[str(c.ref)] = r
     return out

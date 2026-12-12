@@ -2900,7 +2900,7 @@ def replay_problem(pkl: Path, resume: str, drop: list[str],
         cl, airport, law, _derive, late["base"],
         out=lambda m: print(f"[{icao}] {m}"), **late.get("solve_kw", {}))
     if got is None:
-        raise SystemExit("--late-from: no ramp foot runs out and no car lot: the base is "
+        raise SystemExit("--late-from: nothing runs out and no car lot: the base is "
                          "the whole map")
     pm_l, sol, lrep = got
     held.update(pm=pm_l, cs=lrep["cs"], cl=lrep["cl"], stage1=None,

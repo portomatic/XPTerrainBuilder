@@ -1,6 +1,6 @@
 """THE LAST STAGES, ORCHESTRATED (spec §55 (4); issue #669, #2114): the
-ramp-foot run-outs, then the car lots, each solved against every level the
-base gave.
+run-outs (a graded road past the patch's edge, a ramp's foot), then the car
+lots, each solved against every level the base gave.
 
 ORDER.  The map WITHOUT car lots and group pads is built and solved (the BASE:
 every mapped road, the pad roads included, and the pack pavement pieces are one
@@ -89,8 +89,8 @@ class LateCut:
 def late_cut(cl, airport, law: Law, base_solution: _t.Mapping[str, _t.Any], *,
              rules=None, out: _t.Callable[[str], None] = print,
              lots_only: bool = False, held: _t.Sequence = ()) -> LateCut:
-    """STEP (i) of the module docstring: ``cl`` with the ramp-foot run-outs
-    (or, ``lots_only``, the car lots cut against the solved map and ``held``,
+    """STEP (i) of the module docstring: ``cl`` with the graded roads run on
+    past the patch's edge and the ramp-foot run-outs (or, ``lots_only``, the car lots cut against the solved map and ``held``,
     the polygons of the late cells cut before them,
     ``pipeline/car_lot_stage``)."""
     if rules is None:
@@ -102,9 +102,19 @@ def late_cut(cl, airport, law: Law, base_solution: _t.Mapping[str, _t.Any], *,
         from .car_lot_stage import car_lot_cut
         cl_cut, cut = car_lot_cut(cl, pm_base, law, rules, held)
     else:
-        # the ramp foot runs out at road grade to raw DEM (14c (5), #669)
+        # every graded road runs on from the patch's edge to its ground
+        # (owner 2026-12-12d), then the ramp foot runs out at road grade to
+        # raw DEM (14c (5), #669)
+        from ..classify.pad_road_exit import extend_graded_roads
         from ..classify.ramp_runout import mint_ramp_runouts
-        cl_cut, runouts = mint_ramp_runouts(cl, airport, law, rules, pm_base, z_base)
+        cl_run, roads = extend_graded_roads(cl, airport, law, rules, pm_base, z_base)
+        out(f"LAST STAGE graded roads run on (12-12d): "
+            f"{ {k: v for k, v in roads.items() if k != 'list'} }")
+        to_ll = airport.frame.transformers()[1] if roads["list"] else None
+        for x, y, level, ground in roads["list"]:
+            out("    a graded road leaves the patch at %.6f,%.6f: " % to_ll(x, y)
+                + f"{level:.2f} over ground at {ground:.2f}")
+        cl_cut, runouts = mint_ramp_runouts(cl_run, airport, law, rules, pm_base, z_base)
         out(f"LAST STAGE ramp-foot run-outs (14c (5)): "
             f"{ {k: v for k, v in runouts.items() if k != 'list'} }")
         for line in runouts["list"]:
@@ -359,15 +369,15 @@ def run_last_stages(cl, airport, law: Law, derive: _t.Callable[[_t.Any], tuple],
                     records: _t.Any = None, **solve_kw) -> "tuple[_t.Any, _t.Any, dict] | None":
     """THE LAST STAGES, ON ONE MAP (#2206; owner 2026-11-21: "we shouldn't be
     rerunning that long complex calculation more than once per airport"):
-    THE RAMP-FOOT RUN-OUTS (issue #669; only where the base's levels leave a
-    foot off the ground), then THE CAR LOTS (#2114 round 2,
+    THE RUN-OUTS (issue #669, owner 2026-12-12d; only where the base's levels
+    leave a ramp's foot, or a road at the patch's edge, off the ground), then THE CAR LOTS (#2114 round 2,
     ``pipeline/car_lot_stage``) — in that order, each solved against
     every level the stages before it gave.
 
-    ``None``: no foot runs out and the airport has no car lot.
+    ``None``: nothing runs out and the airport has no car lot.
 
-    BOTH CUTS READ THE BASE: the run-outs by the ramp feet's levels
-    (``classify/ramp_runout``); the car lots against the
+    BOTH CUTS READ THE BASE: the run-outs by its levels
+    (``classify/pad_road_exit``, ``classify/ramp_runout``); the car lots against the
     base map's faces and the cells the cut before them minted
     (``car_lot_cut``'s ``held``).  So the full classification is known
     before any late solve, and the caller's prefix runs ONCE on it
@@ -381,6 +391,7 @@ def run_last_stages(cl, airport, law: Law, derive: _t.Callable[[_t.Any], tuple],
     prefix's.  The car lots' stage reads the rows standing under its
     constants (the stage before it's ``cs_full``, or ``base_solution
     ["cs"]`` with no stage before it)."""
+    from ..classify.pad_road_exit import ROAD_RUN
     from .car_lot_stage import lot_cells
     lots = lot_cells(cl)
     plain = _dc.replace(cl, cells=tuple(c for c in cl.cells if not is_car_lot_ref(c.ref)))
@@ -393,8 +404,8 @@ def run_last_stages(cl, airport, law: Law, derive: _t.Callable[[_t.Any], tuple],
     cuts: list[tuple[str, LateCut, dict]] = []
     cl_x = plain
     strips = _cut(plain, "runouts")
-    if any(c.evidence.get("ramp_runout") for c in strips.cl.cells):
-        out("LAST STAGE, the ramp-foot run-outs, cut off the base (14c (5))")
+    if any(c.evidence.get("ramp_runout") or c.evidence.get(ROAD_RUN) for c in strips.cl.cells):
+        out("LAST STAGE, the run-outs, cut off the base (14c (5), 12-12d)")
         cuts.append(("runouts", strips, {}))
         cl_x = strips.cl
     if lots:

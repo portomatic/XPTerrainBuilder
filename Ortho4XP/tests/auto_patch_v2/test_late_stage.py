@@ -217,29 +217,25 @@ def test_a_ceiling_between_two_unknowns_is_widened_by_the_floor_and_one_on_a_con
         assert som.stage_head(r).endswith(r[r.index("("):])   # the text is kept
 
 
-def test_the_build_enters_the_last_stage_once_and_only_with_a_last_stage_cell():
-    """Spec §55 (9) THE NO-OP IS STRUCTURAL: ``pipeline/build.build`` enters
-    the last stage (``run_last_stages`` — the pad roads of #609, the car lots) at ONE site, under the one condition that the classification
-    carried a last-stage cell (``gap_free(cl)`` is not ``None``) — and
-    ``gap_free`` of a classification without one is ``None``."""
+def test_the_build_enters_the_last_stage_once_at_every_airport():
+    """Spec §55 (9), owner RULINGS 2026-12-12d: ``pipeline/build.build`` enters
+    the last stage (``run_last_stages``: the graded roads' runs, the ramp
+    feet's, the car lots) at ONE site, under NO condition -- a road may leave
+    any airport's patch off its ground; with nothing to do it answers ``None``."""
     import ast
     import importlib
     import inspect
     _build = importlib.import_module("auto_patch_v2.pipeline.build")
-    tree = ast.parse(inspect.getsource(_build))
     calls, guarded = [], []
 
     def walk(node, under):
         for child in ast.iter_child_nodes(node):
-            u = under
-            if isinstance(child, ast.If) and "cl_gaps is not None" in ast.unparse(child.test):
-                u = True
             if isinstance(child, ast.Call) and getattr(child.func, "id", "") == "run_last_stages":
                 calls.append(child)
-                guarded.append(u)
-            walk(child, u)
-    walk(tree, False)
-    assert len(calls) == 1 and guarded == [True]
+                guarded.append(under)
+            walk(child, under or isinstance(child, ast.If))
+    walk(ast.parse(inspect.getsource(_build)), False)
+    assert len(calls) == 1 and guarded == [False]
     src = inspect.getsource(_build._build)          # build's body (#2206 step 3)
     assert "cl_gaps, _cl_base = None, gap_free(cl)" in src
     plain = types.SimpleNamespace(cells=(

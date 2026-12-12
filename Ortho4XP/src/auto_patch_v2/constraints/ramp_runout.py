@@ -15,7 +15,12 @@ patch's edge at the foot (``dem0`` the ground there): at the design grade
 the foot's offset over its ground where the ground falls away.  Absolute: the strip's start is a
 constant of the stage, so the row can pull nothing standing.  The road's
 own caps (the role's hard longitudinal cap, 10 %) stay; where a standing
-face stops the strip short, they steepen it."""
+face stops the strip short, they steepen it.
+
+A MAPPED ROAD RUN ON PAST THE PATCH'S EDGE (``classify/pad_road_exit``; owner
+RULINGS 2026-12-12d) takes the SAME row, its axis its own edges
+(:func:`_road_run_rows`): ``s`` is the distance walked along the road from the
+nearest standing vertex, ``z0`` / ``dem0`` that vertex's."""
 from __future__ import annotations
 
 import dataclasses as _dc
@@ -24,7 +29,7 @@ import typing as _t
 from ..geom import exact
 from ..geom.ramp_profile import axis_ground, lead_section, strip_level
 from ..law import Law
-from ..model.constraints import Band, ConstraintSet, Diff, Linear, Source
+from ..model.constraints import Band, ConstraintSet, Diff, Linear, Pin, Source
 from ..model.planar import PlanarMap, face_vertex_set, is_lead_face
 from ..geom.ramp_profile import ramp_delta
 
@@ -68,10 +73,13 @@ def runout_rows(planar: PlanarMap, law: Law, cs: ConstraintSet,
     levels = levels or {}
     F = planar.faces
     seen: set[int] = set()
-    rows = []
+    roads = [f for f in F.values()
+             if f.role == "service_road" and runs.get(str(f.ref)) == ()]
+    rows = _road_run_rows(planar, law, roads, levels, g)
+    rep["faces"] += len(roads)
     for f in F.values():
         r = runs.get(str(f.ref))
-        if r is None or f.role != "service_road":
+        if not r or f.role != "service_road":
             continue
         rep["faces"] += 1
         x0, y0, dx, dy, z0, d0 = r
@@ -101,6 +109,30 @@ def runout_rows(planar: PlanarMap, law: Law, cs: ConstraintSet,
         return cs, rep
     rows, rep["clamped"] = _within_caps(rows, cs, levels)
     return _dc.replace(cs, linears=tuple(cs.linears) + tuple(rows)), rep
+
+
+def _road_run_rows(planar: PlanarMap, law: Law, roads: _t.Sequence,
+                   levels: _t.Mapping[int, float], g: float) -> list[Linear]:
+    """The profile row of every free vertex of the mapped roads run on past
+    the patch's edge (module doc): off the NEAREST standing vertex along the
+    road -- the road it leaves, or a surface it is welded to on the way."""
+    from ..law.tables import is_rigid_role
+    from .frontage_ramp import _walk
+    F, V = planar.faces, planar.vertices
+    nodes = {v: str(f.ref) for f in roads for v in face_vertex_set(planar, f)}
+    start = {v: (0.0, (v,)) for v in nodes if v in levels and V[v].dem_z is not None}
+    if not start:
+        return []
+    rows = []
+    for v, (s, (a,)) in sorted(_walk(planar, start, set(nodes)).items()):
+        if v in levels or V[v].dem_z is None or any(
+                q in F and is_rigid_role(law, F[q].role) for q in V[v].incident_faces):
+            continue
+        z0 = float(levels[a])
+        t = z0 + ramp_delta(float(V[v].dem_z), z0, float(V[a].dem_z), g, s)
+        rows.append(Linear(((v, 1.0),), t, t,
+                           Source(GEN, RUNOUT_RULING, (f"vertex:{v}", nodes[v], f"from:{a}"))))
+    return rows
 
 
 def _within_caps(rows: list, cs: ConstraintSet, levels: _t.Mapping[int, float]
@@ -481,16 +513,20 @@ def runout_exempt(rows: list, planar: PlanarMap) -> tuple[list, int]:
     # profile rows are the road-grade profile of every vertex it holds —
     # MEASURED (KCLT, ``runout:1``): the §37 target off the DEM held the
     # strip's mid vertex 1.9 m under its run-out profile
-    runouts = {**planar.registries.landing_runouts,
-               **(getattr(planar, "ramp_runouts", None) or {})}
+    late = getattr(planar, "ramp_runouts", None) or {}
+    runouts = {**planar.registries.landing_runouts, **late}
     from .road_ramp import GEN as _ROAD_RAMP
     if not runouts:
         return rows, 0
-    held = {v for f in planar.faces.values() if str(f.ref) in runouts
+    held = {v: str(f.ref) in late for f in planar.faces.values() if str(f.ref) in runouts
             for v in face_vertex_set(planar, f)}
     if not held:
         return rows, 0
-    out = [r for r in rows if not (r.source.generator == _ROAD_RAMP
-                                   and all(v in held for v in _row_vs(r)))]
+    # a §37 (9) join on the LAST stage's run-out stays in the set: that stage
+    # releases it and records the yield (``late_stage.follower_join_yields``),
+    # so the core's ribbon takes the level the run-out solves to
+    out = [r for r in rows if not (
+        r.source.generator == _ROAD_RAMP and all(v in held for v in _row_vs(r))
+        and not (isinstance(r, Pin) and held[int(r.v)]))]
     return out, len(rows) - len(out)
 

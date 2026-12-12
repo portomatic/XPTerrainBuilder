@@ -941,7 +941,9 @@ class PlanarMap:
     #: THE RAMP-FOOT RUN-OUTS (issue #669; owner RULINGS 2026-10-14c (5);
     #: ``classify/ramp_runout``): run-out ref -> ``(x0, y0, dx, dy, z0)`` —
     #: where the strip leaves the graded ground at an object ramp's foot,
-    #: its direction of travel and the ground's level there.  Each is the
+    #: its direction of travel and the ground's level there; ``()`` for a
+    #: MAPPED ROAD run on past the patch's edge (``classify/pad_road_exit``,
+    #: owner 2026-12-12d), whose own edges are its axis.  Each is the
     #: last stage's follower (:func:`runout_faces`); its rows are
     #: ``constraints/ramp_runout``'s.
     ramp_runouts: _t.Mapping[str, tuple] = _dc.field(default_factory=dict)
@@ -1476,8 +1478,9 @@ def pad_road_faces(pm) -> list:
 
 
 def runout_faces(pm) -> list:
-    """THE RAMP-FOOT RUN-OUTS' STRIPS (``PlanarMap.ramp_runouts``): minted off
-    the base's solved levels, so the one road the LAST STAGE solves."""
+    """THE RUN-OUTS' FACES (``PlanarMap.ramp_runouts``: a ramp foot's strip, a
+    graded road run on past the patch's edge): minted off the base's solved
+    levels, so the one road the LAST STAGE solves."""
     refs = getattr(pm, "ramp_runouts", None) or {}
     return [f for f in pm.faces.values()
             if f.role == "service_road" and f.ref in refs] if refs else []

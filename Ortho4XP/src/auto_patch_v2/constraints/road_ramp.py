@@ -663,6 +663,8 @@ def reach_seed_rewrite(planar: PlanarMap, law: Law, cs: ConstraintSet,
     # floor of their profiles, so the rim's rows leave after them
     cs, rep["pad_weld"] = pad_weld_release(planar, law, cs)
     rep["welded_join"] = [*rep["welded_join"], *rep["pad_weld"].pop("joins")]
+    cs, joins = run_on_join_release(planar, law, cs)
+    rep["welded_join"] += joins
     # owner RULINGS 2026-10-14n D2 (#709): an apron-edge shelf FILLS, it
     # never cuts — its level rows leave where stage 1's apron stands at or
     # under its ground (``constraints/apron_shelf``)
@@ -677,6 +679,35 @@ def reach_seed_rewrite(planar: PlanarMap, law: Law, cs: ConstraintSet,
     from . import deck_runout as _dr
     cs, rep[_dr.REPORT_KEY] = _dr.runout_rewrite(planar, law, cs, levels)
     return cs, rep
+
+
+def run_on_join_release(planar: PlanarMap, law: Law, cs: ConstraintSet
+                        ) -> tuple[ConstraintSet, list[dict]]:
+    """A ROAD STILL ON ITS RAMP AT THE PATCH'S EDGE IS NOT PINNED TO THE CORE
+    THERE (owner RULINGS 2026-12-12d: "the grading is allowed to extend past the
+    airport boundary where needed to bring roads smoothly to the base
+    terrain").  Where a §37 (9) join's own ramp target stands more than
+    ``[cockpit] visual_m`` off the ribbon, the pin leaves: the road keeps its
+    design grade to the edge, the last stage runs it on
+    (``classify/pad_road_exit``) and the ribbon yields to the level the patch
+    carries (the record, :func:`pad_weld_release`'s form, stage ``"2r"``)."""
+    vis = float(law.tables.emit.cockpit.visual_m)
+    target = {row_vertex(r.source): float(r.hi) for r in cs.linears
+              if r.source.generator == GEN and r.source.ruling == RULING and r.hi is not None}
+    gone = [p for p in cs.pins if p.source.generator == GEN and p.source.ruling == JOIN_RULING
+            and abs(target.get(p.v, float(p.z)) - float(p.z)) > vis]
+    if not gone:
+        return cs, []
+    off = {id(p) for p in gone}
+    return (_dc.replace(cs, pins=tuple(p for p in cs.pins if id(p) not in off)),
+            [_join_record(planar, p, "2r") for p in gone])
+
+
+def _join_record(planar: PlanarMap, p: Pin, stage: str) -> dict:
+    """A released §37 (9) join pin, in the solve's ``pin_yield`` form."""
+    return {"v": int(p.v), "xy": tuple(float(c) for c in planar.vertices[p.v].xy),
+            "pinned_m": round(float(p.z), 4), "z_m": round(float(p.z), 4),
+            "excess_m": 0.0, "stage": stage}
 
 
 def pad_weld_release(planar: PlanarMap, law: Law, cs: ConstraintSet
@@ -710,10 +741,7 @@ def pad_weld_release(planar: PlanarMap, law: Law, cs: ConstraintSet
     out_pins = [p for p in cs.pins if _at(p, JOIN_RULING) and p.v in rim]
     rep["targets"] = len(cs.linears) - len(linears)
     rep["ceilings"] = len(cs.bands) - len(bands)
-    rep["joins"] = [
-        {"v": int(p.v), "xy": tuple(float(c) for c in planar.vertices[p.v].xy),
-         "pinned_m": round(float(p.z), 4), "z_m": round(float(p.z), 4),
-         "excess_m": 0.0, "stage": "2f"} for p in out_pins]
+    rep["joins"] = [_join_record(planar, p, "2f") for p in out_pins]
     if not (rep["targets"] or rep["ceilings"] or out_pins):
         return cs, rep
     gone = {id(p) for p in out_pins}
@@ -1368,12 +1396,17 @@ def _reach_seed(planar: PlanarMap, law: Law, cs: ConstraintSet,
     design = float(law.tables.emit.road_contact.ramp_grade)
     lane = float(law.tables.emit.road_profile.lane_width_m)
     lift: dict[int, float] = {}
+    exits = getattr(planar, "road_coverage_join", None) or {}
     rep["steepened"] = 0
     for (a, b, u), run in sorted(runs.items()):
         z_e = (1.0 - u) * float(levels[a]) + u * float(levels[b])
         # a target at or above the contact asks nothing of the ramp
-        g = _run_grade(z_e, _far_end([(s, min(z_e, target[v])) for s, v in run
-                                      if v in target], lane), design, cap, lane)
+        # ... nor does an end the road runs on from past the patch's edge
+        # (its §37 (9) join's: RULINGS 2026-12-12d, :func:`run_on_join_release`)
+        far = max(s for s, _v in run)
+        ends = [] if any(v in exits for s, v in run if s >= far - lane) else _far_end(
+            [(s, min(z_e, target[v])) for s, v in run if v in target], lane)
+        g = _run_grade(z_e, ends, design, cap, lane)
         rep["steepened"] += g > design + 1e-9
         for s, v in (*run, *carried.get((a, b, u), ())):
             lift[v] = z_e - g * s
