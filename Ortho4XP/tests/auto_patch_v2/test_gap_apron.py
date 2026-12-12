@@ -32,7 +32,6 @@ def test_a_gap_apron_ref_is_no_gap_piece_and_is_not_late():
     assert not mp.is_gap_ref(ref) and not mp.is_late_ref(ref)
     assert not mp.is_gap_apron_ref("gap:3") and not mp.is_gap_apron_ref("pav3")
     assert not mp.is_gap_apron_ref(None)
-    assert mp.gap_piece_of(ref) is None
     # a stage-1 cell: never dropped from the ribbon-free / gap-free maps
     assert not is_late_cell(_cell(0, "apron", ref, box(0, 0, 1, 1)))
 

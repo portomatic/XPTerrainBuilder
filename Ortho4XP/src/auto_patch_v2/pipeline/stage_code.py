@@ -970,7 +970,6 @@ CODE_MODULES: dict[str, tuple[str, ...]] = {
         "auto_patch_v2.planar.shape_airside",
         "auto_patch_v2.planar.shape_mouths",
         "auto_patch_v2.planar.shape_pad_corner",
-        "auto_patch_v2.planar.shape_parts",
         "auto_patch_v2.planar.shapes",
         "auto_patch_v2.planar.shore",
         "auto_patch_v2.planar.short_bore",
@@ -2033,7 +2032,6 @@ CODE_MODULES: dict[str, tuple[str, ...]] = {
         "auto_patch_v2.planar.shape_airside",
         "auto_patch_v2.planar.shape_mouths",
         "auto_patch_v2.planar.shape_pad_corner",
-        "auto_patch_v2.planar.shape_parts",
         "auto_patch_v2.planar.shapes",
         "auto_patch_v2.planar.strip_keepout",
     ),
@@ -2767,7 +2765,7 @@ CODE_MODULES["constraints.assembly"] = _mods("""
     model.islands model.map_memo model.placement model.planar model.platform model.pulse
     model.rebake model.registries model.structures model.threshold_datum pipeline.shapes
     planar.shape_airside planar.shape_mouths
-    planar.shape_pad_corner planar.shape_parts planar.shapes
+    planar.shape_pad_corner planar.shapes
     planar.strip_keepout
     classify.reachability
     constraints.door_pad
@@ -3084,7 +3082,7 @@ CODE_MODULES["solve"] = _mods("""
     planar.ribbon_weld planar.ribbons
     planar.ridge_reach planar.road_yield planar.shape_airside planar.shape_mouths
     planar.shape_pad_corner
-    planar.shape_parts planar.shapes planar.shore planar.strip_keepout
+    planar.shapes planar.shore planar.strip_keepout
     planar.split_level_pit
     planar.structure_approach planar.structure_deck planar.structure_fence
     planar.structure_geometry
@@ -3342,7 +3340,7 @@ CODE_MODULES["late_cut"] = CODE_MODULES["late_solve"] = _mods("""
     planar.ribbon_weld planar.ribbons
     planar.ridge_reach planar.road_yield planar.shape_airside planar.shape_mouths
     planar.shape_pad_corner
-    planar.shape_parts planar.shapes planar.shore planar.strip_keepout
+    planar.shapes planar.shore planar.strip_keepout
     planar.split_level_pit
     planar.structure_approach planar.structure_deck planar.structure_fence
     planar.structure_geometry
@@ -3554,7 +3552,7 @@ CODE_MODULES["emit"] = _mods("""
     pipeline.trench_publication
     pipeline.runway_report pipeline.seam_report pipeline.terrace_witness planar.cluster
     planar.shape_airside planar.shape_mouths
-    planar.shape_pad_corner planar.shape_parts planar.shapes
+    planar.shape_pad_corner planar.shapes
     planar.strip_keepout solve solve.api solve.assembly_memo
     geom.memo_scope solve.design
     solve.design_assemble
@@ -3745,7 +3743,7 @@ CODE_MODULES["verify"] = _mods("""
     pipeline.trench_publication
     pipeline.ribbon_steps pipeline.verify_stage planar.cluster planar.shape_airside
     planar.shape_mouths
-    planar.shape_pad_corner planar.shape_parts planar.shapes planar.strip_keepout
+    planar.shape_pad_corner planar.shapes planar.strip_keepout
     solve.design_roles solve.ground_band verify verify.census verify.channel
     verify.chord_work verify.contiguity verify.cutback verify.eat verify.frame
     verify.frontage verify.jetway verify.keepout verify.no_step verify.pads verify.pins

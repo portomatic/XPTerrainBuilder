@@ -56,7 +56,7 @@ __all__ = ["RUNWAY_ZONE_PREFIX", "RUNWAY_FAMILY", "BEYOND", "NO_SHAPE", "drop_ed
            "EDGE_STRIP_PREFIX", "is_edge_strip_ref", "edge_strip_host",
            "FENCE_YARD_PREFIX", "fence_yard_pad",
            "is_late_ref", "GAP_PREFIX", "is_gap_ref", "GAP_APRON_PREFIX",
-           "is_gap_apron_ref", "gap_piece_of", "shares_gap_part",
+           "is_gap_apron_ref",
            "bears_shape",
            "face_edge_ids",
            "face_vertex_set", "pad_road_faces", "runout_faces", "is_lead_face",
@@ -1455,33 +1455,6 @@ def bears_shape(face, roles: _t.AbstractSet[str]) -> bool:
     (``[terrace] shape_roles``), or by KIND — a §53 gap piece, whatever its
     role."""
     return face.role in roles or is_gap_ref(face.ref)
-
-
-def gap_piece_of(ref) -> str | None:
-    """THE PACK PIECE a gap face belongs to (``gap:<k>``) — the unit that is
-    ONE SHAPE (spec §55 (15)); ``None`` for anything that is not one."""
-    return str(ref).split("#", 1)[0] if is_gap_ref(ref) else None
-
-
-def shares_gap_part(pm, ids: _t.Iterable[int]) -> bool:
-    """A PACK PIECE IS ONE SHAPE BY KIND (spec §55 (15) rule A+C, 3): do the
-    faces incident to EVERY one of ``ids`` include a piece's face?  A pair
-    inside one piece is one shape whatever labels its rim carries (a welded
-    rim vertex keeps the standing face's label) — no contour is cut inside a
-    piece and no row of it is withdrawn.  ONE predicate, two
-    readers (the #253 pattern of ``planar.shape_airside.inside_apron_body``):
-    ``planar.shapes.straddles`` and ``shape_airside.declarable_pairs``, so
-    the row withdrawal and the sidecar record can never diverge."""
-    common: set[int] | None = None
-    for v in ids:
-        vert = pm.vertices.get(v)
-        if vert is None:
-            return False
-        fs = set(vert.incident_faces)
-        common = fs if common is None else (common & fs)
-        if not common:
-            return False
-    return bool(common) and any(is_gap_ref(pm.faces[f].ref) for f in common)
 
 
 def is_lead_face(face, runouts: _t.AbstractSet[str]) -> bool:
