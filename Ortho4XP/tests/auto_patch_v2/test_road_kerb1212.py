@@ -66,3 +66,48 @@ def test_the_generator_prices_a_shared_kerb_at_the_roads_cap_and_the_lot_inside(
     inward = [r for r in rows if len({r.a, r.b} & kerb) == 1
               and {r.a, r.b} <= of["parking_lot"]]
     assert inward and all(r.cap <= lot + 1e-9 for r in inward)
+
+
+#: a forked pack page: a 30 m wide stem and two 10 m arms, 10 m apart
+_FORK = ((300.0, 100.0), (330.0, 100.0), (330.0, 300.0), (320.0, 300.0), (320.0, 130.0),
+         (310.0, 130.0), (310.0, 300.0), (300.0, 300.0))
+
+
+def test_a_road_cross_section_stays_on_its_face():
+    """The lots' rule (RULINGS 2026-09-05ae (1)) on a road page: a section
+    runs across its own pavement, never from one arm of a fork to the other."""
+    import sys
+    import types
+    from pathlib import Path
+
+    from auto_patch_v2.classify.roles import Cell, Classification
+    from auto_patch_v2.constraints.roads import cross_sections_outside, road_within_shape
+    from auto_patch_v2.law import Law
+    from auto_patch_v2.planar.build import build
+    from test_roadrows143 import HALF_W, RUN_LEN, _airport, _rect
+    law = Law.for_airport("ZZZZ")
+    # arm to arm, across one arm, across the stem, a ring edge
+    assert cross_sections_outside(_FORK, (), [(2, 7), (2, 3), (0, 1), (3, 6), (4, 5)], law) \
+        == {(2, 7), (3, 6)}
+    cells = [Cell(0, "runway", "09/27", _rect(-RUN_LEN / 2, -HALF_W, RUN_LEN / 2, HALF_W),
+                  (), 3, "C", "airside", "runway", {}),
+             Cell(1, "service_road", "pageA", _FORK, (), None, None, "groundside", "road", {})]
+    airport = _airport(law)
+    pm, _st = build(airport, Classification(tuple(cells), (), {}, ()), law)
+    xy = {v: pm.vertices[v].xy for v in pm.vertices}
+    rows = [r for r in road_within_shape(pm, law, airport) if "cross_section" in r.source.ruling]
+    arm = {v: ("w" if x <= 310.0 else "e") for v, (x, y) in xy.items()
+           if y > 135.0 and 299.0 < x < 331.0}
+    assert rows and arm and not [r for r in rows if r.a in arm and r.b in arm
+                                 and arm[r.a] != arm[r.b]]
+    assert [r for r in rows if arm.get(r.a, 1) == arm.get(r.b, 2)]
+    # the census reads the same pairs
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+    import check_grade as CG
+    way = types.SimpleNamespace()
+    pts = [(x, y, 0.0, False) for x, y in _FORK]
+    pairs = [types.SimpleNamespace(way=way, nid_a=str(a), nid_b=str(b), transverse_road=t)
+             for a, b, t in ((2, 7, True), (2, 3, True), (2, 7, False))]
+    kept = CG._cross_sections_on_their_face(
+        pairs, {id(way): (pts, [str(i) for i in range(8)], [])})
+    assert kept == pairs[1:]

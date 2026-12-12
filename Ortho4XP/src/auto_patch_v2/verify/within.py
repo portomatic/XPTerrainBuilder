@@ -47,7 +47,7 @@ import typing as _t
 from ..model.planar import is_bank_ref
 from ..constraints.geometry import long_axis, pair_is_transverse, station_indices
 from ..constraints.road_kerb import kerb_pairs, road_edges
-from ..constraints.roads import (NO_FRAME, NOT_A_PAIR, one_ribbon_m,
+from ..constraints.roads import (NO_FRAME, NOT_A_PAIR, cross_sections_outside, one_ribbon_m,
                                  road_pair_reading)
 from ..constraints.stretches import AxisIndex, compose_pairs, nearest_line_cap
 from ..constraints.taxi import short_pairs
@@ -522,6 +522,9 @@ def within_shape(p: Patch, *, out: _t.Callable[[str], None] = print,
                     continue
                 if lift is not None and not transverse:
                     continue                           # §34 (9): LIFTED
+                if transverse and not adjacent and cross_sections_outside(
+                        *_face(p, sh), [(i, j)], law):
+                    continue                           # leaves its own face
                 grade = de / d
                 r = row("road_cross_section" if transverse else "within_shape",
                         (sh.role, sh.role), p.side(sh.role), de, 100 * grade,

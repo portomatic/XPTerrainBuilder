@@ -2420,6 +2420,7 @@ def iter_shape_grade_constraints(
             _pair_cap_map[_pk] = _pcap
     _SOFT_ROLES = _GG.SOFT_VISIBILITY_ROLES
     _kerbs = _road_kerb_edges(ways, nodes)
+    _road_rings: Dict[int, tuple] = {}
     for w in ways:
         # DECLARED TERRAIN PLATES (spec docs/specs/
         # tunnel-trench-law-and-basin-floor-spec.md §1.2): a basin/tunnel
@@ -2474,6 +2475,8 @@ def iter_shape_grade_constraints(
         if _ROAD_XSECTION_LAW and law_role(w) in _ROAD_FAMILY_ROLES:
             _ax = _long_axis_of_points([(p[0], p[1]) for p in pts])
             _road_axis = _ax[0] if _ax else None
+            _road_rings[id(w)] = (pts, pnids, (face_holes_m or {}).get(
+                str(w.tags.get("shapeID"))) or [])
 
         def _xsec(ia: int, ib: int) -> bool:
             """Is the pair ``pts[ia] → pts[ib]`` this road's cross-section?"""
@@ -2824,6 +2827,7 @@ def iter_shape_grade_constraints(
                 dist=d, cap=capp.flat_cap(),
                 allowance=_pair_grade_allowance(capp, d, w),
                 offset=_off))
+    out = _cross_sections_on_their_face(out, _road_rings)
     # CAP BY EDGE PORTION (owner RULINGS 2026-09-04t-2): a pair inside one
     # LONG shared-apron run of a marked way holds the apron cap — a
     # TIGHTENING only (``min``), so every other law the pair already met
@@ -3425,6 +3429,31 @@ def _lot_kerb_pairs(role: str, nids, kerbs: dict) -> set:
     from auto_patch_v2.constraints.road_kerb import kerb_pairs
     from auto_patch_v2.law.tables import LOT_ROLES
     return kerb_pairs(nids, kerbs) if role in LOT_ROLES else set()
+
+
+def _cross_sections_on_their_face(pairs: list, rings: dict) -> list:
+    """``pairs`` less every road cross-section whose chord leaves its face
+    (``constraints/roads.cross_sections_outside``, the generator's own
+    predicate); unchanged with no engine (the bare-patch CLI).  ``rings``:
+    ``id(way) -> (points, node ids, hole rings)``."""
+    try:
+        from auto_patch_v2.constraints.roads import cross_sections_outside
+        from auto_patch_v2.law import tables as _T
+    except ImportError:                                 # pragma: no cover
+        return pairs
+    by: dict = {}
+    for k, c in enumerate(pairs):
+        if c.transverse_road and id(c.way) in rings:
+            by.setdefault(id(c.way), []).append(k)
+    gone: set = set()
+    for w, ks in by.items():
+        pts, nids, holes = rings[w]
+        at = {nid: i for i, nid in enumerate(nids)}
+        ij = {k: (at[pairs[k].nid_a], at[pairs[k].nid_b]) for k in ks}
+        off = cross_sections_outside([(q[0], q[1]) for q in pts],
+                                     [list(h) for h in holes], ij.values(), _T.load_default())
+        gone |= {k for k, p in ij.items() if p in off}
+    return [c for k, c in enumerate(pairs) if k not in gone]
 
 
 def _lot_chords_outside(role: str, ring, holes) -> set:

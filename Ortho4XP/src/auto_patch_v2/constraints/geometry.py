@@ -34,7 +34,7 @@ __all__ = [
     "ring_vertex_ids", "principal_axis", "long_axis",
     "pair_is_transverse", "station_indices", "longitudinal_runs",
     "rect_ring", "point_in_ring", "point_in_rect_ring", "project_to_chain",
-    "chains_within", "rows_outside", "chords_outside",
+    "chains_within", "rows_outside", "pairs_outside", "chords_outside",
     "TransectShape", "TransectAxis", "Transect", "walk_transects",
     "polyline_length", "face_cover", "chords_covered", "chord_midpoints_hit",
 ]
@@ -172,6 +172,13 @@ def rows_outside(cover, xy: _t.Sequence[XY], min_d: float,
             if exact.hypot(xa - xb, ya - yb) >= min_d:
                 ii.append(i)
                 jj.append(j)
+    return pairs_outside(cover, xy, ii, jj)
+
+
+def pairs_outside(cover, xy: _t.Sequence[XY], ii: _t.Sequence[int],
+                  jj: _t.Sequence[int]) -> list[tuple[int, int]]:
+    """The pairs ``(ii[k], jj[k])`` of one ring whose chord ``cover`` does
+    NOT cover, in their own order."""
     if not ii:
         return []
     import numpy as np
