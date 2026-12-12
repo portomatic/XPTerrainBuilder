@@ -67,6 +67,7 @@ from __future__ import annotations
 
 import dataclasses as _dc
 import heapq
+import math
 import typing as _t
 
 import shapely
@@ -220,6 +221,21 @@ def extend_graded_roads(cl, airport, law: Law, rules: Rules, pm, z) -> tuple[_t.
     return out
 
 
+def _met(line, s0: float, s1: float, forward: bool,
+         at_ground: _t.Callable[[Point, float], bool],
+         step: float) -> tuple[float, float] | None:
+    """The part of the piece ``[s0, s1]`` of ``line`` a run walking it (from
+    ``s0`` if ``forward``) needs until ``at_ground(point, metres walked)``,
+    read every ``step``; ``None`` when it crosses the whole piece unmet."""
+    n = max(1, math.ceil((s1 - s0) / step))
+    for k in range(1, n + 1):
+        t = min(s1 - s0, k * step)
+        s = s0 + t if forward else s1 - t
+        if at_ground(line.interpolate(s), t):
+            return (s0, s) if forward else (s, s1)
+    return None
+
+
 def _report() -> dict:
     return {"exits": 0, "cells": 0, "run_m": 0.0, "run_complete": 0, "re_entered": 0,
             "out_of_reach": 0, "at_grade": 0, "dead_end_pieces": 0, "welded": 0}
@@ -233,8 +249,9 @@ def _run_on(cl, airport, law: Law, rules: Rules, rep: dict,
     ground outside ``occupied`` from every exit whose ``road_levels`` stand
     more than ``asks_m`` off the ground.  ``gap_m``: an out-of-patch stretch
     of one way no longer than this between two in-patch ones is the set-back
-    between two faces, no exit.  ``to_the_end``: a branch that ends before its
-    run is complete is minted to its end."""
+    between two faces, no exit.  ``to_the_end``: the run is read against the
+    ground it crosses, cut where its ramp meets it (:func:`_met`), and a branch
+    that ends before that is minted to its end."""
     from shapely.ops import substring
     from .pad_touch import touch_limit_m
     from .roles import Cell, _cut_back_groundside
@@ -272,6 +289,7 @@ def _run_on(cl, airport, law: Law, rules: Rules, rep: dict,
     best: dict[tuple, float] = {}
     best_key: dict[tuple, tuple[float, float]] = {}
     ends_ok: set[tuple] = set()
+    stands: dict[tuple, float] = {}          # the level a node's run came from
     for n in sorted(adj):
         zs = road_levels(Point(n))
         if not zs:
@@ -285,6 +303,7 @@ def _run_on(cl, airport, law: Law, rules: Rules, rep: dict,
         best_key[n] = (0.0, -off / g)
         heap.append((0.0, n, off / g))       # the run this exit's ramp needs
         ends_ok.add(n)
+        stands[n] = max(zs, key=lambda z: abs(ground - z))
     rep["exits"] = len(heap)
     seeds = {n for _d, n, _need in heap}
     heapq.heapify(heap)
@@ -315,7 +334,19 @@ def _run_on(cl, airport, law: Law, rules: Rules, rep: dict,
             ends_ok.add(n)
             continue
         for i, s0, s1, m in adj[n]:
-            nd, need_m = d + (s1 - s0), need
+            if to_the_end and (i, s0, s1, *sorted((n, m))) in pieces:
+                continue                     # the way it came
+            if to_the_end:
+                met = _met(ways[i][1], s0, s1, _key(*ways[i][1].interpolate(s0).coords[0]) == n,
+                           lambda p, t, z=stands[n], d=d:
+                           abs(float(dem.z(p.x, p.y)) - z) <= g * (d + t), hw)
+                if met is not None:
+                    rep["run_complete"] += 1
+                    far = (i, *met)
+                    ends_ok.add(far)
+                    pieces.add((i, *met, n, far))
+                    continue
+            nd, need_m = d + (s1 - s0), float("inf") if to_the_end else need
             zs = pads_beside(i, s0, s1)
             if zs:       # welded to that pad: the run starts again from it
                 ground = float(dem.z(*m))
@@ -330,6 +361,7 @@ def _run_on(cl, airport, law: Law, rules: Rules, rep: dict,
             if (nd, -need_m) < best_key.get(m, (float("inf"), 0.0)):
                 best_key[m] = (nd, -need_m)
                 best[m] = nd
+                stands[m] = stands[n]
                 heapq.heappush(heap, (nd, m, need_m))
     kept = _prune_dead_ends(pieces, ends_ok)
     rep["dead_end_pieces"] = len(pieces) - len(kept)

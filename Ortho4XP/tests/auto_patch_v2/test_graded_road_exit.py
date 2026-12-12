@@ -83,10 +83,10 @@ def test_a_road_cut_or_lifted_runs_on_at_the_design_grade_until_it_meets_its_gro
     airport, _cl, out, rep = _extend(law, [THROUGH], lambda _x: 700.0 + off)
     new = [c for c in out.cells if c.evidence.get("pad_exit")]
     assert rep["exits"] == rep["run_complete"] == 1 and rep["ends_short"] == 0
-    assert 60.0 <= rep["run_m"] <= 80.0                      # 3 m at 5 %, to the next node
+    assert 60.0 <= rep["run_m"] <= 64.0                      # 3 m at 5 %, cut where it meets
     assert min(x for c in new for x, _y in c.ring) == pytest.approx(300.0, abs=0.02)
     asked, pm = _rows_of_the_new_road(law, airport, out, lambda _x: 700.0 + off)
-    far = [v for v in asked if pm.vertices[v].xy[0] > 360.0]
+    far = [v for v in asked if pm.vertices[v].xy[0] > 359.5]
     assert far and all(asked[v] == pytest.approx(700.0, abs=0.05) for v in far)
 
 
@@ -94,6 +94,18 @@ def test_a_cut_absorbed_inside_the_patch_asks_no_ground(law):
     """The road is down on its ground by the edge: the patch does not grow."""
     _a, cl, out, rep = _extend(law, [THROUGH], lambda x: 700.0 - 5.0 * max(0.0, 1.0 - x / 100.0))
     assert out is cl and rep["exits"] == 0 and rep["list"] == []
+
+
+def test_the_run_is_read_against_the_ground_it_crosses_through_a_junction(law):
+    """A coarse mapped way (no vertex for 400 m) is cut where its ramp meets
+    the ground, and every road of the junction it passes is run on."""
+    side = _way(-2, [(320.0, 96.0), (320.0, 496.0)])
+    through = _way(-1, [(0.0, 96.0), (320.0, 96.0), (700.0, 96.0)])
+    _a, _cl, out, rep = _extend(law, [through, side], lambda _x: 702.0)
+    new = [c for c in out.cells if c.evidence.get("pad_exit")]
+    assert rep["run_complete"] == 2 and rep["ends_short"] == 0
+    assert max(x for c in new for x, _y in c.ring) == pytest.approx(340.0, abs=4.0)
+    assert max(y for c in new for _x, y in c.ring) == pytest.approx(116.0, abs=4.0)
 
 
 def test_a_step_under_the_bar_asks_no_ground(law):
