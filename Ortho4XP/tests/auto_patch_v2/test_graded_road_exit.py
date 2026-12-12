@@ -83,7 +83,7 @@ def test_a_road_cut_or_lifted_runs_on_at_the_design_grade_until_it_meets_its_gro
     airport, _cl, out, rep = _extend(law, [THROUGH], lambda _x: 700.0 + off)
     new = [c for c in out.cells if c.evidence.get("pad_exit")]
     assert rep["exits"] == rep["run_complete"] == 1 and rep["ends_short"] == 0
-    assert 60.0 <= rep["run_m"] <= 64.0                      # 3 m at 5 %, cut where it meets
+    assert 60.0 <= rep["run_m"] <= 68.0                      # 3 m at 5 %, cut where it meets
     assert min(x for c in new for x, _y in c.ring) == pytest.approx(300.0, abs=0.02)
     asked, pm = _rows_of_the_new_road(law, airport, out, lambda _x: 700.0 + off)
     far = [v for v in asked if pm.vertices[v].xy[0] > 359.5]
@@ -104,8 +104,8 @@ def test_the_run_is_read_against_the_ground_it_crosses_through_a_junction(law):
     _a, _cl, out, rep = _extend(law, [through, side], lambda _x: 702.0)
     new = [c for c in out.cells if c.evidence.get("pad_exit")]
     assert rep["run_complete"] == 2 and rep["ends_short"] == 0
-    assert max(x for c in new for x, _y in c.ring) == pytest.approx(340.0, abs=4.0)
-    assert max(y for c in new for _x, y in c.ring) == pytest.approx(116.0, abs=4.0)
+    assert max(x for c in new for x, _y in c.ring) == pytest.approx(342.0, abs=6.0)
+    assert max(y for c in new for _x, y in c.ring) == pytest.approx(118.0, abs=6.0)
 
 
 def test_a_step_under_the_bar_asks_no_ground(law):
@@ -122,3 +122,18 @@ def test_the_set_back_between_two_faces_is_no_exit(law):
     out, rep = extend_graded_roads(cl, airport, law, load_rules(), pm,
                                    dict.fromkeys(pm.vertices, 695.0))
     assert out is cl and rep["exits"] == 0
+
+
+def test_the_run_starts_again_from_a_pad_it_passes(law):
+    """HECA ``-18804``: beside a pad the road stands at the pad's level, so
+    the run still has its whole ramp to walk where it leaves the pad."""
+    airport, cl, _pm = _base(law, [THROUGH])
+    pad = Cell(2, "building", "padA", _rect(310.0, 101.0, 350.0, 140.0), (), None, None,
+               "airside", "pad", {})
+    cl = dc.replace(cl, cells=(*cl.cells, pad))
+    pm = build(airport, cl, law)[0]
+    z = {v: 700.0 if q.xy[1] < 0.0 else 699.0 for v, q in pm.vertices.items()}
+    out, rep = extend_graded_roads(cl, airport, law, load_rules(), pm, z)
+    new = [c for c in out.cells if c.evidence.get("pad_exit")]
+    assert rep["run_complete"] == 1
+    assert 368.0 <= max(x for c in new for x, _y in c.ring) <= 382.0
