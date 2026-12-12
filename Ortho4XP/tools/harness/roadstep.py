@@ -23,7 +23,13 @@ Promoted on its second use from a one-miss review's scratch tool
 every run over the bar carries ``faces`` ({class: refs} within 3 m) -- and
 adds two reads: the mapped-road metres per class over the sites, and each
 site's steps of groundside pavement that is NO road, by the classes that
-meet (owner 2026-12-12: "we want to solve all the groundside pavement")."""
+meet (owner 2026-12-12: "we want to solve all the groundside pavement").
+
+``--edges`` (owner 2026-12-12T13:41Z: a graded road runs on past the patch
+"where needed to bring roads smoothly to the base terrain with no steps")
+lists every place a mapped road LEAVES the patch more than the bar off the
+base terrain UNDER THAT POINT (:func:`edge_rows`) -- never the ground's own
+fall over the sample step, and never only the worst of a road."""
 from __future__ import annotations
 
 import argparse
@@ -102,6 +108,42 @@ def _mark_face_edges(steps, seq) -> None:
             st["face_edge"] = True
 
 
+def edge_rows(patch: str, site, osm_root: str, side: dict, decks=(), dem=None,
+              bar: float = DR.ROAD_STEP_M) -> list[dict]:
+    """Every crossing of the patch's edge by a mapped at-grade road of
+    ``site`` whose last sample on a face stands more than ``bar`` off the
+    base terrain under it, worst first (``--edges``)."""
+    _name, lat, lon, r = site
+    pf = PatchFaces(patch, (lat, lon), r + _MARGIN_M, dem=dem, standoff=3.0)
+    bridges: list = []
+    roads = DR.road_lines(osm_root, lat, lon, r, bridges)
+    # nan where no road is judged: under a bridge, in a wall, on a deck
+    judged, _in_wall = DR.masked_sampler(lambda _lo, _la: 0.0, lat, lon, bridges,
+                                         DR.wall_rings(side), decks)
+    out = []
+    for wid, hw, pts, tunnel in roads:
+        if tunnel:
+            continue
+        for run in DR._clip_runs(pts, lat, lon, r, DR.STEP_M):
+            # a face's reading; ``True`` in a stand-off gap (still the patch);
+            # ``None`` where no road is judged
+            got = [None if judged(lo, la) != 0.0 else
+                   pf.at(la, lo) or pf.across_gap(la, lo) is not None for la, lo in run]
+            for i, (a, b) in enumerate(zip(got, got[1:], strict=False)):
+                if a is None or b is None or bool(a) == bool(b):
+                    continue
+                k = i if a else i + 1
+                la, lo = run[k]
+                z, role, ref = got[k] if got[k] is not True else (
+                    pf.across_gap(la, lo), "", "(stand-off)")
+                off = z - float(pf.dem(la, lo))
+                if abs(off) > bar:
+                    out.append({"way": wid, "highway": hw, "lat": round(la, 6),
+                                "lon": round(lo, 6), "off_m": round(off, 2),
+                                "role": role, "ref": ref})
+    return sorted(out, key=lambda q: (-abs(q["off_m"]), q["way"]))
+
+
 def _name_faces(rows, sites, graded: str, side: dict, osm_root: str) -> None:
     """``--graded`` (module doc): ``faces`` on every step, ``off_road`` on
     every row, and the mapped-road metres by class printed."""
@@ -123,6 +165,8 @@ def main(argv=None) -> int:
     ap.add_argument("--json", default=None)
     ap.add_argument("--graded", default=None, help="the replay's ICAO.graded.json: name the "
                     "faces at each step, and read the pavement off the roads too")
+    ap.add_argument("--edges", action="store_true", help="list every place a road leaves "
+                    "the patch more than the bar off the base terrain")
     ap.add_argument("--dem", default=None, help="GeoTIFF for points no face covers "
                     "(default: the patch ICAO's production tile DEM, else its inset)")
     a = ap.parse_args(argv)
@@ -151,6 +195,14 @@ def main(argv=None) -> int:
         for g in r.get("over_bar", [])[1:]:
             print(f"   also over the bar: way {g['way']} ({g['highway']}) {g['max_step_m']} m "
                   f"@{g['lat']},{g['lon']} patch {g['drawn']}")
+    if a.edges:
+        for row, s in zip(rows, sites, strict=True):
+            row["edges"] = edge_rows(a.patch, s, a.osm_root, side, decks, dem)
+            print(f"{row['site']}: {len(row['edges'])} road(s) leave the patch more than "
+                  f"{DR.ROAD_STEP_M} m off the base terrain")
+            for q in row["edges"]:
+                print(f"   {q['off_m']:+.2f} m way {q['way']} ({q['highway']}) @{q['lat']},"
+                      f"{q['lon']} on {q['role']} {q['ref']}")
     if a.json:
         with open(a.json, "w", encoding="utf-8") as fh:
             json.dump(rows, fh, indent=1)

@@ -82,7 +82,8 @@ def _rim_stand_offs(planar: PlanarMap, law: Law, vs: _t.Iterable[int],
 
 
 def _welded_ribbon_vertices(planar: PlanarMap, law: Law,
-                            sources: frozenset[int] = frozenset()
+                            sources: frozenset[int] = frozenset(),
+                            standing: _t.AbstractSet[int] = frozenset()
                             ) -> tuple[dict[int, tuple[int, float]], frozenset[int]]:
     """``{ribbon vertex: (its nearest pad-rim vertex, the RUN to it)}`` over
     THE ROADS ADMITTED FOR A PAD (``model.planar.pad_road_faces``: the
@@ -100,7 +101,10 @@ def _welded_ribbon_vertices(planar: PlanarMap, law: Law,
     second value is the pad rims' vertices.  ``sources`` lead like rim
     vertices (issue #2057: a frontage road's vertices, so a ramp is run
     from the frontage's END along the road, never from the facade across
-    the kerbside) and are not answered."""
+    the kerbside) and are not answered.  ``standing``: the constants of this
+    stage -- a network of these faces that reaches NO rim ramps from the
+    standing ground it leaves (a graded road run on past the patch's edge,
+    ``classify/pad_road_exit.extend_graded_roads``; owner 2026-12-12T13:41Z)."""
     import heapq
     from ..law.tables import airside_stage_roles
     from ..model.planar import face_edge_ids, pad_road_faces
@@ -126,15 +130,21 @@ def _welded_ribbon_vertices(planar: PlanarMap, law: Law,
         for v in vs:
             by_vertex.setdefault(v, []).append(fid)
     off = _rim_stand_offs(planar, law, by_vertex, rim)
-    seen = {fid for fid, vs in ribbon.items() if vs & rim or not vs.isdisjoint(off)}
-    queue = list(seen)
-    while queue:
-        fid = queue.pop()
-        for v in ribbon[fid]:
-            for q in by_vertex.get(v, ()):
-                if q not in seen:
-                    seen.add(q)
-                    queue.append(q)
+
+    def network(start: set[int]) -> set[int]:
+        got, queue = set(start), list(start)
+        while queue:
+            for v in ribbon[queue.pop()]:
+                for q in by_vertex.get(v, ()):
+                    if q not in got:
+                        got.add(q)
+                        queue.append(q)
+        return got
+    seen = network({fid for fid, vs in ribbon.items() if vs & rim or not vs.isdisjoint(off)})
+    alone = network({fid for fid, vs in ribbon.items()
+                     if fid not in seen and not vs.isdisjoint(standing)})
+    sources = sources | {v for fid in alone for v in ribbon[fid] if v in standing}
+    seen |= alone
     adj: dict[int, list[tuple[int, float]]] = {}
     for fid in sorted(seen):
         for e in face_edge_ids(face[fid]):
@@ -281,7 +291,7 @@ def pad_ramp_rewrite(planar: PlanarMap, law: Law, cs: ConstraintSet,
     the pads but on rows generated from the map WITH the roads (round 3),
     the patch's own ribbons re-read their borders and lifted a lot 2.9 m
     and the pad welded to it 0.8 m (KCLT ``dsf:pol84``, building77)."""
-    near, rim = _welded_ribbon_vertices(planar, law)
+    near, rim = _welded_ribbon_vertices(planar, law, standing=frozenset(levels or ()))
     rep: dict[str, _t.Any] = {"ribbon_vertices": len(near), "targets": 0,
                               "ceilings": 0, "rows": 0, "joins": []}
     # THE ABSOLUTE CEILING LEAVES EVERY PAD-ROAD UNKNOWN, not only the ones
