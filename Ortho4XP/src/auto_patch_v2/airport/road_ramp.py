@@ -439,16 +439,15 @@ def _only_band_ground(pm: PlanarMap, law: Law, v: int) -> bool:
 def _only_bank(pm: PlanarMap, law: Law, v: int) -> bool:
     """Every airside-side face at ``v`` is a landing's BANK (``#collar``): a
     mapped road running through it leads it (RULINGS 2026-12-12a), so the
-    vertex is the road's; its ramp is seeded at the level the bank's rows
-    hold it at (``airport/pad_exits.bank_seeds``)."""
+    vertex is the road's and no row ties it to the bank
+    (``constraints/platform._bank_rows``)."""
     return _airside_all(pm, law, v, is_collar_ref)
 
 
 def _welded_pad_levels(pm: PlanarMap) -> dict[int, tuple[float, str]]:
     """``{v: (the level of the pad of record there, its seed id)}`` over the
-    rim vertices a mapped road of the base map is welded to
-    (``classify/base_pad_road``) -- the block's plateau apron with it (the
-    block's hold set, ``model.platform.plateau_vertices``)."""
+    rim vertices a mapped road of the base map is welded to -- the block's
+    plateau apron with it (the block's hold set, ``model.platform.plateau_vertices``)."""
     from ..model.level_pads import level_pads, pad_seed_id
     from ..model.platform import plateau_vertices
     plateaus = plateau_vertices(pm)
@@ -1033,16 +1032,11 @@ def road_ramp_targets(pm: PlanarMap, law: Law, airport: Airport,
     # stood over every other seed of the pad (HECA 2.5 m)
     welded = {v: z for v, (z, _pid) in _welded_pad_levels(pm).items() if v in mouths}
     mouths.update(welded)
-    # a mouth on a pad's BANK alone is no contact at its DEM: the bank holds
-    # it up beside the pad (``pad_exits.bank_seeds``), so it is the walk's
-    # node, and a mouth only where its own seed stands
-    from .pad_exits import bank_seeds
-    on_bank = {v: z for v, (z, _pid) in bank_seeds(pm, law).items()}
-    toe = {v for v in mouths.keys() & on_bank.keys() if v not in welded
-           and _airside_all(pm, law, v, is_bank_ref)}
+    # a mouth on a pad's BANK alone is no contact: the bank is ground beside
+    # the road, so the vertex is the walk's node and nothing more
+    toe = {v for v in mouths if v not in welded and _airside_all(pm, law, v, is_bank_ref)}
     kerb |= toe
     mouths = {v: z for v, z in mouths.items() if v not in toe}
-    mouths.update({v: float(deck_ends[v][0]) for v in toe & (deck_ends or {}).keys()})
     walled = _on_retaining(pm, mouths, retaining)
     mouths = {v: z for v, z in mouths.items() if v not in walled}
     # #1531, THE MIRROR: the level a CUT leaves from.  A mouth on a held pad
@@ -1180,8 +1174,7 @@ def road_ramp_targets(pm: PlanarMap, law: Law, airport: Airport,
     def _level(v: int) -> float | None:
         if v in seeds:
             return seeds[v]
-        fl = floor_of.get(v)                  # ... nor lower than its bank holds it
-        return max(fl, on_bank.get(v, fl)) if fl is not None else None
+        return floor_of.get(v)
 
     def _route_end(v: int) -> tuple | None:
         """(route, which end) where ``v`` stands within a lane width of its

@@ -20,6 +20,10 @@ here, the one generator of that relation:
   road_touch``), or by pavement no road touches.  Otherwise the pavement runs
   ALONGSIDE: no row, the difference at the rim is ground (the podium edge),
   listed.
+* A FREE PAD touched the same way (``constraints/free_pads``, 12k): the same
+  bound against the pad's rim, both unknown, TWO-WAY -- the pad follows.  A
+  road that enters it and shares no rim vertex with it takes the one row at
+  its nearest point.
 * ROAD, LOT OR PIECE AGAINST THE OTHER, both unknown: the same bound between
   the vertex and the other ring's nearest point, TWO-WAY -- the surfaces meet.
   Beside a DEAD-END STUB (12h) too: the stub's own floor and ceiling at its
@@ -216,11 +220,11 @@ class Contact(_t.NamedTuple):
 def connected_pavement(planar: PlanarMap, law: Law) -> tuple[list, list, list]:
     """``(the pack pieces, the lots, the roads)`` of the map: the groundside
     pavement stage 2 solves as one surface (a later stage's own cells --
-    a pad road, a car lot -- are none)."""
-    from ..model.planar import is_car_lot_ref, pad_road_faces
+    a ramp foot's run-out, a car lot -- are none)."""
+    from ..model.planar import is_car_lot_ref, runout_faces
     from .groundside import groundside_face_roles
     from .roads import road_family_roles
-    later = {f.id for f in pad_road_faces(planar)}
+    later = {f.id for f in runout_faces(planar)}
     roads_r, side = frozenset(road_family_roles(law)), frozenset(groundside_face_roles(law))
     pieces, lots, roads = [], [], []
     for f in sorted(planar.faces.values(), key=lambda q: q.id):
@@ -338,18 +342,21 @@ class SideRoad:
 
 def contact_rows(planar: PlanarMap, law: Law, fixed: _t.Mapping[int, float],
                  enters: _t.Callable[[_t.Any, str], bool],
-                 behind_step: BehindStep | None = None) -> tuple[list[Linear], dict]:
+                 behind_step: BehindStep | None = None,
+                 free: _t.Container[str] = ()) -> tuple[list[Linear], dict]:
     """THE ROWS OF THE CONNECTED PAVEMENT (module docstring) and the report:
     ``meets`` the pavement|pavement :class:`Contact`s, ``holds`` ``(vertex,
     level, allowance, holder)`` per fixed holder touched, ``touches`` /
-    ``alongside`` the :class:`Contact`s with a pad it touches or passes.
+    ``alongside`` the :class:`Contact`s with a pad it touches or passes,
+    ``welds`` those of ``touches`` with a pad block of ``free``.
     ``fixed``: the levels of stage 1 and of the pads of record;
     ``enters(road face, pad block)``: the touch reader's answer
-    (``airport/pad_exits.road_touch``).  A contact with a pad not in ``fixed`` takes no row."""
+    (``airport/pad_exits.road_touch``).  A contact with a
+    pad neither in ``fixed`` nor ``free`` takes no row."""
     pieces, lots, roads = connected_pavement(planar, law)
     sheet, net = [*pieces, *lots], [*pieces, *lots, *roads]
-    rep: dict = {"meets": [], "holds": [], "touches": [], "alongside": []}
-    if not sheet:
+    rep: dict = {"meets": [], "holds": [], "touches": [], "alongside": [], "welds": []}
+    if not net:
         return [], rep
     F, walls = planar.faces, _wall_tree(planar)
     caps = {f.id: cap_of(law, f.role) for f in net}
@@ -384,8 +391,7 @@ def contact_rows(planar: PlanarMap, law: Law, fixed: _t.Mapping[int, float],
     seen: set[tuple] = set()
     for c in meets:
         terms = _meeting_terms(c)
-        free = [v for v, _w in terms if v not in fixed]
-        if not free or (c.v, c.a, c.b) in seen:
+        if all(v in fixed for v, _w in terms) or (c.v, c.a, c.b) in seen:
             continue
         seen.add((c.v, c.a, c.b))
         src = (f"face:{c.face}", str(F[c.face].ref), str(F[c.other].ref))
@@ -400,9 +406,16 @@ def contact_rows(planar: PlanarMap, law: Law, fixed: _t.Mapping[int, float],
         ref = str(F[c.other].ref)
         touch = road is None or enters(road, pad_block(ref))
         rep["touches" if touch else "alongside"].append(c)
-        if touch and c.a in fixed and c.b in fixed and c.v not in fixed:
+        if touch and pad_block(ref) in free:
+            rep["welds"].append(c)
+        elif touch and c.a in fixed and c.b in fixed and c.v not in fixed:
             holds.setdefault(c.v, {})[f"{F[c.other].role}:{ref.split('#')[0]}"] = (
                 c.d, (1.0 - c.t) * fixed[c.a] + c.t * fixed[c.b], c.cap * c.d, None)
+    rep["welds"] += _road_ends(rims, roads, planar, caps, of, enters, free, fixed)
+    for c in rep["welds"]:
+        allow = c.cap * c.d
+        rows.append(Linear(_meeting_terms(c), -allow, allow, Source(
+            GEN, MEETS_RULING, (f"face:{c.face}", str(F[c.face].ref), str(F[c.other].ref)))))
     _standing_holds(planar, law, fixed, on_sheet, caps, {f.id for f in (*net, *pads)},
                     behind_step, holds)
     for v, best in sorted(holds.items()):
@@ -417,6 +430,23 @@ def contact_rows(planar: PlanarMap, law: Law, fixed: _t.Mapping[int, float],
     return rows, rep
 
 
+def _road_ends(rims: _Rims, roads, planar: PlanarMap, caps, of, enters,
+               free: _t.Container[str], fixed: _t.Container[int]) -> list[Contact]:
+    """The nearest contact of every road with each ``free`` pad block it
+    enters and shares no rim vertex with."""
+    on = {f.id: _vertices(planar, f) for f in roads}
+    best: dict[tuple[int, str], Contact] = {}
+    for c in rims.contacts(sorted((v, i) for i, vs in on.items() for v in vs), caps, of):
+        block = pad_block(planar.faces[c.other].ref)
+        if block not in free or c.v in fixed or not enters(planar.faces[c.face], block) \
+                or any(block in of[v] for v in on[c.face]):
+            continue
+        at = (c.face, block)
+        if at not in best or (c.d, c.v) < (best[at].d, best[at].v):
+            best[at] = c
+    return [c for _at, c in sorted(best.items())]
+
+
 def _meeting_terms(c: Contact) -> tuple[tuple[int, float], ...]:
     """``z_v`` less the other ring's level at the foot."""
     return ((c.v, 1.0), *((u, -w) for u, w in ((c.a, 1.0 - c.t), (c.b, c.t)) if w > 1e-9))
@@ -426,8 +456,8 @@ def _standing_holds(planar: PlanarMap, law: Law, fixed, on_sheet, caps, skip,
                     behind_step, holds: dict) -> None:
     """The bounds of every other fixed ring -- airside pavement and ground, a
     structure's rim -- on the sheet's unknowns, into ``holds``."""
-    from ..model.planar import is_car_lot_ref, pad_road_faces
-    later = {f.id for f in pad_road_faces(planar)}
+    from ..model.planar import is_car_lot_ref, runout_faces
+    later = {f.id for f in runout_faces(planar)}
     by_cap: dict[float, list[int]] = {}
     for v, f in on_sheet:
         if v not in fixed:

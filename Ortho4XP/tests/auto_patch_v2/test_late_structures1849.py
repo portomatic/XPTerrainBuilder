@@ -41,12 +41,13 @@ CELLS = (
 )
 
 
-def test_every_cell_the_base_map_drops_follows_the_structures():
+def test_pieces_and_pad_roads_follow_the_structures_and_stand_in_the_base():
+    """The base map drops no cell of them (RULINGS 2026-12-12a, 12c), and no
+    structure is shaped by one."""
     cl = _Cl(CELLS)
-    base = gap_free(cl)
-    dropped = {c.ref for c in cl.cells} - {c.ref for c in base.cells}
+    assert gap_free(cl) is None
     cells, late, polys = standing_cover(cl)
-    assert dropped <= {c.ref for c in late}
+    assert {c.ref for c in late} == {c.ref for c in CELLS[1:]}
     assert {c.ref for c in cells} == {"pav1"} and len(polys) == 1
     assert len(cover_polygons(cl)) == 1
 

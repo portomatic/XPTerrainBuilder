@@ -89,15 +89,13 @@ def _items(vertices):
 
 
 def gap_free(cl):
-    """``cl`` without its LAST-STAGE cells — the pad roads (issue #609: a mapped-road ribbon admitted for a pad, evidence
-    ``pad_road``), the #2114 car lots (``classify/car_lot``) and the G3b
-    group pads (``pipeline/group_pad_stage``) — or ``None`` when it has
-    none: THE BASE MAP of the last stage (below)."""
-    from ..classify.roles import is_pad_road_cell
+    """``cl`` without its LAST-STAGE cells — the #2114 car lots
+    (``classify/car_lot``) and the G3b group pads
+    (``pipeline/group_pad_stage``) — or ``None`` when it has none: THE BASE
+    MAP of the last stage (below)."""
     from ..model.planar import is_car_lot_ref, is_group_pad_ref
     cells = tuple(c for c in cl.cells
-                  if not (is_pad_road_cell(c)
-                          or is_car_lot_ref(getattr(c, "ref", ""))
+                  if not (is_car_lot_ref(getattr(c, "ref", ""))
                           or is_group_pad_ref(getattr(c, "ref", ""))))
     if len(cells) == len(cl.cells):
         return None
@@ -106,20 +104,19 @@ def gap_free(cl):
 
 def late_followers(pm_full, soft_roles: _t.AbstractSet[str] = frozenset(),
                    lots_only: bool = False) -> tuple[set[int], dict]:
-    """THE LAST STAGE'S UNKNOWNS (spec §53 (9)): the vertices of every PAD
-    ROAD (issue #609), LESS every vertex a face that is none carries: a pad,
+    """THE LAST STAGE'S UNKNOWNS (spec §53 (9)): the vertices of every
+    RAMP-FOOT RUN-OUT (issue #669), LESS every vertex a face that is none carries: a pad,
     an airside face, a mapped road, a lot or a pack piece keeps the level the
     earlier stages gave it, and the follower grades up to it.  A face of
     a ``soft_roles`` role (the adjacent-ground bands, which adopt their
     value) does not hold a vertex.  ``lots_only``: THE CAR LOTS'
     OWN STAGE (#2114 round 2 P1) — the car lots alone follow; every other
-    face, a pad road included, stands.
+    face, a run-out included, stands.
     ``(vertices, report)``."""
-    from ..model.planar import is_car_lot_ref, pad_road_faces
+    from ..model.planar import is_car_lot_ref, runout_faces
     lots = [f for f in pm_full.faces.values() if is_car_lot_ref(f.ref)] if lots_only else []
-    # the pad roads (issue #609; 13a (1))
-    pad_roads = [] if lots_only else pad_road_faces(pm_full)
-    follow = {f.id for f in (*lots, *pad_roads)}
+    strips = [] if lots_only else runout_faces(pm_full)
+    follow = {f.id for f in (*lots, *strips)}
     # a ramp-foot run-out's 1:3 bank (``classify/ramp_runout``, #1093)
     # follows with its strip
     runs = {} if lots_only else (getattr(pm_full, "ramp_runouts", None) or {})
@@ -134,8 +131,8 @@ def late_followers(pm_full, soft_roles: _t.AbstractSet[str] = frozenset(),
             free |= _face_vertices(pm_full, f)
         elif f.role not in soft_roles:
             held |= _face_vertices(pm_full, f)
-    rep = {"car_lot_faces": len(lots), "pad_roads": len(pad_roads),
-           "follower_ribbon_refs": sorted({str(f.ref) for f in pad_roads}),
+    rep = {"car_lot_faces": len(lots), "runouts": len(strips),
+           "follower_ribbon_refs": sorted({str(f.ref) for f in strips}),
            "vertices": len(free - held), "held_on_a_leader": len(free & held)}
     return free - held, rep
 
@@ -217,7 +214,7 @@ def late_rim_levels(pm_base, z_base, pm_full, fixed: dict[int, float],
 
     ``notch_m`` (the pad roads' stage, issue #609): a node the arrangement
     NOTCHED off its standing edge (pass C's stand-off, ``constraints/
-    pad_ramp.stand_off_m``) is still that cell's: within ``notch_m`` of a
+    ramp_runout.stand_off_m``) is still that cell's: within ``notch_m`` of a
     base edge of a face of ITS OWN standing ref it takes that edge's level
     (``notched``).  MEASURED (lane crossfall609, HECA round 5): 301 such
     nodes of gap parts and lots stood as unknowns of the pad roads' solve,

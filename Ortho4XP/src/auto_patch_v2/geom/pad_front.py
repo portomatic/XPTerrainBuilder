@@ -1,6 +1,6 @@
 """DOES A PAD FRONT AIRSIDE?  The one geometric test of the platform planner
 (``planar/pad_blocks.plan_blocks``) and of the base map's pad roads
-(``classify/base_pad_road``): the airside pavement within ``near`` of the pad
+(``planar/pad_blocks``): the airside pavement within ``near`` of the pad
 and the stations of the pad's own ring that stand as near to it."""
 from __future__ import annotations
 

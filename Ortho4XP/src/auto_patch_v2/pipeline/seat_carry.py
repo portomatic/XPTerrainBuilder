@@ -12,7 +12,7 @@ there.  MEASURED (PHLI replay of the build's flow, ``--gap-free`` then
 
 :func:`carry_seat_report` reads the base's report onto the full map by the
 canonical join (a vertex by its coordinate, ``late_stage``'s; a face by its
-ref and ring, ``car_lot_stage._carry_published``'s); a datum or face the
+ref and ring, ``car_lot_stage.carry_published``'s); a datum or face the
 full map lacks is dropped and counted (``lost``).
 
 Nothing here names an airport."""

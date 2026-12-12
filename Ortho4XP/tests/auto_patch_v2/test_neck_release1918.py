@@ -1,6 +1,6 @@
 """#1918 R4 (LGAV 37.927345, 23.934221; spec ``docs/specs/1918-R4.md``):
-a pad road's abeam station on a STANDING road kerb is released in the pad
-roads' stage where its own law lets it (``pipeline/neck_release``), and
+a run-out's abeam station on a STANDING road kerb is released in the
+last stage where its own law lets it (``pipeline/neck_release``), and
 only pad-road rings are minted with stations (R4-1).  MEASURED: building24's
 tip stood at 71.11 over a -2100 kerb station held at 70.16-70.18 on the base
 edge's line, 1.1-1.5 m away — a row between two constants, never priced.
@@ -34,9 +34,9 @@ def law():
 class _Pm:
     """A planar map whose faces' rings are vertex-id cycles."""
 
-    def __init__(self, xy, faces, pad_roads=frozenset()):
+    def __init__(self, xy, faces, runouts=()):
         self.faces = {f.id: f for f in faces}
-        self.pad_roads = frozenset(pad_roads)
+        self.ramp_runouts = dict.fromkeys(runouts)
         inc: dict = {v: [] for v in xy}
         for f in faces:
             for v in f.ring:
@@ -53,8 +53,8 @@ def _face(i, role, ref, ring):
     return types.SimpleNamespace(id=i, role=role, ref=ref, ring=tuple(ring), holes=())
 
 
-def _maps(standing_role="service_road", st=None, notch=False, pads=True):
-    """``(base map, full map)``: the base has no pad road and no station."""
+def _maps(standing_role="service_road", st=None, notch=False, strips=True):
+    """``(base map, full map)``: the base has no run-out and no station."""
     xy = dict(XY)
     if st is not None:
         xy[ST] = st
@@ -64,7 +64,7 @@ def _maps(standing_role="service_road", st=None, notch=False, pads=True):
     faces = [_face(S, standing_role, "small_roads:-1", s_ring),
              _face(P, "service_road", "small_roads:-2", [A, ST, B, B2, T2, T, T1, A2]),
              _face(PAD, "building", "building24", [T, T2, B2, A2, T1])]
-    pm = _Pm(xy, faces, {"small_roads:-2"} if pads else ())
+    pm = _Pm(xy, faces, {"small_roads:-2"} if strips else ())
     base = _Pm({v: p for v, p in xy.items() if v != ST},
                [_face(S, standing_role, "small_roads:-1", [v for v in s_ring if v != ST]),
                 faces[2]])
@@ -149,8 +149,8 @@ def test_an_apron_lot_or_pad_edge_is_never_a_candidate(law, role):
     assert ST in fixed
 
 
-def test_a_map_without_pad_roads_releases_nothing(law):
-    base, pm = _maps(pads=False)
+def test_a_map_without_runouts_releases_nothing(law):
+    base, pm = _maps(strips=False)
     fixed = _fixed()
     assert _run(law, base, pm, fixed) == (NOTHING, [])
     assert ST in fixed

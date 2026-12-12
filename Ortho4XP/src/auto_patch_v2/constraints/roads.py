@@ -434,7 +434,8 @@ def road_within_shape(planar: PlanarMap, law: Law, airport: Airport
             if cyc is ring:
                 off = cross_sections_outside(
                     [vw.xy[v] for v in cyc], [[vw.xy[v] for v in h] for h in vw.holes[f.id]],
-                    [(i, j) for _k, i, j in across], law)
+                    [(i, j) for _k, i, j in across
+                     if not (cyc[i] in air and cyc[j] in air)], law)   # stage 1's own pair stands
                 gone = {k for k, i, j in across if (i, j) in off}
                 if gone:
                     k0 = min(gone)

@@ -1,12 +1,11 @@
 """THE ROAD-GRADE RAMP PROFILE — how a road leaves a level it must start
 at (a pad's rim, an object ramp's foot) and comes back to its ground.
 
-ONE law, three readers: the pad road's ramp off a pad rim
-(``constraints/pad_ramp``, RULINGS 2026-10-13a), the run-out off an object
+ONE law, two readers: the run-out off an object
 ramp's graded foot (``constraints/ramp_runout``, 14c (5)), and the run-out
 off a viaduct LANDING (``planar/landing_runout``, #711) — the last one in
 the planar stage, below the constraints layer, which is why the profile
-lives here and ``constraints/pad_ramp`` re-exports :func:`ramp_delta`.
+lives here.
 """
 from __future__ import annotations
 

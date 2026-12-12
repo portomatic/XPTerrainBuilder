@@ -14,7 +14,8 @@ import types
 
 import pytest
 from auto_patch_v2.constraints import frontage_ramp as fr
-from auto_patch_v2.constraints.road_ramp import CONTACT_RULING, GEN, RULING, RULING_CEILING
+from auto_patch_v2.constraints.road_ramp import (
+    CONTACT_RULING, GEN, RULING, RULING_CEILING, row_vertex)
 from auto_patch_v2.law import Law
 from auto_patch_v2.model.constraints import Band, ConstraintSet, Linear, Source
 from auto_patch_v2.model.registries import LANDSIDE_KERB
@@ -72,7 +73,7 @@ def band(monkeypatch):
 
 
 def _targets(cs):
-    return {fr._vertex(r.source): r.hi for r in cs.linears if r.source.ruling == RULING}
+    return {row_vertex(r.source): r.hi for r in cs.linears if r.source.ruling == RULING}
 
 
 def test_the_road_ramps_down_from_a_frontage_a_storey_up(band):

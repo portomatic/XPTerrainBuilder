@@ -1,32 +1,22 @@
 """CAN THE ROAD REACH THE PAD WITHIN GRADE? (issue #609; owner RULINGS
-2026-10-13d "road ramps first, pad takes the remainder, capped").
+2026-10-13d, 13e; 2026-12-12c).
 
-A pad road (``model.planar.pad_road_faces``) is solved in the last stage
-between CONSTANTS: the rim of the pad it is welded to and every other
-standing vertex its ring carries (another pad's rim, a lot, the patch's own
-ribbon, airside).  Whether a ramp of lawful grade FITS between two of them
-is geometry, read before the solve:
+A pad road (``model.planar.pad_road_faces``) may run between two levels stage
+1 fixed: a pad of record and airside pavement, or two such pads.  Whether a
+ramp of lawful grade FITS between them is geometry, read between the stages:
 
     the least grade the road needs = |level difference| / the road's run
 
 the run being the shortest path between the two along the pad roads' own
 edges.  Over the road cap (``role_cap(service_road).longitudinal``) no
-profile fits, and ``|difference| - cap x run`` is THE REMAINDER — the least
-rigid shift of the pad that would let the road reach; ``[road_contact]
-pad_shift_max_m`` bounds what the pad may take of it (``shift_m``) and the
-rest is what the road's grade is released for (``step_m``; 13e: no step).
-An end where the road LEAVES the patch is no constant (its join is released
-and the ramp runs on inside the patch, ``classify/pad_road_exit``), so it
-never binds here.
+profile fits; the road's grade is released over the whole run, with no step
+(:func:`pad_grade_release`, 13e), and published as a lifted cap on those
+faces (``PlanarMap.pad_road_released`` -> ``pipeline/publication.lifted_caps``).
+A FREE pad is no such level: it follows its roads (``constraints/free_pads``,
+owner RULINGS 2026-12-12k).
 
-THE ORDER (13e, 13f): (1) the ramp at the least grade inside the cap —
-nothing here; (2) ONLY A FREE-STANDING PAD SHIFTS (:func:`free_standing_pads`,
-:func:`pad_shifts`, :func:`shift_pads`): one rigid pad, the least amount,
-inside ``pad_shift_max_m``; a pad with other pavement beside it stays;
-(3) what is still out of reach is released above the cap over the whole run
-(:func:`pad_grade_release`) and published as a lifted cap on those faces
-(``PlanarMap.pad_road_released`` -> ``pipeline/publication.lifted_caps``).
-"""
+:func:`pavement_windows` reads the same question over the whole connected
+groundside pavement."""
 from __future__ import annotations
 
 import dataclasses as _dc
@@ -36,7 +26,7 @@ import typing as _t
 from ..geom import exact
 from ..law import Law
 from ..law.tables import is_rigid_role, role_cap
-from ..model.constraints import ConstraintSet, Diff
+from ..model.constraints import Band, ConstraintSet, Diff
 from ..model.planar import PlanarMap, face_edge_ids, pad_road_faces
 
 #: the released cap stands this far (relative) over the least grade that
@@ -46,7 +36,7 @@ RELEASE_SLACK = 1e-3
 _TRANSVERSE = "road_cross_section"
 
 __all__ = ["pad_road_reach", "pad_grade_release", "RELEASE_SLACK", "Adjacency", "Window",
-           "free_standing_pads", "network_windows", "pavement_windows", "pad_shifts", "shift_pads"]
+           "network_windows", "pavement_windows"]
 
 #: ``vertex -> [(neighbour, length m, cap)]``: a network's own edges
 Adjacency = _t.Mapping[int, _t.Sequence[tuple[int, float, float]]]
@@ -127,7 +117,9 @@ def pavement_windows(planar: PlanarMap, law: Law, fixed: _t.Mapping[int, float],
     from .gap_follow import cap_of, connected_pavement
     pieces, lots, roads = connected_pavement(planar, law)
     lifted = {**(getattr(planar, "public_road_lifted", None) or {}),
-              **(getattr(planar, "steep_road_lifted", None) or {})}
+              **(getattr(planar, "steep_road_lifted", None) or {}),
+              **{f: float(r[2]) for f, r in (getattr(
+                  planar, "pad_road_released", None) or {}).items()}}
     V, E, road_ids = planar.vertices, planar.edges, {f.id for f in roads}
     adj: dict[int, list[tuple[int, float, float]]] = {}
     held: dict[int, float] = {}
@@ -200,17 +192,14 @@ def pad_road_reach(planar: PlanarMap, law: Law, fixed: _t.Mapping[int, float]
     constant: the WORST far end — ``pad``, ``road`` (the network's refs),
     ``far`` (the standing face there), ``run_m``, ``rise_m`` (far level
     minus the pad's rim level at the near end), ``grade`` (the least the
-    road needs), ``cap`` and ``remainder_m`` (signed: the rigid shift of
-    the pad toward the far end that lets a cap-grade ramp fit; 0.0 when
-    one fits), ``shift_m`` (the remainder inside ``[road_contact]
-    pad_shift_max_m``) and ``step_m`` (what is left: the road's step at the
-    pad).  ``fixed`` is the last stage's constants."""
+    road needs), ``cap`` and ``remainder_m`` (signed toward the far end: the
+    rise no cap-grade ramp covers; 0.0 when one fits).  ``fixed``: the
+    levels stage 2 takes as constants, the pads of record with them."""
     roads = pad_road_faces(planar)
     if not roads:
         return []
     rc = role_cap(law, "service_road")
     cap = float(rc.longitudinal) if rc and rc.longitudinal else 0.0
-    most = float(law.tables.emit.road_contact.pad_shift_max_m)
     wide = 2.0 * float(law.tables.emit.road_profile.lane_width_m)
     V, E, F = planar.vertices, planar.edges, planar.faces
     road_ids = {f.id for f in roads}
@@ -265,9 +254,7 @@ def pad_road_reach(planar: PlanarMap, law: Law, fixed: _t.Mapping[int, float]
                        "faces": sorted(int(f.id) for f in comp),
                        "run_m": round(dist[q], 2), "rise_m": round(rise, 3),
                        "grade": round(abs(rise) / dist[q], 4), "cap": cap,
-                       "remainder_m": round(rem if rise > 0 else -rem, 3),
-                       "shift_m": round(min(rem, most) * (1 if rise > 0 else -1), 3),
-                       "step_m": round(max(0.0, rem - most), 3)}
+                       "remainder_m": round(rem if rise > 0 else -rem, 3)}
                 if worst is None or (abs(rec["remainder_m"]), rec["grade"]) > \
                         (abs(worst["remainder_m"]), worst["grade"]):
                     worst = rec
@@ -277,12 +264,12 @@ def pad_road_reach(planar: PlanarMap, law: Law, fixed: _t.Mapping[int, float]
 
 
 def pad_grade_release(planar: PlanarMap, cs: ConstraintSet,
-                      reach: _t.Sequence[_t.Mapping], design_head: str
+                      reach: _t.Sequence[_t.Mapping], design_heads: _t.Container[str]
                       ) -> tuple[ConstraintSet, list[dict]]:
     """13e: on every pad|road network of ``reach`` whose least grade is over
     the road cap, each LONGITUDINAL cap row between two of its vertices
     (a ``Diff`` that is not a cross-fall row) is widened to that grade, and
-    its ramp design rows (``design_head``, built at the design grade) leave
+    its ramp design rows (``design_heads``, built at the design grade) leave
     — between two constants the sheet's own bending lays the one straight
     ramp.  ``(set, [{pad, road, grade, run_m, rise_m, faces, rows}])``."""
     need: dict[int, float] = {}
@@ -309,86 +296,12 @@ def pad_grade_release(planar: PlanarMap, cs: ConstraintSet,
             if row.cap < g:
                 row = _dc.replace(row, cap=g)
                 n += 1
-        elif head == design_head and any(v in need for v, _c in getattr(row, "terms", ())):
+        elif head in design_heads and any(
+                v in need for v in ([row.v] if isinstance(row, Band)
+                                    else [v for v, _c in row.terms])):
             continue
         rows.append(row)
     for rec in out:
         rec["rows"] = n
     return ConstraintSet.from_rows(rows), out
 
-
-def _pad_of(ref) -> str:
-    return str(ref).split("#")[0]
-
-
-def free_standing_pads(planar: PlanarMap, law: Law) -> frozenset[str]:
-    """THE PADS THAT MAY SHIFT FOR A ROAD (owner RULINGS 2026-10-13f: "only
-    a free-standing pad shifts"; a pad welded to a lot, an apron or other
-    pavement stays).  A pad is free-standing when NO value-carrying face
-    but its own and its pad roads' stands within ``[design] pad_frontage_m``
-    of it — the radius beyond which a pad and a cell have no relation
-    (``classify/pad_touch``).  Geometry only: nothing is asked of the pad
-    but what stands beside it."""
-    import shapely
-    from shapely.strtree import STRtree
-    from ..law.tables import is_value_role
-    road_ids = {f.id for f in pad_road_faces(planar)}
-    V = planar.vertices
-
-    def poly(f):
-        return shapely.polygons([V[v].xy for v in planar.ring_vertices(f.ring)])
-    pads: dict[str, list] = {}
-    others, names = [], []
-    for f in planar.faces.values():
-        if f.id in road_ids or len(planar.ring_vertices(f.ring)) < 3:
-            continue
-        if is_rigid_role(law, f.role):
-            pads.setdefault(_pad_of(f.ref), []).append(poly(f))
-        if is_value_role(law, f.role):
-            others.append(poly(f))
-            names.append(_pad_of(f.ref) if is_rigid_role(law, f.role) else None)
-    if not pads:
-        return frozenset()
-    reach = float(law.tables.emit.design.pad_frontage_m)
-    tree = STRtree(others) if others else None
-    free = set()
-    for pad, parts in pads.items():
-        hit = tree.query(parts, predicate="dwithin", distance=reach)[1].tolist() \
-            if tree is not None else []
-        if all(names[j] == pad for j in hit):
-            free.add(pad)
-    return frozenset(free)
-
-
-def pad_shifts(reach: _t.Sequence[_t.Mapping], free: _t.AbstractSet[str]
-               ) -> dict[str, float]:
-    """13d step 2 as 13f settles it: ``{pad: its rigid shift}`` — for a
-    FREE-STANDING pad whose road cannot reach inside the cap, the largest
-    ``shift_m`` its roads ask (each already the remainder inside
-    ``pad_shift_max_m``), when they all ask the same way.  Two roads asking
-    opposite ways leave the pad where it is: a shift for one is a longer
-    climb for the other."""
-    ask: dict[str, list[float]] = {}
-    for r in reach:
-        if r["remainder_m"] and r["pad"] in free:
-            ask.setdefault(r["pad"], []).append(float(r["shift_m"]))
-    return {pad: max(a, key=abs) for pad, a in sorted(ask.items())
-            if all(x > 0.0 for x in a) or all(x < 0.0 for x in a)}
-
-
-def shift_pads(planar: PlanarMap, law: Law, fixed: dict[int, float],
-               shifts: _t.Mapping[str, float]) -> dict[str, int]:
-    """Each pad of ``shifts`` moved AS ONE RIGID PAD: every constant of
-    ``fixed`` (in place) on a face of that pad takes the pad's shift.
-    ``{pad: vertices moved}``."""
-    moved: dict[str, set[int]] = {}
-    for f in planar.faces.values():
-        pad = _pad_of(f.ref)
-        if pad in shifts and is_rigid_role(law, f.role):
-            moved.setdefault(pad, set()).update(
-                v for cyc in (f.ring, *f.holes) for v in planar.ring_vertices(cyc)
-                if v in fixed)
-    for pad, vs in moved.items():
-        for v in vs:
-            fixed[v] = float(fixed[v]) + float(shifts[pad])
-    return {pad: len(vs) for pad, vs in sorted(moved.items())}

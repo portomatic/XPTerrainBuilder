@@ -5,6 +5,7 @@ holders no grade joins are named, never split; a dead-end stub is the ground's."
 from __future__ import annotations
 
 import dataclasses as _dc
+import statistics
 
 import pytest
 from auto_patch_v2.airport.pad_exits import road_touch
@@ -88,7 +89,8 @@ def test_the_road_that_enters_is_lifted_by_its_distance_alone(law):
     got, rep, target = _join(law, airport, pm, dict.fromkeys(_of(pm, "b"), HIGH))
     assert rep["alongside"] == [] and {h[1] for h in rep["holds"]} == {HIGH}
     cap = law.tables.common.road_max_grade
-    road = sorted((pm.vertices[v].xy[1], target[v]) for v in _of(pm, "small_roads:-1") & set(target))
+    road = sorted((pm.vertices[v].xy[1], target[v])
+                  for v in _of(pm, "small_roads:-1") & set(target))
     assert max(z for y, z in road if 300.0 <= y <= 400.0) > HIGH - 1.0
     for (y0, z0), (y1, z1) in zip(road, road[1:]):
         assert y1 - y0 < 1.0 or abs(z1 - z0) / (y1 - y0) <= cap + 1e-3
@@ -143,7 +145,8 @@ def _tied_one_way(law, cs, fixed):
     return out
 
 
-STUB_WAYS = {1: ((110.0, 240.0), (110.0, 500.0), (110.0, 620.0)), 3: ((110.0, 500.0), (200.0, 500.0))}
+STUB_WAYS = {1: ((110.0, 240.0), (110.0, 500.0), (110.0, 620.0)),
+             3: ((110.0, 500.0), (200.0, 500.0))}
 
 
 def _stub(law, dem=None):
@@ -151,7 +154,8 @@ def _stub(law, dem=None):
     rim, so the two hang on one network."""
     return _world(law, [("service_road", "small_roads:-1", box(106, 240, 114, 620)),
                         ("service_road", "small_roads:-3", box(114, 496, 200, 504)),
-                        ("groundside_pavement", "gap:0", box(114, 505.5, 180, 540))], STUB_WAYS, dem)
+                        ("groundside_pavement", "gap:0", box(114, 505.5, 180, 540))],
+                       STUB_WAYS, dem)
 
 
 def test_a_dead_end_stub_stands_at_its_terrain_and_no_row_lags_on_it(law):
@@ -196,7 +200,8 @@ def test_a_level_reaches_a_stub_by_its_road_alone(law):
     _got, rep, _target = _join(law, airport, pm, {})
     v = max(_of(pm, "gap:0"), key=lambda q: pm.vertices[q].xy)
     held = {"meets": rep["meets"], "holds": [(v, GROUND + 4.0, 0.1, "x")]}
-    beside = {u for u in rep["stubs"] if 130.0 < pm.vertices[u].xy[0] < 180.0 and pm.vertices[u].xy[1] > 500.0}
+    beside = {u for u in rep["stubs"]
+              if 130.0 < pm.vertices[u].xy[0] < 180.0 and pm.vertices[u].xy[1] > 500.0}
     through, alone = (pavement_windows(pm, law, {}, held, stubs=q)
                       for q in (frozenset(), rep["stubs"]))
     assert beside and beside <= set(through) and not beside & set(alone)
@@ -236,3 +241,85 @@ def test_the_pavements_own_caps_rank_under_the_roads(law):
     assert n == 1
     tier = {frozenset((r.a, r.b)): tier_of(law)[ruling_head(r)] for r in cs.rows()}
     assert tier[frozenset(sheet)] > tier[frozenset(road)]
+
+
+class _Shelf(_Dem):
+    """Flat, ``up`` metres higher past y = 400."""
+
+    def __init__(self, up):
+        super().__init__()
+        self.up = up
+
+    def z(self, x, y):
+        return GROUND + (self.up if y > 400.0 else 0.0)
+
+
+def _joined(law, airport, pm, held=None):
+    """Both stages with the rewrite the build runs: ``(solution, design
+    report, the rewrite's report)``; ``held``: pads of record's levels."""
+    cs = generate(pm, law, airport)[0]
+    got: dict = {}
+
+    def rewrite(lv):
+        cs2, _lots, rep = CP.join_pavement(pm, law, airport, cs, {**lv, **(held or {})})
+        got.update(rep)
+        return cs2, {"stage2_follow": rep["followers"], "stage2_fixed": dict(held or {})}
+    sol, design = solve_design(pm, cs, law, stage2_rewrite=rewrite)
+    return sol, design, got
+
+
+def _free_pad(law, up):
+    """Free pad ``b``; way 1 enters it over a shared rim from the east, way 2
+    across a 2 m stand-off from the north, on ground ``up`` metres higher; a
+    piece way 1 serves lies 2 m off the pad's rim."""
+    return _world(law, [("building", "b", box(200, 300, 300, 400)),
+                        ("service_road", "small_roads:-1", box(300, 346, 500, 354)),
+                        ("service_road", "small_roads:-2", box(246, 402, 254, 600)),
+                        ("groundside_pavement", "gap:0", box(302, 310, 340, 344))],
+                  {1: ((500.0, 350.0), (250.0, 350.0)), 2: ((250.0, 600.0), (250.0, 360.0))},
+                  _Shelf(up))
+
+
+def test_a_free_pad_moves_to_the_level_both_its_roads_serve(law):
+    """12k: flat, between the two roads, each of them at it and inside its cap."""
+    airport, pm = _free_pad(law, 2.0)
+    sol, design, rep = _joined(law, airport, pm)
+    pad = {float(sol.z[v]) for v in _of(pm, "b")}
+    assert max(pad) - min(pad) < 0.05 and rep["followers"] == _of(pm, "b")
+    z = statistics.fmean(pad)
+    assert rep["served"] == {"b": pytest.approx(GROUND + 1.0, abs=0.35)}
+    assert GROUND + 0.3 < z < GROUND + 1.7
+    cap = law.tables.common.road_max_grade
+    north = sorted((pm.vertices[v].xy[1], float(sol.z[v])) for v in _of(pm, "small_roads:-2"))
+    assert abs(north[0][1] - z) <= 2.0 * cap + 0.05
+    for (y0, z0), (y1, z1) in zip(north, north[1:], strict=False):
+        assert y1 - y0 < 1.0 or abs(z1 - z0) / (y1 - y0) <= cap + 5e-3
+    assert {c.other for c in rep["welds"]} == {f.id for f in pm.faces.values() if f.ref == "b"}
+    assert {pm.faces[c.face].ref for c in rep["welds"]} == {"small_roads:-2", "gap:0"}
+    beside = [float(sol.z[v]) for v in _of(pm, "gap:0") if pm.vertices[v].xy[0] < 303.0]
+    assert beside and max(abs(q - z) for q in beside) < 0.2
+
+
+def test_a_pad_of_record_is_no_free_pad(law):
+    airport, pm = _free_pad(law, 2.0)
+    held = dict.fromkeys(_of(pm, "b"), GROUND)
+    sol, _design, rep = _joined(law, airport, pm, held)
+    assert rep["followers"] == frozenset() and rep["served"] == {} and rep["welds"] == []
+    assert max(abs(float(sol.z[v]) - GROUND) for v in held) < 0.02
+
+
+def test_a_free_pad_two_roads_cannot_join_gives_at_the_weld_and_is_named(law):
+    """Pads of record ``a`` and ``c`` 8 m apart, 12 m of road either side of
+    the free pad: the weld across the stand-off yields, never a road."""
+    airport, pm = _world(law, [
+        ("building", "a", box(140, 300, 186, 400)), ("building", "b", box(200, 300, 300, 400)),
+        ("building", "c", box(314, 300, 360, 400)),
+        ("service_road", "small_roads:-1", box(186, 346, 198, 354)),
+        ("service_road", "small_roads:-2", box(302, 346, 314, 354))],
+        {1: ((170.0, 350.0), (250.0, 350.0)), 2: ((250.0, 350.0), (330.0, 350.0))})
+    held = {**dict.fromkeys(_of(pm, "a"), GROUND), **dict.fromkeys(_of(pm, "c"), GROUND + 8.0)}
+    _sol, design, rep = _joined(law, airport, pm, held)
+    assert rep["followers"] == _of(pm, "b")
+    met = [r for r in design.hard_conflict if r["row"] == MEETS_RULING.split("(")[0].strip()]
+    assert met and all("b" in r["inputs"] for r in met)
+    assert not [r for r in design.hard_conflict if "longitudinal" in r["row"]]

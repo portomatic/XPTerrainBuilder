@@ -1,6 +1,7 @@
 """Twins of the §53 (9) LAST STAGE's population (``pipeline/stage_one_map``):
-the followers are the pad roads, less every vertex a leader carries; the constants are the base map's levels
-by the coordinate join; a vertex neither has is counted, never guessed."""
+the followers are the ramp-foot run-outs, less every vertex a leader carries;
+the constants are the base map's levels by the coordinate join; a vertex
+neither has is counted, never guessed."""
 from __future__ import annotations
 
 import types
@@ -30,30 +31,30 @@ def _pm(coords, faces):
             ring=tuple(edge(ring[k], ring[(k + 1) % n]) for k in range(n)))
     return types.SimpleNamespace(
         vertices={i: types.SimpleNamespace(xy=xy) for i, xy in enumerate(coords)},
-        faces=fs, pad_roads=frozenset({"small_roads:-1"}),
+        faces=fs, ramp_runouts={"runout:0": ()},
         ring_vertices=lambda cyc: tuple(v for e in cyc for v in ends[e]))
 
 
-#   0---1---2---3---4      apron | pad road | road | lot, a far road beyond
+#   0---1---2---3---4      apron | run-out | road | lot, a far road beyond
 #   |   |   |   |   |
 #   5---6---7---8---9
 COORDS = [(float(x), 1.0) for x in range(5)] + [(float(x), 0.0) for x in range(5)] \
     + [(10.0, 0.0), (11.0, 0.0), (11.0, 1.0), (10.0, 1.0)]
 FACES = [("apron", "pav1", (0, 1, 6, 5)),
-         ("service_road", "small_roads:-1", (1, 2, 7, 6)),
+         ("service_road", "runout:0", (1, 2, 7, 6)),
          ("service_road", "small_roads:-7", (2, 3, 8, 7)),
          ("parking_lot", "dsf:pol10", (3, 4, 9, 8)),
          ("service_road", "small_roads:-9", (10, 11, 12, 13)),
          ("service_road", "route3", (4, 9, 10, 13))]
 
 
-def test_followers_are_the_pad_roads_alone_and_a_road_beside_one_leads():
+def test_followers_are_the_runouts_alone_and_a_road_beside_one_leads():
     """A follower's vertex on a standing road's ring is HELD, as on the apron's."""
     coords = COORDS + [(1.5, 2.0)]
-    faces = [f if f[1] != "small_roads:-1" else (f[0], f[1], (1, 14, 2, 7, 6)) for f in FACES]
+    faces = [f if f[1] != "runout:0" else (f[0], f[1], (1, 14, 2, 7, 6)) for f in FACES]
     free, rep = som.late_followers(_pm(coords, faces))
-    assert free == {14}                           # the pad road's own vertex
-    assert rep["pad_roads"] == 1 and rep["car_lot_faces"] == 0
+    assert free == {14}                           # the strip's own vertex
+    assert rep["runouts"] == 1 and rep["car_lot_faces"] == 0
     assert rep["held_on_a_leader"] == 4
 
 
@@ -65,10 +66,10 @@ def test_a_soft_role_does_not_hold_a_vertex():
     assert free == set()
 
 
-def test_no_pad_road_no_follower():
+def test_no_runout_no_follower():
     """A pack piece is stage 2's own (RULINGS 2026-12-12c): never a follower."""
     free, rep = som.late_followers(_pm(COORDS, [
-        f if f[1] != "small_roads:-1" else ("groundside_pavement", "gap:0", f[2]) for f in FACES]))
+        f if f[1] != "runout:0" else ("groundside_pavement", "gap:0", f[2]) for f in FACES]))
     assert free == set() and rep["follower_ribbon_refs"] == []
 
 
@@ -83,20 +84,24 @@ def test_the_constants_are_the_base_levels_by_coordinate():
     assert rep["unjoined"] == len(COORDS) - 5 - 2
 
 
-def test_gap_free_drops_the_pad_roads_and_keeps_the_pieces():
-    def cell(i, role, ref, ev=None):
-        return Cell(i, role, ref, ((0, 0), (1, 0), (1, 1)), (), None, None, "groundside", role, ev or {})
-    cl = types.SimpleNamespace(cells=(cell(0, "apron", "pav1"),
-                                      cell(1, "groundside_pavement", "gap:0"),
-                                      cell(2, "service_road", "small_roads:-7", {"pad_road": 1.0})))
-    assert som.gap_free(types.SimpleNamespace(cells=cl.cells[:2])) is None
+def test_gap_free_drops_the_car_lots_and_keeps_the_pad_roads():
+    """RULINGS 2026-12-12a: a road admitted for a pad stands in the base."""
     import dataclasses as dc
+
+    from auto_patch_v2.model.planar import CAR_LOT_PREFIX
 
     @dc.dataclass
     class CL:
         cells: tuple
-    got = som.gap_free(CL(cl.cells))
-    assert [c.ref for c in got.cells] == ["pav1", "gap:0"]
+
+    def cell(i, role, ref, ev=None):
+        return Cell(i, role, ref, ((0, 0), (1, 0), (1, 1)), (), None, None, "groundside",
+                    role, ev or {})
+    cells = (cell(0, "apron", "pav1"), cell(1, "groundside_pavement", "gap:0"),
+             cell(2, "service_road", "small_roads:-7", {"pad_road": 1.0}),
+             cell(3, "parking_lot", CAR_LOT_PREFIX + ":0"))
+    assert som.gap_free(CL(cells[:3])) is None
+    assert [c.ref for c in som.gap_free(CL(cells)).cells] == ["pav1", "gap:0", "small_roads:-7"]
 
 
 def test_a_row_with_no_unknown_is_not_the_last_stages():
@@ -142,18 +147,18 @@ def test_a_yielding_pin_on_a_follower_is_released():
 def test_a_released_follower_join_is_published_as_a_yield():
     """#1093 (27a (10)): the join pin the last stage releases on a follower
     is recorded as a released join, so the core ribbon takes the patch's
-    level there; a pin on a constant, a pin that is no join and a join
-    already recorded are not (KCLT ``small_roads:-8201``: 5.18 m)."""
+    level there; a pin on a constant and a pin that is no join are not
+    (KCLT ``small_roads:-8201``: 5.18 m)."""
     from auto_patch_v2.model.constraints import ConstraintSet, Pin, Source
     from auto_patch_v2.pipeline.late_stage import follower_join_yields
     join = Source("road_coverage_join", "roads.coverage_edge join (27a (10))", ())
     rows = [Pin(v=7, z=215.75, source=join), Pin(v=1, z=99.0, source=join),
-            Pin(v=8, z=50.0, source=join), Pin(v=9, z=60.0, source=join)]
+            Pin(v=8, z=50.0, source=join)]
     pm = types.SimpleNamespace(
-        road_coverage_join={7: 215.75, 1: 99.0, 9: 60.0},
-        vertices={v: types.SimpleNamespace(xy=(float(v), 0.0)) for v in (1, 7, 8, 9)})
+        road_coverage_join={7: 215.75, 1: 99.0},
+        vertices={v: types.SimpleNamespace(xy=(float(v), 0.0)) for v in (1, 7, 8)})
     got = follower_join_yields(pm, ConstraintSet.from_rows(rows), {1: 10.0},
-                               frozenset({"roads.coverage_edge join"}), known={9})
+                               frozenset({"roads.coverage_edge join"}))
     assert [(r["v"], r["pinned_m"]) for r in got] == [(7, 215.75)]
 
 

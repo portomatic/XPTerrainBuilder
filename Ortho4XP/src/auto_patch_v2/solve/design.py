@@ -296,7 +296,7 @@ def solve_design(planar: PlanarMap, cs: ConstraintSet, law: Law,
                                    cs.flats)
     seed_rep: dict = {}
     planar2 = planar
-    fixed2, free2 = levels, frozenset()
+    fixed2, free2, follow2 = levels, frozenset(), frozenset()
     if stage2_rewrite is not None:
         cs, seed_rep = stage2_rewrite(levels)
         # #798 round 3: the airside give's stage-1 levels, STAGE 2's targets
@@ -309,6 +309,8 @@ def solve_design(planar: PlanarMap, cs: ConstraintSet, law: Law,
         free2 = frozenset(seed_rep.pop("stage2_free", None) or ())
         if free2:
             fixed2 = {v: z for v, z in levels.items() if v not in free2}
+        # RULINGS 2026-12-12k: a free pad its roads serve has no level of its own
+        follow2 = frozenset(seed_rep.pop("stage2_follow", None) or ())
         # RULINGS 2026-11-19s (1): the airside vertices round a generated deck
         # the coordinate join left without a stage-1 level take the no-bridge
         # surface there (``constraints/deck_floor_follow``)
@@ -356,7 +358,7 @@ def solve_design(planar: PlanarMap, cs: ConstraintSet, law: Law,
         planar2, cs, law, {p.v for p in cs.pins} - set(s1_read) if yield_heads else set(),
         lambda cs_x: _solve_stage(planar2, cs_x, law, options, size_out=size_out,
                                   method=method, low_rank=low_rank, fixed=fixed2,
-                                  seed=seed2, label="stage2"))
+                                  seed=seed2, label="stage2", follow=follow2))
     for r in yielded:
         r["stage"] = 2
     if follow_rewrite is not None and sol2.z:
@@ -530,7 +532,8 @@ def _solve_stage(planar: PlanarMap, cs: ConstraintSet, law: Law,
                  seed: WarmSeed | None = None,
                  label: str = "single",
                  lp_memo: "LpMemo | None" = None,
-                 lot_datum: bool = False
+                 lot_datum: bool = False,
+                 follow: _t.AbstractSet[int] = frozenset()
                  ) -> tuple[Solution, DesignReport]:
     """ONE solve of the design surface (module docstring) — the whole thing
     when ``staged_solve`` is off, one stage of §20b when it is not.
@@ -547,7 +550,8 @@ def _solve_stage(planar: PlanarMap, cs: ConstraintSet, law: Law,
     assemble / §5a LP / QP / projection / report seconds, #2206 6a).
     ``lp_memo``: the stage-1 passes' §5a :class:`~.feasibility.LpMemo`
     (#2206 step 4; ``None`` reads the LP every time).
-    ``lot_datum``: :func:`assemble`'s -- the follower pass's alone.
+    ``lot_datum``: :func:`assemble`'s -- the follower pass's alone;
+    ``follow``: :func:`assemble`'s -- stage 2's free pads.
     """
     opt = options or Options()
     d = design_law(law)
@@ -555,7 +559,7 @@ def _solve_stage(planar: PlanarMap, cs: ConstraintSet, law: Law,
     t0 = time.perf_counter()
     n = len(planar.vertices)
     base_p = assemble(planar, cs, law, rep, drop=drop, fixed=fixed,
-                      stage_roles=stage_roles, lot_datum=lot_datum)
+                      stage_roles=stage_roles, lot_datum=lot_datum, follow=follow)
     rows, red, one, eqs = base_p.rows, base_p.red, base_p.one, base_p.eqs
     # §20b (4): a column with NO LEVEL is not this stage's answer.  The level
     # belt (§23.4) normally leaves none — it gives every level-free piece its

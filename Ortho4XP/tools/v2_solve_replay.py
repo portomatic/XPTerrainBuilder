@@ -2864,7 +2864,7 @@ def replay_problem(pkl: Path, resume: str, drop: list[str],
             print(f"[{icao}] {_ln}")
     if gap_free:
         # THE BUILD'S OWN BASE (``pipeline/build``: ``gap_free(cl)``): the
-        # classification without its pad roads, car lots and group pads; the
+        # classification without its car lots and group pads; the
         # pack pieces are the base's own (RULINGS 2026-12-12c).
         # The arm whose ``--solved-out`` a ``--late-from`` run reads.
         if late is not None:
@@ -2873,7 +2873,7 @@ def replay_problem(pkl: Path, resume: str, drop: list[str],
         from auto_patch_v2.pipeline.stage_one_map import gap_free as _gap_free
         _n = len(cl.cells)
         cl = _gap_free(cl) or cl
-        print(f"[{icao}] --gap-free: {_n - len(cl.cells)} last-stage cell(s) (pad roads, car lots) dropped, "
+        print(f"[{icao}] --gap-free: {_n - len(cl.cells)} last-stage cell(s) (car lots) dropped, "
               f"{len(cl.cells)} cells (the build's base map)")
     if prefix_twice is not None:
         # #2206: the build's prefix twice, base then late (``prefix_twice_arm``)
@@ -2896,9 +2896,13 @@ def replay_problem(pkl: Path, resume: str, drop: list[str],
     def _derive(cl_cut):
         held.update(_rest(cl_cut, stage_one=False))
         return held["pm"], held["cs"], None, None
-    pm_l, sol, lrep = run_last_stages(
+    got = run_last_stages(
         cl, airport, law, _derive, late["base"],
         out=lambda m: print(f"[{icao}] {m}"), **late.get("solve_kw", {}))
+    if got is None:
+        raise SystemExit("--late-from: no ramp foot runs out and no car lot: the base is "
+                         "the whole map")
+    pm_l, sol, lrep = got
     held.update(pm=pm_l, cs=lrep["cs"], cl=lrep["cl"], stage1=None,
                 stage=_dc.replace(held["stage"], pm=pm_l),
                 late={"sol": sol, "rep": lrep}, gpads=_gpads)
@@ -3028,7 +3032,9 @@ def replay(pkl: Path, resume: str, drop: list[str], json_out: Path | None,
                 from auto_patch_v2.pipeline import connected_pavement as _cp
                 cs2, _lot_z, rep2[_cp.REPORT_KEY] = _cp.connected_pavement_rewrite(
                     pm, law, airport, cs2, {**lv1, **(rep2.get("stage2_fixed") or {})},
+                    (rep2.get("group_seat") or {}).get("seats") or (),
                     lambda m: print(f"[{icao}] {m}"))
+                rep2["stage2_follow"] = rep2[_cp.REPORT_KEY].pop("followers")
                 pref = {**_lot_z, **pref}
             except ImportError:                   # a tree that predates it
                 pass
@@ -3130,6 +3136,9 @@ def replay(pkl: Path, resume: str, drop: list[str], json_out: Path | None,
     # the rows stage 2 SOLVED are the ones --why-hard / --verify must read
     # (a seeded ramp ceiling read at its pre-seed value is a false row)
     cs = _stage2.get("cs", cs)
+    if late_from is None:
+        from auto_patch_v2.pipeline.connected_pavement import with_released_roads
+        pm = with_released_roads(pm, (rep.reach_seed or {}).get("connected_pavement") or {})
     if late_from is not None and _late.get("group_seat"):
         # the base's group seats onto the full map, as ``pipeline/build`` does
         from auto_patch_v2.pipeline.seat_carry import carry_seat_report
@@ -3669,14 +3678,14 @@ def main() -> int:
                     help="spec \u00a753 (9) THE LAST STAGE: a --solved-out pickle of the "
                          "SAME airport without its last-stage cells (the base solve); "
                          "every vertex it carries is fixed at its level and only the "
-                         "pad roads and the car lots are solved")
+                         "ramp feet's run-outs and the car lots are solved")
     ap.add_argument("--no-bridge", action="store_true",
                     help="RULINGS 2026-11-19s MEASUREMENT ARM (planar/deck_airside."
                          "no_bridge_arm): the full map withholds its generated decks "
                          "too -- the whole replay is the no-bridge solve the 19s bar "
                          "(airside movers <= 0.05 m) is read against.  Never a build")
     ap.add_argument("--gap-free", action="store_true",
-                    help="spec \u00a755 (4) THE BASE MAP: drop the pad roads, car lots and "
+                    help="spec \u00a755 (4) THE BASE MAP: drop the car lots and "
                          "group pads from the classification before the map is built, "
                          "as the build does (pipeline/stage_one_map.gap_free; the pack "
                          "pavement pieces stay) \u2014 with --solved-out, the base a --late-from "

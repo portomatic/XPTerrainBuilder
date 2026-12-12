@@ -282,33 +282,40 @@ def test_t7_two_cold_solves_in_two_processes_are_byte_identical():
 # ── the last stage (§4b.5) ───────────────────────────────────────────────
 
 def _late_world():
+    """A pad, its mapped road and an object ramp whose foot runs out over the
+    road's kerb: the strip is the last stage's."""
     from auto_patch_v2.classify import load_rules
     from auto_patch_v2.classify.roles import Classification, _cut_back_groundside
     from auto_patch_v2.law import Law
     from tests.auto_patch_v2.test_pad_touch import _airport
-    from tests.auto_patch_v2.test_roads609 import _FallingDem, _ribbon_cells
-    class Dem(_FallingDem):                     # the DEM recorder asks in bulk
+    from auto_patch_v2.airport.ramp_feet import RampFoot
+    from tests.auto_patch_v2.test_roads609 import _ribbon_cells
+    class Dem(_airport.__globals__["_Dem"]):    # the DEM recorder asks in bulk
+        """Flat at the pad and its road, 3 m lower past the road's far kerb."""
+
+        def z(self, x: float, y: float) -> float:
+            return 700.0 if y > 92.0 else 697.0
+
         def z_many(self, xs, ys):
             import numpy as np
             return np.array([self.z(float(x), float(y)) for x, y in zip(xs, ys, strict=True)])
     law = Law.for_airport("ZZZZ")
-    airport = _airport(law, Dem())
+    airport = dc.replace(_airport(law, Dem()), ramp_feet=(
+        RampFoot("ramp", "ramp", (180.0, 92.0), (0.0, -1.0), 8.0, 0.0, 5.0),))
     cells, _n = _cut_back_groundside(_ribbon_cells(), law, load_rules(), airport,
                                      only=[2], hold=False)
     return law, airport, Classification(tuple(cells), (), {}, ())
 
 
 def _late_arm(root: Path | None, **kw) -> dict:
-    """The base (the classification without its pad road) and the last
-    stage, as the build runs them."""
+    """The base (the whole classification: no car lot) and the last stage,
+    as the build runs them."""
     from auto_patch_v2.pipeline.late_stage import run_last_stages
-    from auto_patch_v2.pipeline.stage_one_map import gap_free
     law, airport, cl = _late_world()
     fc, airport = _cache(root, airport, law, **kw)
     common = fc.common_inputs(None, None) if fc else None
     derive = Deriver(airport, law, INPUTS, PACK, cache=fc, common=common)
-    base = gap_free(cl)
-    pm0, cs0, strips0, hold0 = derive(base)
+    pm0, cs0, strips0, hold0 = derive(cl)
     keys0 = dict(derive.last.keys)
 
     def run():

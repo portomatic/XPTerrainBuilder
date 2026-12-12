@@ -1,17 +1,17 @@
 """THE NECK RELEASE (#1918 R4, owner RULINGS 2026-11-16e; spec
 ``docs/specs/1918-R4.md`` §2 R4-2).
 
-In the pad roads' stage a pad road's ring is minted with ABEAM STATIONS
+In the last stage a run-out's ring is minted with ABEAM STATIONS
 (``planar/chords.abeam_stations``): a station on the kerb its standing
 vertex faces.  Where that kerb is a STANDING road's (a base edge), the
 station is a rim node (``stage_one_map.late_rim_levels``) and stands on the
 base edge's line — a row between two constants is dropped, so the step
 between the pad's tip and the kerb station is never priced.  A NECK is such
-a station facing a standing vertex of the pad road abeam it across a level
+a station facing a standing vertex of the strip abeam it across a level
 difference over ``[road_contact] neck_step_m``.
 
 An edge carrying a neck is RELEASED — its stations become unknowns of the
-pad roads' solve, its two ends stay constants — where its own law lets it:
+last stage's solve, its two ends stay constants — where its own law lets it:
 
 * G1 REACH: every station of the edge keeps a non-empty interval under its
   HARD ``Diff`` rows against the constants;
@@ -37,7 +37,7 @@ _REACH_TOL_M = 0.02
 
 
 class _Neck(_t.NamedTuple):
-    """One neck: station ``s`` facing the pad road's standing vertex ``v``."""
+    """One neck: station ``s`` facing the strip's standing vertex ``v``."""
 
     s: int
     v: int
@@ -50,15 +50,15 @@ def late_neck_release(pm_base, pm, fixed: dict[int, float], cs, law,
                       joined: _t.AbstractSet[int],
                       to_ll: _t.Callable[[float, float], tuple] | None = None
                       ) -> tuple[dict, list[_Neck]]:
-    """Release the necks of the pad roads' stage (module doc), IN PLACE on
+    """Release the necks of the last stage (module doc), IN PLACE on
     ``fixed``.  ``rim_edges``: ``{rim node: (a, b)}``, the base edge each
     node ``late_rim_levels`` levelled stands on; ``joined``: the full map's
     vertices joined to a base vertex (``late_fixed``).  ``(report, the
     released edges' necks)``; the report is ``{"released_edges",
     "released", "walls"}`` (lists of ``{lat, lon, ...}`` records)."""
-    from ..model.planar import pad_road_faces
+    from ..model.planar import runout_faces
     rep: dict = {"released_edges": 0, "released": [], "walls": []}
-    pads = {f.id for f in pad_road_faces(pm)}
+    pads = {f.id for f in runout_faces(pm)}
     if not pads or not rim_edges:
         return rep, []
     rc = law.tables.emit.road_contact

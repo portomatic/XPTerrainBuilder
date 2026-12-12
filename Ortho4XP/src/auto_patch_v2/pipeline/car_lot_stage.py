@@ -47,7 +47,7 @@ from .stage_one_map import (
     row_vertices,
 )
 
-__all__ = ["car_lot_cut", "car_lot_solve", "lot_cells"]
+__all__ = ["car_lot_cut", "car_lot_solve", "carry_published", "lot_cells"]
 
 
 def lot_cells(cl) -> list:
@@ -82,7 +82,7 @@ def _carry_rows(cs: ConstraintSet, pm_from, pm_to) -> tuple[list, int]:
     return out, lost
 
 
-def _carry_published(pm_from, pm_to):
+def carry_published(pm_from, pm_to):
     """``pm_to`` with what the stages before PUBLISHED on their map and no
     derive re-mints — the pad roads' released grades (13e,
     ``pad_road_released``, by face: same ref, same ring) and the published
@@ -120,7 +120,7 @@ def car_lot_solve(cut, derived: tuple, t_derive: float, airport, law: Law,
     from .late_stage import _carry_pin_yield
     pm_base, z_base = base_solution["pm"], base_solution["z"]
     pm, cs, strips, _hold = derived
-    pm = _carry_published(pm_base, pm)
+    pm = carry_published(pm_base, pm)
     free, frep = late_followers(pm, lots_only=True)
     ident = float(law.tables.emit.identity.min_distinct_spacing_m)
     # the stages before withheld the lots (#2206): no level of theirs
@@ -151,7 +151,7 @@ def car_lot_solve(cut, derived: tuple, t_derive: float, airport, law: Law,
         f"{sum(1 for d in off if d > 0.02)} of {len(off)} (worst {max(off, default=0.0):.3f} m)")
     base_conf = [dict(r) for r in (base_solution.get("hard_conflict") or ())]
     report = {"cut": cut.report, "cl": cut.cl, "followers": frep, "join": jrep,
-              "pad_ramp": {}, "pad_exits": None, "wall_release": {},
+              "runouts": {}, "wall_release": {},
               "stage": {"floor_m": float(law.tables.emit.terrace.pad_terrace_floor_m),
                         "followers": []},
               "dropped": dropped,

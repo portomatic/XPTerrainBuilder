@@ -140,7 +140,7 @@ def split_at_fences(final: list[list], lines: _t.Sequence[tuple[str, LineString]
     or a fence stopping short of the paved edge still divides (KCRW
     ``dsf:pol45``: its fences stand 0.2-10 m in from the lot's rim and
     divide it only so read). the largest piece keeps the entry, the rest are appended as
-    ``<ref>#<k>`` (the next free serial of the ref, ``pad_road_exit``'s
+    ``<ref>#<k>`` (the next free serial of the ref, ``frontage_road``'s
     numbering), same role and evidence.  A piece under the floor stays
     with the piece it shares most boundary with.  Returns the cut faces:
     ``final`` index -> ``(the whole face, [indices of its other pieces])``,

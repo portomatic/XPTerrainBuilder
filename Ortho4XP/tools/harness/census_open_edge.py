@@ -15,7 +15,7 @@ patch level read linearly between the edge's two emitted levels, the ground
 off the build's DEM (``pad_edge_read.capture_dem``, a capture pickle — the
 emitted patch carries no DEM).  A sample is OPEN when it lies on the
 boundary of the union of every patch ring AND no patch face lies across
-the STAND-OFF beyond it (``constraints/pad_ramp.stand_off_m``, three
+the STAND-OFF beyond it (``constraints/ramp_runout.stand_off_m``, three
 identity cells): the last stage's arrangement notches a follower's node
 off a standing edge by up to that much, and the stand-off between two
 faces is a pair across it, never raw ground.  Geometry comes from the harness library
@@ -34,14 +34,14 @@ _M_PER_DEG = 6371008.8 * math.pi / 180.0
 
 
 def stand_off_m() -> float:
-    """The law's stand-off (``constraints/pad_ramp.stand_off_m``), read
+    """The law's stand-off (``constraints/ramp_runout.stand_off_m``), read
     from the v2 law tables — never a literal here."""
     import sys
     from pathlib import Path
     src = str(Path(__file__).resolve().parents[2] / "src")
     if src not in sys.path:
         sys.path.insert(0, src)
-    from auto_patch_v2.constraints.pad_ramp import stand_off_m as _so
+    from auto_patch_v2.constraints.ramp_runout import stand_off_m as _so
     from auto_patch_v2.law import Law
     return float(_so(Law.load()))
 

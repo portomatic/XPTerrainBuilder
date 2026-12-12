@@ -2,8 +2,8 @@
 the prefix (constraints, jetway strips) → the base solve → the late cut and
 late solve → emit → verify (spec ``v2-stage-cache-spec.md`` §4b, §8 T8).
 
-Synthetic, no corpus: ``test_solve_late_records``' pad-road world (a base
-without the road, the road solved against its levels in the last stage) run
+Synthetic, no corpus: ``test_solve_late_records``' ramp-foot world (a
+base, the foot's run-out solved against its levels in the last stage) run
 as ``pipeline/build.py`` runs it, emit and verify named by
 ``emit_records.final_identity``.  Three arms: COLD (the cache off), the
 MISS arm (every record written) and the FULL HIT.  The hit equals the
@@ -36,7 +36,7 @@ from tests.auto_patch_v2.test_solve_late_records import (
 
 def _piece_world():
     """``_late_world`` with a pack piece beside the pad: the base's own
-    (RULINGS 2026-12-12c), the pad road solved after it."""
+    (RULINGS 2026-12-12c), the run-out solved after it."""
     from auto_patch_v2.classify.roles import Cell, Classification
     from tests.auto_patch_v2.test_pad_touch import _rect
     law, airport, cl = _late_world()
@@ -51,14 +51,13 @@ def _run(root: Path | None, out_dir: Path, world=_late_world) -> dict:
     if out_dir.exists():
         shutil.rmtree(out_dir)
     from auto_patch_v2.pipeline.late_stage import run_last_stages
-    from auto_patch_v2.pipeline.stage_one_map import gap_free
     law, airport, cl = world()
     fc = FC.FrontCache(ICAO, airport, law, enabled=root is not None,
                        mod_cache_root=None if root is None else str(root))
     airport = fc.airport(airport)
     common = fc.common_inputs(None, None)
     derive = Deriver(airport, law, INPUTS, PACK, cache=fc, common=common)
-    pm0, cs0, strips0, hold0 = derive(gap_free(cl))
+    pm0, cs0, strips0, hold0 = derive(cl)
     keys0 = dict(derive.last.keys)
 
     def solve():

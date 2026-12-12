@@ -12,20 +12,15 @@ passing beside it is no exit.
 
 From each exit the mapped network is walked outward -- along the way and
 on through its junctions -- for THE RAMP'S RUN, the pad's offset from the
-ground at the exit at the design grade (``[road_contact] ramp_grade``;
-``classify/pad_road_exit``'s own run), until it reaches the BASE MAP's
-ribbon of the road it is on.  A stretch the base map does not carry (a
-gap piece or a pad road, minted only in the last stage) is walked
-through, so the ramp starts where the road does on the base map, at the
+ground at the exit at the design grade (``[road_contact] ramp_grade``), until it
+reaches the BASE MAP's ribbon of the road it is on.  A stretch the base map does not carry is
+walked through, so the ramp starts where the road does on the base map, at the
 pad's level less the design grade times the road distance walked.  Per
 exit the ribbon vertices reached are listed with that distance ``s0``; the
 road ramp seeds there (``airport/deck_ends.deck_end_seeds``) and its
 descent carries the lift on over the base map's own road graph.
 
-A road that runs through a landing's BANK (its ``#collar``) leads the bank
-(RULINGS 2026-12-12a), but the bank's 1:3 rows still hold its rim near the
-pad: :func:`bank_seeds` gives each such ribbon vertex the LEAST level those
-rows allow, so the ramp stands where the solve will hold it.  Nothing here
+Nothing here
 names an airport.
 """
 from __future__ import annotations
@@ -37,8 +32,7 @@ from ..model.level_pads import LevelPad, level_pads
 from ..model.planar import pad_block
 from .deck_carry import _node as _key
 
-__all__ = ["PadExit", "pad_exits", "exit_seeds", "bank_seeds", "RoadTouch",
-           "road_touch"]
+__all__ = ["PadExit", "pad_exits", "exit_seeds", "RoadTouch", "road_touch"]
 
 
 class PadExit(_t.NamedTuple):
@@ -171,12 +165,9 @@ def _walk(net: _Net, start: tuple, need: float, ribbon: _t.Mapping[int, list],
     return out
 
 
-def pad_exits(pm, law, airport, pads: "_t.Sequence[LevelPad] | None" = None,
-              least_m: float = 0.0) -> tuple[PadExit, ...]:
+def pad_exits(pm, law, airport) -> tuple[PadExit, ...]:
     """Every exit of every pad of record and the base ribbon its ramp
-    reaches (module doc).  ``pads``: other pads at a known level (the free
-    pads once solved, ``pipeline/free_pad_run``); ``least_m``: the least run
-    walked, where the road itself may stand off the ground at the exit."""
+    reaches (module doc)."""
     import shapely
     from shapely.geometry import Point
     from shapely.ops import unary_union
@@ -184,7 +175,7 @@ def pad_exits(pm, law, airport, pads: "_t.Sequence[LevelPad] | None" = None,
     from ..model.planar import OSM_RIBBON_FEEDS
     from ..model.road_clearance import ribbon_half_width_m
     from .road_ways import road_ways
-    pads = level_pads(pm) if pads is None else tuple(pads)
+    pads = level_pads(pm)
     dem = getattr(airport, "dem", None)
     if not pads or dem is None:
         return ()
@@ -196,8 +187,8 @@ def pad_exits(pm, law, airport, pads: "_t.Sequence[LevelPad] | None" = None,
     g = float(law.tables.emit.road_contact.ramp_grade)
     lane = float(law.tables.emit.road_profile.lane_width_m)
     # the farthest any ramp may run: the highest offset of a pad over its ground
-    near = allpads.buffer(max(least_m, max(
-        abs(pads[k].level - float(dem.z(*shapes[k].centroid.coords[0]))) for k in live) / g)
+    near = allpads.buffer(max(
+        abs(pads[k].level - float(dem.z(*shapes[k].centroid.coords[0]))) for k in live) / g
         + 50.0 * lane)
     lines = [(w, ln) for w, ln in road_ways(getattr(airport, "osm_ways", ()))
              if getattr(w, "kind", "") in OSM_RIBBON_FEEDS and ln.intersects(near)]
@@ -219,7 +210,7 @@ def pad_exits(pm, law, airport, pads: "_t.Sequence[LevelPad] | None" = None,
     for node, j, i in sorted(net.starts):
         pad = pads[j]
         ground = float(dem.z(*node))
-        need = max(least_m, abs(pad.level - ground) / g) + lane
+        need = abs(pad.level - ground) / g + lane
         vs = _walk(net, node, need, ribbon, lane)
         if vs:
             out.append(PadExit(pad, int(getattr(lines[i][0], "id", 0)), node, ground, vs))
@@ -245,42 +236,6 @@ def exit_seeds(exits: _t.Iterable[PadExit], law) -> dict[int, tuple[float, str]]
             if v not in best or (sgn * z > sgn * best[v][0]):
                 best[v] = (z, pad_seed_id(e.pad.block))
     return best
-
-
-def bank_seeds(pm, law, pads: "_t.Sequence[LevelPad] | None" = None
-               ) -> dict[int, tuple[float, str]]:
-    """``{ribbon vertex: (least level, pad seed id)}`` over the vertices a
-    mapped road shares with a pad of record's bank (a landing's collar, the
-    strip between two blocks), where the bank stands on fill there: the pad's
-    level less the bank's slope (``[design] bank_slope``) times the way to
-    the pad's flat faces.  The highest where two banks meet."""
-    from shapely.geometry import Point
-
-    from ..model.level_pads import pad_seed_id
-    from ..model.planar import is_bank_ref, is_osm_ribbon_ref, platform_ref_of
-    from .road_descent import STAND_M
-    pads = {p.ref: p for p in (level_pads(pm) if pads is None else pads)}
-    if not pads:
-        return {}
-    slope = float(law.tables.emit.design.bank_slope)
-    shapes: dict[str, _t.Any] = {}
-    out: dict[int, tuple[float, str]] = {}
-    for f in pm.faces.values():
-        pad = pads.get(platform_ref_of(f.ref)) if is_bank_ref(f.ref) else None
-        if pad is None:
-            continue
-        if pad.ref not in shapes:
-            shapes[pad.ref] = _pad_shapes(pm, [pad])[0]
-        for v in {v for ring in (f.ring, *f.holes) for v in pm.ring_vertices(ring)}:
-            vx = pm.vertices[v]
-            if vx.dem_z is None or shapes[pad.ref] is None or not any(
-                    is_osm_ribbon_ref(pm.faces[q].ref)
-                    for q in vx.incident_faces if q in pm.faces):
-                continue
-            z = pad.level - slope * float(shapes[pad.ref].distance(Point(vx.xy)))
-            if z > float(vx.dem_z) + STAND_M and (v not in out or z > out[v][0]):
-                out[v] = (z, pad_seed_id(pad.block))
-    return out
 
 
 class RoadTouch(_t.NamedTuple):

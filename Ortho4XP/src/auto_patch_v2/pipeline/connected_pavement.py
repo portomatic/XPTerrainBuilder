@@ -8,7 +8,8 @@ the replay between the stages:
 
 1. the rows of every contact across a stand-off (``constraints/gap_follow``),
    a pad's only where a road enters it or no road touches the pavement
-   (``airport/pad_exits.road_touch``);
+   (``airport/pad_exits.road_touch``); a FREE pad's is two-way and the pad
+   gives up its own level (``constraints/free_pads``);
 2. every older row that would weld a pavement to a pad it only passes leaves;
 3. a piece's own grade caps take the pavement's head: ranked under the roads'
    rows, so a cut that must be falls in the sheet, never in a road;
@@ -16,7 +17,10 @@ the replay between the stages:
    the highest level the fixed holders leave every vertex through the whole
    network.  A road's ramp ceiling under its least level is raised to it (at
    the design grade where the pavement brings the level), so the lift a pad
-   sends through a piece runs on down the road; an EMPTY window is the proof
+   sends through a piece runs on down the road, and a free pad's roads are
+   opened to the level they can serve it at; a pad road between two fixed
+   levels no cap-grade ramp joins is released over its run (13e,
+   ``pad_grade_release``); an EMPTY window is the proof
    that no surface within the caps joins its two holders, and is reported."""
 from __future__ import annotations
 
@@ -27,11 +31,13 @@ import typing as _t
 
 from ..airport.pad_exits import road_touch
 from ..constraints.agp_level import pad_deltas
+from ..constraints.free_pads import free_groups, served_levels, touched_groups
 from ..constraints.gap_follow import (BehindStep, connected_pavement, contact_rows,
                                       reach_m)
 from ..constraints.pad_frontage_gs import GEN_GS
-from ..constraints.pad_road_reach import pavement_windows
-from ..constraints.road_ramp import RULING, raise_targets
+from ..constraints.pad_road_reach import (pad_grade_release, pad_road_reach,
+                                          pavement_windows)
+from ..constraints.road_ramp import RULING, RULING_CEILING, raise_targets
 from ..emit.graded import FLOOR_ROLES
 from ..law import Law
 from ..law.tables import design, is_rigid_role, storey_m
@@ -44,7 +50,8 @@ from ..solve.design_roles import hard_rulings, ruling_head
 from ..solve.feasibility import SIDE_RANKED_HEADS
 from .stage_one_map import PAVEMENT_SUFFIX, row_vertices, stage_head
 
-__all__ = ["BEHIND_STEP", "REPORT_KEY", "connected_pavement_rewrite", "empty_windows", "join_pavement"]
+__all__ = ["BEHIND_STEP", "REPORT_KEY", "connected_pavement_rewrite", "empty_windows",
+           "join_pavement", "with_released_roads"]
 
 REPORT_KEY = "connected_pavement"
 #: THE CELLS BEHIND A DECLARED STEP (spec §60 (9) R1) — a structure's floor
@@ -149,32 +156,45 @@ def _lot_targets(pm, law: Law, rep: _t.Mapping, target: _t.Mapping[int, float]
 
 def connected_pavement_rewrite(pm, law: Law, airport, cs: ConstraintSet,
                                levels: _t.Mapping[int, float],
+                               seats: _t.Iterable[_t.Mapping] = (),
                                out: _t.Callable[[str], None] = print
                                ) -> tuple[ConstraintSet, dict[int, float], dict]:
     """:func:`join_pavement`, said line by line: ``(the set, the lot targets,
-    the published counts and empty windows)``."""
+    the published counts and empty windows, with the free pads' vertices that
+    carry no level of their own, ``followers``)``."""
     t0 = time.perf_counter()
-    cs, lot_z, rep = join_pavement(pm, law, airport, cs, levels)
+    cs, lot_z, rep = join_pavement(pm, law, airport, cs, levels, seats)
     for line in _lines(pm, rep, airport.frame.transformers()[1], storey_m(law)):
         out(line)
     return cs, lot_z, {
         "rows": rep["rows"], "meets": len(rep["meets"]), "holds": len(rep["holds"]),
         "touching": len(rep["touches"]), "alongside": len(rep["alongside"]),
         "stub_vertices": len(rep["stubs"]), "raised": rep["raised"], "lot_targets": len(lot_z),
+        "free_welds": len(rep["welds"]), "followers": rep["followers"],
+        "served": {b: round(z, 3) for b, z in sorted(rep["served"].items())},
+        "released": rep["released"],
         "empty_windows": empty_windows(pm, rep), "wall_s": round(time.perf_counter() - t0, 2)}
 
 
 def join_pavement(pm, law: Law, airport, cs: ConstraintSet,
-                  levels: _t.Mapping[int, float]
+                  levels: _t.Mapping[int, float], seats: _t.Iterable[_t.Mapping] = ()
                   ) -> tuple[ConstraintSet, dict[int, float], dict]:
     """``(the set, the lot targets, the report)`` (module docstring).
-    ``levels``: every vertex stage 2 takes as a constant."""
+    ``levels``: every vertex stage 2 takes as a constant; ``seats``: the
+    group-seat records (``constraints/group_seat``)."""
     touch = road_touch(pm, law, airport, reach_m(law, pad=True))
     enters = _entering(pm, touch)
     fixed = {**_pad_levels(pm, law, levels), **{int(v): float(z) for v, z in levels.items()}}
-    rows, rep = contact_rows(pm, law, fixed, enters, BEHIND_STEP)
+    groups = free_groups(pm, law, fixed, seats)
+    rows, rep = contact_rows(pm, law, fixed, enters, BEHIND_STEP, groups)
+    touched = touched_groups(pm, groups, (f for q in connected_pavement(pm, law) for f in q),
+                             rep["welds"])
+    rep["followers"] = frozenset(v for b in touched for v in groups[b].at)
     cs, rep["passing_rows_dropped"] = _drop_passing(pm, law, cs, enters)
     cs, rep["caps_under_roads"] = _ranked_under_roads(pm, cs)
+    cs, rep["released"] = pad_grade_release(
+        pm, cs, pad_road_reach(pm, law, fixed), {RULING, RULING_CEILING})
+    pm = with_released_roads(pm, rep)
     # step 4: what the pavement's contacts add to the network the base map joins
     grade = float(law.tables.emit.road_contact.ramp_grade)
     heads = hard_rulings(law)
@@ -182,26 +202,45 @@ def join_pavement(pm, law: Law, airport, cs: ConstraintSet,
               if r.source.generator != GEN_GS and ruling_head(r) in heads]
     alone = pavement_windows(pm, law, fixed, None, chords, stubs=touch.stubs)
     whole = pavement_windows(pm, law, fixed, rep, chords, stubs=touch.stubs)
-    built = pavement_windows(pm, law, fixed, rep, chords, grade, touch.stubs)
     visual = float(law.tables.emit.cockpit.visual_m)
     target = {next(iter(r.terms))[0]: float(r.hi) for r in cs.linears
               if r.source.ruling == RULING and len(r.terms) == 1}
+    served = served_levels(pm, groups, touched, target, whole)
+    pads = {v: z + y for b, z in served.items() for v, y in groups[b].at.items()}
+    n = len(rep["holds"])
+    built = pavement_windows(pm, law, {**fixed, **pads}, {**rep, "holds": [*rep["holds"], *(
+        (c.v, (1.0 - c.t) * pads[c.a] + c.t * pads[c.b], c.cap * c.d, pm.faces[c.other].ref)
+        for c in rep["welds"] if c.a in pads)]}, chords, grade, touch.stubs)
     lift: dict[int, float] = {}
     for v, t in target.items():
-        w = whole.get(v)
-        if w is None or w.short_m > visual:
+        w, b = whole.get(v), built.get(v)
+        if b is None or (w is not None and w.short_m > visual):
             continue
+        lead = b.lo_at in pads or b.lo_at < -n           # a free pad's roads
         before = alone[v].lo if v in alone else float("-inf")
-        z = min(built[v].lo, w.hi) if w.lo > before + visual else w.lo - visual
+        z = (min(b.lo, w.hi if w is not None else b.lo)
+             if lead or w.lo > before + visual else w.lo - visual)
         if z > t:
             lift[v] = z
+    # a road vertex on a free pad's rim is the pad's: open to its served level
+    lift.update({v: z for v, z in pads.items() if z > target.get(v, z)})
     cs, rep["raised"] = raise_targets(cs, lift, visual, touch.stubs)
     target.update(lift)
-    rep["lifted"] = {v: (lift[v], whole[v].lo_at) for v in lift}
+    rep["lifted"] = {v: (lift[v], whole[v].lo_at) for v in lift if v in whole}
+    rep["served"] = served
     rep["windows"], rep["stubs"], rep["fixed"] = whole, touch.stubs, fixed
     rep["design_tol_m"] = float(design(law).hard_tol_m)
     return (ConstraintSet.from_rows([*cs.rows(), *rows]),
             _lot_targets(pm, law, rep, target), rep)
+
+
+def with_released_roads(pm, rep: _t.Mapping):
+    """``pm`` with the pad roads ``rep`` released above the cap (13e), by face."""
+    if not rep.get("released"):
+        return pm
+    return _dc.replace(pm, pad_road_released={
+        int(f): (r["pad"], float(r["run_m"]), float(r["grade"]))
+        for r in rep["released"] for f in r["faces"]})
 
 
 def empty_windows(pm, rep: _t.Mapping) -> list[dict]:
@@ -247,14 +286,21 @@ def _lines(pm, rep: _t.Mapping, to_ll, storey: float) -> _t.Iterator[str]:
            f"{len(rep['touches'])} touching, {len(rep['alongside'])} alongside; "
            f"{len(rep['stubs'])} stub vertices; {rep['passing_rows_dropped']} rows to a pad "
            f"only passed dropped; {rep['caps_under_roads']} piece caps ranked under the roads; "
-           f"ramp targets raised {rep['raised']}")
+           f"ramp targets raised {rep['raised']}; {len(rep['welds'])} weld rows to free pads, "
+           f"{len(rep['followers'])} free-pad vertices with no level of their own, "
+           f"{len(rep['served'])} groups served")
+    for r in rep["released"]:
+        yield (f"  PAD ROAD released above the cap (13e): {r['pad']} {r['rise_m']:+.2f} m over "
+               f"{r['run_m']:.1f} m to {r['far']} = {100 * r['grade']:.1f} % "
+               f"({', '.join(r['road'][:3])})")
 
     def at(v: int) -> str:
         return "%.6f,%.6f" % to_ll(*pm.vertices[v].xy)
 
     def way(v: int) -> str:
         return next((str(pm.faces[f].ref).split("#")[0] for f in sorted(
-            pm.vertices[v].incident_faces) if pm.faces[f].role in ("service_road", "service_junction")), "?")
+            pm.vertices[v].incident_faces)
+            if pm.faces[f].role in ("service_road", "service_junction")), "?")
     for r in empty_windows(pm, rep):
         yield (f"  EMPTY window {r['upper']} {r['upper_m']:.2f} | {r['lower']} {r['lower_m']:.2f}: "
                f"short {r['short_m']:.2f} m over {r['run_m']:.1f} m at {at(r['v'])} "

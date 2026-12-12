@@ -27,14 +27,12 @@ from shapely.strtree import STRtree
 
 from ..classify.open_default import DEFAULT_ROAD_PLATE
 from ..classify.pad_sunk import sunk_levels
-from ..classify.base_pad_road import unheld_base_pads
 from ..classify.roles import Classification, is_pad_road_cell
 from ..law import Law
 from ..law.reference_code import status_by_ref
 from ..law.tables import snap_margin_m
 from ..model.airport import Airport
 from ..model.frame import XY, Key
-from ..model.level_pads import level_pads
 from ..model import clocks as _clocks
 from ..model import pulse as _pulse
 from ..model.road_yield import is_band_zone_ref
@@ -843,9 +841,6 @@ def build(airport: Airport, classification: Classification, law: Law,
                    pad_terraces=_pad_terraces(arr.registries.terraces),
                    pad_roads=frozenset(
                        c.ref for c in classification.cells if is_pad_road_cell(c)),
-                   frontage_roads=frozenset(
-                       c.ref for c in classification.cells
-                       if (getattr(c, "evidence", None) or {}).get("frontage_road")),
                    sunk_pads=sunk_levels(classification.cells),
                    ramp_runouts=_runouts(classification),
                    jetway_ground=tuple(getattr(classification, "jetway_ground", ())),
@@ -853,10 +848,6 @@ def build(airport: Airport, classification: Classification, law: Law,
                    registries=arr.registries)
     laps.lap("vertices")
     validate(pm)
-    # M2 of spec groundside-one-solve-architecture-20261212: a pad road of the
-    # base map stands on a pad of record, or it would lead its pad
-    for ref in unheld_base_pads(classification.cells, {p.block for p in level_pads(pm)}):
-        print(f"  [planar] BASE PAD ROAD ON A PAD STAGE 1 DOES NOT FIX: {ref}")
     # #2128 round 4: the grade-separated road crossings and the surveyed cut
     # C, published for the road ramp (``planar/grade_separation``)
     crossings, cross_notes = road_crossings(pm, airport, law)

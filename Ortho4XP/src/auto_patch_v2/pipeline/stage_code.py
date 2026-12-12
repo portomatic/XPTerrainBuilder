@@ -367,7 +367,6 @@ CODE_MODULES: dict[str, tuple[str, ...]] = {
         "auto_patch_v2.classify.group_pad_mint",
         "auto_patch_v2.model.group_record",
         "auto_patch_v2.classify.gap_band",
-        "auto_patch_v2.classify.base_pad_road",
         "auto_patch_v2.classify.gap_carve",
         "auto_patch_v2.classify.gap_mint",
         "auto_patch_v2.geom.pad_base_slope",
@@ -737,7 +736,6 @@ CODE_MODULES: dict[str, tuple[str, ...]] = {
         "auto_patch_v2.classify.group_pad_mint",
         "auto_patch_v2.model.group_record",
         "auto_patch_v2.classify.gap_band",
-        "auto_patch_v2.classify.base_pad_road",
         "auto_patch_v2.classify.gap_carve",
         "auto_patch_v2.classify.gap_mint",
         "auto_patch_v2.geom.pad_front",
@@ -1811,7 +1809,6 @@ CODE_MODULES: dict[str, tuple[str, ...]] = {
         "auto_patch_v2.classify.group_pad_mint",
         "auto_patch_v2.model.group_record",
         "auto_patch_v2.classify.gap_band",
-        "auto_patch_v2.classify.base_pad_road",
         "auto_patch_v2.classify.gap_carve",
         "auto_patch_v2.classify.gap_mint",
         "auto_patch_v2.geom.pad_front",
@@ -1882,7 +1879,6 @@ CODE_MODULES: dict[str, tuple[str, ...]] = {
         "auto_patch_v2.constraints.pad_frontage_gs",
         "auto_patch_v2.constraints.pad_fronting",
         "auto_patch_v2.constraints.pad_sunk_level",
-        "auto_patch_v2.constraints.pad_ramp",
         "auto_patch_v2.constraints.pad_relief",
         "auto_patch_v2.constraints.pad_warning",
         "auto_patch_v2.constraints.pads",
@@ -2393,7 +2389,7 @@ _GENERATOR_CLOSURES: dict[str, tuple[str, ...]] = {
         geom.exact
         constraints.wall_zone model.wall_reach constraints.airside_top constraints.edge_floor
         constraints.apron constraints.apron_shelf constraints.cut_kerb constraints.cluster_pad
-        constraints.geometry constraints.pad_ramp constraints.pad_relief
+        constraints.geometry constraints.pad_relief
         constraints.pad_warning constraints.pads constraints.platform
         constraints.precedence constraints.ramp_runout constraints.road_ramp
         geom.base_slab geom.cluster_outline geom.containment geom.pad_evidence
@@ -2717,7 +2713,7 @@ CODE_MODULES["constraints.assembly"] = _mods("""
     classify.car_lot
     classify.gap_apron classify.group_pad_mint model.group_record
     classify.fence_division classify.gap_band
-    classify.base_pad_road classify.gap_carve geom.pad_front
+    classify.gap_carve geom.pad_front
     classify.gap_mint classify.gap_stands
     classify.lot_evidence classify.lot_roads
     classify.neck classify.neck_road classify.open_default
@@ -2734,7 +2730,7 @@ CODE_MODULES["constraints.assembly"] = _mods("""
     model.deck_bank constraints.end_lip constraints.flat_site
     constraints.foot_rows constraints.geometry constraints.groundside
     constraints.hard_plane constraints.steep_apron constraints.junction_mesh constraints.no_step
-    constraints.pad_frontage_gs constraints.pad_fronting constraints.pad_ramp
+    constraints.pad_frontage_gs constraints.pad_fronting
     constraints.pad_sunk_level
     constraints.pad_relief constraints.pad_warning constraints.pads
     constraints.pavement_cap constraints.platform constraints.precedence
@@ -3026,7 +3022,7 @@ CODE_MODULES["solve"] = _mods("""
     classify.car_lot
     classify.gap_apron classify.group_pad_mint model.group_record
     classify.fence_division classify.gap_band
-    classify.base_pad_road classify.gap_carve geom.pad_front
+    classify.gap_carve geom.pad_front
     classify.gap_mint classify.gap_stands
     classify.lot_evidence classify.lot_roads
     classify.neck classify.neck_road classify.open_default
@@ -3262,10 +3258,10 @@ CODE_MODULES["late_cut"] = CODE_MODULES["late_solve"] = _mods("""
     classify.car_lot
     classify.gap_apron classify.group_pad_mint model.group_record
     classify.fence_division classify.gap_band
-    classify.base_pad_road classify.gap_carve geom.pad_front
+    classify.gap_carve geom.pad_front
     classify.gap_mint classify.gap_stands
     classify.lot_evidence
-    classify.lot_roads classify.neck classify.neck_road classify.open_default classify.pad_road_exit
+    classify.lot_roads classify.neck classify.neck_road classify.open_default
     classify.pad_cut_corridor classify.pad_sunk classify.pad_touch
     classify.ramp_runout classify.retaining_wall
     airport.wall_sides classify.wall_cutback model.wall_reach classify.ribbon_mint classify.portal_deck
@@ -3284,7 +3280,7 @@ CODE_MODULES["late_cut"] = CODE_MODULES["late_solve"] = _mods("""
     constraints.hard_plane constraints.steep_apron constraints.jetway_strip
     constraints.junction_mesh
     constraints.no_step constraints.pad_frontage_gs constraints.pad_fronting
-    constraints.pad_ramp constraints.pad_relief constraints.pad_road_reach
+    constraints.pad_relief constraints.pad_road_reach
     constraints.pad_warning constraints.pads constraints.pavement_cap
     constraints.public_road_release model.lot_ground
     constraints.platform constraints.precedence constraints.proximity
@@ -3514,7 +3510,7 @@ CODE_MODULES["emit"] = _mods("""
     airport.user_roles
     classify.car_lot
     classify.gap_band
-    classify.base_pad_road classify.gap_carve geom.pad_front
+    classify.gap_carve geom.pad_front
     classify.gap_mint classify.gap_stands classify.lot_evidence classify.lot_roads classify.neck
     classify.neck_road classify.open_default
     classify.pad_cut_corridor classify.pad_sunk classify.pad_touch
@@ -3709,7 +3705,7 @@ CODE_MODULES["verify"] = _mods("""
     classify.car_lot
     classify.gap_apron classify.group_pad_mint model.group_record
     classify.fence_division classify.gap_band
-    classify.base_pad_road classify.gap_carve geom.pad_front
+    classify.gap_carve geom.pad_front
     classify.gap_mint classify.gap_stands
     classify.lot_evidence classify.lot_roads
     classify.neck classify.neck_road classify.open_default
@@ -4498,12 +4494,6 @@ for _stage, _mods_of in list(CODE_MODULES.items()):
 for _stage in ("classify", "shapes", "constraints.assembly", "verify"):
     CODE_MODULES[_stage] = tuple(sorted({*CODE_MODULES[_stage], *_mods(
         "airport.road_descent geom.ramp_grade")}))
-# ... and its K4, the last stage's run of the mapped roads off the free pads
-# (``pipeline/free_pad_run``: the pad exits and the road ramp's own graph)
-for _stage in ("late_cut", "late_solve"):
-    CODE_MODULES[_stage] = tuple(sorted({*CODE_MODULES[_stage], *_mods(
-        "airport.band_run airport.bridge_span airport.lot_level airport.public_road "
-        "airport.riser_wall airport.road_joint airport.road_ramp pipeline.free_pad_run")}))
 
 # lallpave (RULINGS 2026-12-12a-n: the connected pavement is joined
 # between the two stages; the gap terrace, its slab weld and its stage are gone)
@@ -4521,18 +4511,21 @@ for _stages, _names in (
          "constraints.road_kerb"),
         ("constraints.fill_toe_pins",
          "constraints.groundside"),
+        ("solve late_cut late_solve",
+         "constraints.free_pads constraints.group_pads constraints.group_publish "
+         "constraints.group_seat constraints.sheet_pins pipeline.connected_pavement"),
         ("solve",
          "constraints.gap_follow constraints.pad_road_reach emit emit.graded emit.surface"),
-        ("solve late_cut late_solve",
-         "pipeline.connected_pavement"),
 ):
     for _stage in _stages.split():
         CODE_MODULES[_stage] = tuple(sorted({*CODE_MODULES[_stage], *_mods(_names)}))
 for _stages, _names in (
         ("classify shapes constraints.assembly verify",
-         "geom.item_memo"),
+         "airport.road_descent geom.item_memo"),
+        ("classify",
+         "geom.pad_base_slope geom.ramp_grade"),
         ("classify shapes constraints.assembly emit verify",
-         "geom.proportions"),
+         "geom.pad_front geom.proportions"),
 ):
     for _stage in _stages.split():
         CODE_MODULES[_stage] = tuple(sorted({*CODE_MODULES[_stage]} - {"auto_patch_v2." + _n for _n in _names.split()}))

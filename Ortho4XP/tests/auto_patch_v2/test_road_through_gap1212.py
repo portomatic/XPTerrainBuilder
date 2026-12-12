@@ -8,11 +8,9 @@ import dataclasses as _dc
 
 import pytest
 from auto_patch_v2.classify import classify
-from auto_patch_v2.classify.base_pad_road import keep_base_pad_roads, unheld_base_pads
 from auto_patch_v2.classify.gap_carve import carve_gap_pieces
-from auto_patch_v2.classify.pad_touch import EVIDENCE_KEY
 from auto_patch_v2.classify.ribbon_mint import _way_intervals
-from auto_patch_v2.classify.roles import Cell, is_late_cell, is_osm_ribbon, is_pad_road_cell
+from auto_patch_v2.classify.roles import Cell, is_late_cell, is_osm_ribbon
 from auto_patch_v2.classify.rules import load_rules
 from auto_patch_v2.law import Law
 from auto_patch_v2.model.airport import Boundary, OsmWay, Pavement, Surface
@@ -98,36 +96,6 @@ def test_a_mapped_loop_is_ribboned_along_its_whole_run():
     assert _way_intervals(loop, box(-10, -10, 50, 50)) == [(0.0, 50.0), (350.0, 400.0)]
     open_way = LineString([(0, 0), (100, 0), (100, 100)])
     assert _way_intervals(open_way, box(50, -10, 110, 50)) == [(50.0, 150.0)]
-
-
-def test_a_road_of_a_pad_that_fronts_airside_stands_in_the_base(law):
-    """M2 (12-11c (1)): the pad is a constant of stage 1, so its road is
-    solved with the network it belongs to; a road that also serves a
-    groundside pad, or a small one, waits (13a (1): no pad moves for it)."""
-    def cell(i, role, ref, b, **ev):
-        return Cell(i, role, ref, tuple(b.exterior.coords)[:-1], (), None, None,
-                    "airside" if role == "apron" else "groundside", role, dict(ev))
-
-    def road(i, b, *pads):
-        return cell(i, "service_road", f"small_roads:-{i}", b, pad_road=1.0,
-                    **({EVIDENCE_KEY: {p: 0.0 for p in pads}} if pads else {}))
-    cells = [cell(0, "apron", "pav1", box(0, 0, 200, 50)),
-             cell(1, "building", "building1", box(0, 51, 200, 150)),      # fronts airside
-             cell(2, "building", "building2", box(0, 400, 200, 500)),     # does not
-             cell(3, "building", "building3", box(300, 0, 310, 10)),      # under the floor
-             road(4, box(50, 150, 58, 200), "building1"),
-             road(5, box(50, 200, 58, 250)),                              # ... and on from it
-             road(6, box(100, 150, 108, 400), "building1", "building2"),
-             road(7, box(150, 360, 158, 400), "building2"),
-             road(8, box(300, 10, 308, 60), "building3"),
-             road(9, box(50, 300, 58, 350)),                              # of no pad's network
-             road(10, box(158, 380, 250, 388))]                           # building2's, on from 7
-    assert keep_base_pad_roads(cells, law, None) == 3
-    # a piece that serves no pad waits for none (closing spec K3)
-    assert [c.id for c in cells if c.evidence.get("pad_road") and not is_pad_road_cell(c)] \
-        == [4, 5, 9]
-    assert unheld_base_pads(cells, {"building1"}) == []
-    assert unheld_base_pads(cells, ()) == ["building1"]
 
 
 def test_a_mapped_road_takes_its_ground_from_a_landings_bank(law):

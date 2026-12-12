@@ -59,7 +59,7 @@ __all__ = ["RUNWAY_ZONE_PREFIX", "RUNWAY_FAMILY", "BEYOND", "NO_SHAPE", "drop_ed
            "is_gap_apron_ref", "gap_piece_of", "shares_gap_part",
            "bears_shape",
            "face_edge_ids",
-           "face_vertex_set", "pad_road_faces", "is_lead_face",
+           "face_vertex_set", "pad_road_faces", "runout_faces", "is_lead_face",
            "ROAD_REACH_KEY", "is_road_reach"]
 
 #: unit-platform spec §1 (3): the ref suffix of a platform pad's COLLAR face
@@ -931,17 +931,9 @@ class PlanarMap:
     #: THE ROADS ADMITTED FOR A PAD (issue #609; owner RULINGS 2026-10-13a
     #: (1), 13d): the refs of the mapped-road ribbon cells the mint's
     #: SECOND pass made (``classify/ribbon_mint``, evidence ``pad_road``) —
-    #: in the patch only because a building pad is.  Such a road serves
-    #: the pad and is JUNIOR to every pavement it meets: a follower of the
-    #: LAST STAGE (:func:`pad_road_faces`), solved against the levels of
-    #: the map without it.
+    #: in the patch only because a building pad is.  Such a road is one of
+    #: the base map's roads (owner RULINGS 2026-12-12a), :func:`pad_road_faces`.
     pad_roads: frozenset[str] = _dc.field(default_factory=frozenset)
-    #: THE FRONTAGE ROADS (issue #2057, ``classify/frontage_road``): the
-    #: pad roads (:attr:`pad_roads`) that run ALONG a pad's frontage, and
-    #: the kerbside between — they fall from the pad's rim no faster than
-    #: the road's cross-section (``constraints/pad_ramp``); the ramp is
-    #: along the road beyond the frontage
-    frontage_roads: frozenset[str] = _dc.field(default_factory=frozenset)
     #: THE HELD TERRACES BELOW THE AIRSIDE (issue #2188,
     #: ``classify/pad_sunk``): pad ref -> its own ground (the median DEM
     #: over its area), the level ``constraints/pad_sunk_level`` holds it at
@@ -949,15 +941,15 @@ class PlanarMap:
     #: THE RAMP-FOOT RUN-OUTS (issue #669; owner RULINGS 2026-10-14c (5);
     #: ``classify/ramp_runout``): run-out ref -> ``(x0, y0, dx, dy, z0)`` —
     #: where the strip leaves the graded ground at an object ramp's foot,
-    #: its direction of travel and the ground's level there.  Each is also
-    #: a pad road (:attr:`pad_roads`); its rows are
+    #: its direction of travel and the ground's level there.  Each is the
+    #: last stage's follower (:func:`runout_faces`); its rows are
     #: ``constraints/ramp_runout``'s.
     ramp_runouts: _t.Mapping[str, tuple] = _dc.field(default_factory=dict)
     #: THE PAD ROADS RELEASED ABOVE THE ROAD CAP (owner RULINGS 2026-10-13e:
     #: "allow the road to steepen so we don't have a step"): face id ->
     #: ``(pad ref, run m, the grade the stretch needs)`` for every face of
-    #: a pad|road network no cap-grade ramp fits on, written by the last
-    #: stage (``constraints/pad_road_reach.pad_grade_release``).  The
+    #: a pad|road network no cap-grade ramp fits on, read between
+    #: the stages (``constraints/pad_road_reach.pad_grade_release``).  The
     #: census reads it as a LIFTED longitudinal cap
     #: (``pipeline/publication.lifted_caps``); empty where every road fits.
     pad_road_released: _t.Mapping[int, tuple] = _dc.field(default_factory=dict)
@@ -1492,23 +1484,28 @@ def shares_gap_part(pm, ids: _t.Iterable[int]) -> bool:
     return bool(common) and any(is_gap_ref(pm.faces[f].ref) for f in common)
 
 
-def is_lead_face(face, pad_roads: _t.AbstractSet[str], runouts: _t.AbstractSet[str]) -> bool:
+def is_lead_face(face, runouts: _t.AbstractSet[str]) -> bool:
     """Is ``face`` a mapped road a run-out strip rides as its LEAD
-    (``geom/ramp_profile.strip_level``): a mapped-road ribbon, neither a pad road nor a
-    run-out itself."""
+    (``geom/ramp_profile.strip_level``): a mapped-road ribbon, not a run-out
+    itself."""
     ref = str(face.ref)
     return (getattr(face, "role", None) in ("service_road", "service_junction")
             and is_osm_ribbon_ref(ref)
-            and ref not in pad_roads and ref not in runouts)
+            and ref not in runouts)
 
 
 def pad_road_faces(pm) -> list:
-    """THE PAD ROADS' FACES (issue #609; owner RULINGS 2026-10-13a (1),
-    13d "road ramps first"): the mapped-road ribbon faces admitted for a
-    pad (``PlanarMap.pad_roads``).  Followers of the last stage like a gap
-    piece — "the road yields to the pad" as an ORDER: the map without them
-    is built and solved first, and they are solved against its levels."""
+    """THE PAD ROADS' FACES (issue #609): the mapped-road ribbon faces
+    admitted for a pad (``PlanarMap.pad_roads``)."""
     refs = getattr(pm, "pad_roads", None) or frozenset()
+    return [f for f in pm.faces.values()
+            if f.role == "service_road" and f.ref in refs] if refs else []
+
+
+def runout_faces(pm) -> list:
+    """THE RAMP-FOOT RUN-OUTS' STRIPS (``PlanarMap.ramp_runouts``): minted off
+    the base's solved levels, so the one road the LAST STAGE solves."""
+    refs = getattr(pm, "ramp_runouts", None) or {}
     return [f for f in pm.faces.values()
             if f.role == "service_road" and f.ref in refs] if refs else []
 

@@ -140,6 +140,14 @@ road). G3b group pads are unchanged. Two-way, not one-way, because the lag is no
 one-way rows. Measured HECA: 117 free pads adjoin pavement; the DEM under one pad's contacts spreads over 0.5 m at 80 pads, 1 m at 55, 3 m at 16; today's pad level is off
 the median DEM of its contacts by over 0.5 m at 46 pads, 1 m at 31, 3 m at 9: a 0.5 m cap on following could not hold (§10 Q1).
 
+**As built (I2).** `constraints/free_pads.py`: a pad is free when no face of its block fronts airside, is a pad of record or carries a level stage 2 takes as a constant;
+free blocks of one object group move together at their `y_k`. The weld row is `gap_follow.contact_rows`' (the pavement's own meeting row, head `MEETS_RULING`); a road that
+enters a free pad and shares no rim vertex with it takes ONE row, at its nearest point. A touched group's vertices go to the assembly as `stage2_follow`: no body datum, no
+trend, no DEM row. The pad's SERVED LEVEL (the median over its entering roads of the level each one's own target gives it, inside the windows) opens those roads' ramp
+targets and ceilings, and binds nothing. Also deleted, because every pad road is now a road of the base map: `classify/base_pad_road.py`, `classify/pad_road_exit.py` (lane
+`lkatledge`'s `road_extent` takes the runs past the patch edge) and the whole of `constraints/pad_ramp.py` (it had no other user: a fixed pad's road is held by §2.3 and
+13e, `pad_road_reach.pad_grade_release`, which now runs between the stages). The late stage keeps the ramp-foot run-outs (#669) and the car lots.
+
 ### 2.7 Stubs (12-12h)
 On the ramp's own mapped-road graph (`airport/road_ramp._graph:537`), the STUB PART of a way is the maximal chain from a FREE END (a node of degree 1 that is not on the
 coverage join and not at a pad, airside mouth, deck end or tunnel mouth) inward to, excluding, the first node of degree 3 or more. HECA: 4,095 of 40,457 road-ribbon
