@@ -149,7 +149,7 @@ def test_the_pad_road_is_a_follower_of_the_last_stage(law):
     # #843 step 6: the base's conflicts come first, the late solve's after —
     # the record's merge, no module global
     assert rep["hard_conflict"] == [*base_conf, *rep["design"].hard_conflict]
-    assert rep["followers"]["pad_roads"] >= 1 and rep["followers"]["gap_faces"] == 0
+    assert rep["followers"]["pad_roads"] >= 1 and rep["followers"]["car_lot_faces"] == 0
     free, _f = late_followers(pm1)
     assert free and rep["pad_ramp"]["rows"] > 0
     p1, p0 = _pad_levels(pm1, sol1.z), _pad_levels(pm0, sol0.z)

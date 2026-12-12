@@ -1095,10 +1095,6 @@ def terrace_rewrite(planar: PlanarMap, law: Law, cs: ConstraintSet,
         return cs, {"governed": 0}
     vis = float(law.tables.emit.cockpit.visual_m)
 
-    def _vertex(src: Source) -> int | None:
-        tag = src.inputs[0] if src.inputs else ""
-        return int(tag[7:]) if tag.startswith("vertex:") else None
-
     # a kerb in a road's own zone-2 cut carries a §37 (6) row since #2121
     # (``airport/road_ramp._cut_kerb_ground``); the terrace reads it as the band's
     # kerb it always was — never a floor of its profile
@@ -1106,7 +1102,7 @@ def terrace_rewrite(planar: PlanarMap, law: Law, cs: ConstraintSet,
     floor: dict[int, float] = {}
     for r in cs.linears:
         if r.source.generator == GEN and r.source.ruling == RULING:
-            v = _vertex(r.source)
+            v = row_vertex(r.source)
             if v is not None and r.hi is not None and v not in cut:
                 floor[v] = float(r.hi)
     joins = {p.v: float(p.z) for p in cs.pins
@@ -1175,7 +1171,7 @@ def terrace_rewrite(planar: PlanarMap, law: Law, cs: ConstraintSet,
     linears = []
     for r in cs.linears:
         if r.source.generator == GEN and r.source.ruling == RULING:
-            v = _vertex(r.source)
+            v = row_vertex(r.source)
             if v in rim:
                 rep["rim_dropped"] += 1
                 continue
@@ -1192,7 +1188,7 @@ def terrace_rewrite(planar: PlanarMap, law: Law, cs: ConstraintSet,
     bands = []
     for r in cs.bands:
         if r.source.generator == GEN and r.source.ruling == RULING_CEILING:
-            v = _vertex(r.source)
+            v = row_vertex(r.source)
             if v in rim:
                 rep["rim_dropped"] += 1
                 continue
@@ -1360,11 +1356,7 @@ def _reach_seed(planar: PlanarMap, law: Law, cs: ConstraintSet,
         return cs, rep
     vis = float(law.tables.emit.cockpit.visual_m)
 
-    def _vertex(src: Source) -> int | None:
-        tag = src.inputs[0] if src.inputs else ""
-        return int(tag[7:]) if tag.startswith("vertex:") else None
-
-    target = {_vertex(r.source): float(r.hi) for r in cs.linears
+    target = {row_vertex(r.source): float(r.hi) for r in cs.linears
               if r.source.generator == GEN and r.source.ruling == RULING}
     runs: dict[tuple, list[tuple[float, int]]] = {}
     carried: dict[tuple, list[tuple[float, int]]] = {}
@@ -1385,13 +1377,28 @@ def _reach_seed(planar: PlanarMap, law: Law, cs: ConstraintSet,
         rep["steepened"] += g > design + 1e-9
         for s, v in (*run, *carried.get((a, b, u), ())):
             lift[v] = z_e - g * s
+    cs, got = raise_targets(cs, lift, vis)
+    return cs, {**rep, **got}
+
+
+def row_vertex(src: Source) -> int | None:
+    """The road vertex a ramp row is stated on."""
+    tag = src.inputs[0] if src.inputs else ""
+    return int(tag[7:]) if tag.startswith("vertex:") else None
+
+
+def raise_targets(cs: ConstraintSet, lift: _t.Mapping[int, float], visual_m: float
+                  ) -> tuple[ConstraintSet, dict[str, _t.Any]]:
+    """``cs`` with each vertex of ``lift`` standing at least that high: its
+    §37 (6) design target raised to it and its hard ceiling to ``visual_m``
+    over it, where they stand lower.  ``(set, {raised, max_raise_m, worst})``."""
+    rep: dict[str, _t.Any] = {"raised": 0, "max_raise_m": 0.0, "worst": None}
     if not lift:
         return cs, rep
-
     linears = []
     for r in cs.linears:
         if r.source.generator == GEN and r.source.ruling == RULING:
-            v = _vertex(r.source)
+            v = row_vertex(r.source)
             if v in lift and lift[v] > float(r.hi):
                 dz = lift[v] - float(r.hi)
                 rep["raised"] += 1
@@ -1403,9 +1410,9 @@ def _reach_seed(planar: PlanarMap, law: Law, cs: ConstraintSet,
     bands = []
     for r in cs.bands:
         if r.source.generator == GEN and r.source.ruling == RULING_CEILING:
-            v = _vertex(r.source)
-            if v in lift and r.hi is not None and lift[v] + vis > float(r.hi):
-                r = _dc.replace(r, hi=lift[v] + vis)
+            v = row_vertex(r.source)
+            if v in lift and r.hi is not None and lift[v] + visual_m > float(r.hi):
+                r = _dc.replace(r, hi=lift[v] + visual_m)
         bands.append(r)
     rep["max_raise_m"] = round(rep["max_raise_m"], 4)
     return _dc.replace(cs, linears=tuple(linears), bands=tuple(bands)), rep
@@ -1496,20 +1503,16 @@ def between_levels_rewrite(planar: PlanarMap, law: Law, cs: ConstraintSet,
             low_s[s_] = high_ref[r]
             low_plane[s_] = (r, foot, w, d)
 
-    def _vertex(src: Source) -> int | None:
-        tag = src.inputs[0] if src.inputs else ""
-        return int(tag[7:]) if tag.startswith("vertex:") else None
-
     linears = []
     for row in cs.linears:
         src = row.source
         if src.generator == GEN and src.ruling == RULING:
-            v = _vertex(src)
+            v = row_vertex(src)
             if v in low:
                 row = _dc.replace(row, lo=low[v], hi=low[v])
         elif (src.generator == _ZONE_GEN
               and src.ruling.split(" (")[0].strip() == _ZONE_HEAD):
-            v = _vertex(src)
+            v = row_vertex(src)
             if v in high_s:
                 continue                      # the bank row replaces the band
             if v in low_s and any(t in high_vs.get(low_s[v], ())
@@ -1550,7 +1553,7 @@ def between_levels_rewrite(planar: PlanarMap, law: Law, cs: ConstraintSet,
     bands = []
     for row in cs.bands:
         if row.source.generator == GEN and row.source.ruling == RULING_CEILING:
-            v = _vertex(row.source)
+            v = row_vertex(row.source)
             if v in low:
                 row = _dc.replace(row, hi=low[v] + vis)
         bands.append(row)

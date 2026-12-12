@@ -1087,31 +1087,21 @@ def end_exemptions(planar: PlanarMap, law: Law, airport: Airport) -> dict[str, l
     return out
 
 
-def gap_pieces(cut: _t.Mapping[str, _t.Any] | None,
-               cells: _t.Iterable = ()) -> list[dict[str, _t.Any]]:
-    """Sidecar ``gap_pieces`` (spec §55 (4)): one record per PART of a cut
-    gap piece — ``ref, kind, m2``, the piece's level ``groups`` and its
-    ``stations`` by class, and the stations the floors merged
-    (``conflicts_merged``) — from ``pipeline/late_stage``'s cut report
-    (``None``: no last stage ran); and (spec §59 (4) row 17) one record per
-    piece classed APRON — ``ref`` ``gapapron:<j>``, ``kind`` ``apron``, its
-    area, the ``gap_ref`` it would have carried and the class's evidence —
-    from the classification's ``cells`` (the cut never sees it).  An airport
-    with no gap piece carries no such key."""
-    from ..model.planar import is_gap_apron_ref
+def gap_pieces(cells: _t.Iterable) -> list[dict[str, _t.Any]]:
+    """Sidecar ``gap_pieces``: one record per pack pavement piece (``ref``,
+    ``kind`` ``lot`` or ``road`` -- its class, ``classify/lot_evidence`` --
+    and its area), and (spec §59 (4) row 17) one per piece classed APRON —
+    ``ref`` ``gapapron:<j>``, ``kind`` ``apron``, its area, the ``gap_ref`` it
+    would have carried and the class's evidence — from the classification's
+    ``cells``.  An airport with no gap piece carries no such key."""
+    from ..model.planar import is_gap_apron_ref, is_gap_ref
     out: list[dict[str, _t.Any]] = []
-    for pc in (cut or {}).get("pieces", ()):
-        for p in pc["parts"]:
-            out.append({"ref": p["ref"], "kind": p["kind"], "m2": p["m2"],
-                        "piece": pc["ref"], "groups": pc["groups"],
-                        "knives": pc["knives"], "stations": dict(pc["stations"]),
-                        "conflicts_merged": [
-                            {"ring": m["ring"], "cls": m["cls"], "z": m["z"],
-                             "xy": list(m["xy"]), "group": m["group"],
-                             "into_group": m.get("into_group")}
-                            for m in pc["conflicts_merged"]]})
     for c in cells:
-        if is_gap_apron_ref(getattr(c, "ref", "")):
+        ref = getattr(c, "ref", "")
+        if is_gap_ref(ref):
+            out.append({"ref": ref, "kind": "lot" if c.role == "parking_lot" else "road",
+                        "m2": round(float(c.evidence["area_m2"]), 1)})
+        elif is_gap_apron_ref(ref):
             ev = c.evidence
             out.append({"ref": c.ref, "kind": "apron",
                         "m2": round(float(ev["area_m2"]), 1), "gap_ref": ev["gap_ref"],

@@ -2683,8 +2683,8 @@ def main(argv=None) -> int:
                          "the dumps are suffixed per patch")
     ap.add_argument("--class", dest="row_class", action="store_true",
                     help="bucket every adjudicated row by what its two ways "
-                         "are — standing, a mapped-road ribbon, a gap part "
-                         "(inside one part / across a knife / a breakline) — "
+                         "are — standing, a mapped-road ribbon, a pack "
+                         "piece (inside one / between two) — "
                          "and, in the grade families, against the last "
                          "stage's floor (the sidecar's late_stage.floor_m); "
                          "with several patches the first is the base of the "

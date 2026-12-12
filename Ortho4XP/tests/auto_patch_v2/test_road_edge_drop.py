@@ -261,24 +261,6 @@ def test_each_riser_is_one_declared_wall_and_one_joint(riser):
     assert j["kind"] == "wall_terrace" and j["step_m"] == pytest.approx(9.5, abs=0.01)
 
 
-def test_no_station_lies_on_the_far_kerb(riser):
-    from auto_patch_v2.model.planar import drop_edges
-    from auto_patch_v2.pipeline.late_stage import late_stations
-    law, pm, at, _walls, _c = riser
-    kerb = drop_edges(pm)
-    assert kerb == {frozenset((at[(0, 18)], at[(50, 18)])),
-                    frozenset((at[(50, 18)], at[(100, 18)]))}
-    z = _z(pm, at)
-    base = types.SimpleNamespace(**{**vars(pm), "faces": {k: f for k, f in pm.faces.items()
-                                                          if k != 3}})
-    line = LineString([(0, 18), (100, 18)])
-    (st,) = late_stations(base, z, [box(-50, 17.5, 150, 60)], law, "groundside_pavement")
-    assert all(line.distance(Point(s.xy)) > 1e-6 for s in st if 0 < s.xy[0] < 100)
-    pm2 = types.SimpleNamespace(**{**vars(base), "road_terrace": {}})
-    (st2,) = late_stations(pm2, z, [box(-50, 17.5, 150, 60)], law, "groundside_pavement")
-    assert any(line.distance(Point(s.xy)) <= 1e-6 for s in st2)   # the control
-
-
 def test_the_low_side_keeps_its_ground_across_the_riser(riser):
     """The wall's step floor admits the DEM on the riser's outer line, the
     pair rows across it are released and its bending is cut."""

@@ -11748,24 +11748,6 @@ def test_welded_neighbours_of_two_pavements_are_priced_as_one_pair(cg, tmp_path)
     assert fo2["pavement_over_road_cap"] == []
 
 
-def test_a_pair_across_a_declared_knife_is_not_a_fallback_row(cg, tmp_path):
-    """Spec §55 (2) 4 (Q-D): the census copy skips a welded pair of two
-    parts of one gap piece across a knife by the generator's OWN predicate
-    (``model.planar.gap_parts_across_knife``); a lot and its ramp stay
-    priced."""
-    from auto_patch_v2.model import planar as _P
-    assert cg._gap_parts_across_knife is _P.gap_parts_across_knife
-    a = [(0.0, 0.0, 20.0), (10.0, 0.0, 20.0), (10.0, 8.0, 20.0), (0.0, 8.0, 20.0)]
-    b = [(10.75, 0.0, 23.0), (20.0, 0.0, 23.0), (20.0, 8.0, 23.0), (10.75, 8.0, 23.0)]
-    role = "groundside_pavement"
-    fo = _families(cg, _pavcap_patch(tmp_path, name="knife", rings=[
-        (role, a, "gap:3/s0"), (role, b, "gap:3/s1/lot")]))
-    assert fo["pavement_over_road_cap"] == []
-    fo2 = _families(cg, _pavcap_patch(tmp_path, name="breakline", rings=[
-        (role, a, "gap:3/s0/lot"), (role, b, "gap:3/s0/ramp0")]))
-    assert len(fo2["pavement_over_road_cap"]) == 2
-
-
 def test_the_joint_allowance_index_reads_what_the_plain_walk_reads(cg):
     """``_terrace_step_allowance`` prices a chord against the joints through
     a bounding-box candidate filter (``_JointSegments``).  The LAW is the

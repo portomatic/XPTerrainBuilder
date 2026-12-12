@@ -46,7 +46,7 @@ RELEASE_SLACK = 1e-3
 _TRANSVERSE = "road_cross_section"
 
 __all__ = ["pad_road_reach", "pad_grade_release", "RELEASE_SLACK", "Adjacency", "Window",
-           "free_standing_pads", "network_windows", "pad_shifts", "shift_pads"]
+           "free_standing_pads", "network_windows", "pavement_windows", "pad_shifts", "shift_pads"]
 
 #: ``vertex -> [(neighbour, length m, cap)]``: a network's own edges
 Adjacency = _t.Mapping[int, _t.Sequence[tuple[int, float, float]]]
@@ -105,6 +105,57 @@ def network_windows(adj: Adjacency, fixed: _t.Mapping[int, float]) -> dict[int, 
     down = _walk(free, {v: -z for v, z in held.items()}, ())
     return {v: Window(-down[v][0], up[v][0], down[v][1], up[v][1], down[v][2], up[v][2])
             for v in up if v not in held}
+
+
+def pavement_windows(planar: PlanarMap, law: Law, fixed: _t.Mapping[int, float],
+                     contacts: _t.Mapping[str, _t.Any] | None,
+                     chords: _t.Iterable[tuple[int, int, float, float]] = (),
+                     road_cap: float | None = None) -> dict[int, Window]:
+    """:func:`network_windows` over THE CONNECTED GROUNDSIDE PAVEMENT (spec
+    ``groundside-all-pavement-one-solve-spec-20261212.md`` 3.3): the rings of
+    the roads, the lots and the pack pieces at their own cap, joined across
+    the stand-off by the ``contacts`` of ``gap_follow.contact_rows`` --
+    ``meets`` between two pavements, ``holds`` to a fixed holder, the ``k``-th
+    of them the holder ``-1 - k`` of the windows.  ``contacts`` ``None``: the
+    roads and lots alone, as the base map joins them.  ``chords``: the hard
+    grade pairs ``(a, b, d, cap)`` the solve binds, so a section's two kerbs
+    and a sheet's two sides are one surface here as there.  ``road_cap``
+    bounds a road's own cap (the grade its ramps are built at)."""
+    from ..model.planar import face_vertex_set
+    from .gap_follow import cap_of, connected_pavement
+    pieces, lots, roads = connected_pavement(planar, law)
+    lifted = {**(getattr(planar, "public_road_lifted", None) or {}),
+              **(getattr(planar, "steep_road_lifted", None) or {})}
+    V, E, road_ids = planar.vertices, planar.edges, {f.id for f in roads}
+    adj: dict[int, list[tuple[int, float, float]]] = {}
+    held: dict[int, float] = {}
+    on: dict[int, bool] = {}                # the network's vertices: on a road?
+
+    def join(a: int, b: int, d: float, cap: float) -> None:
+        adj.setdefault(a, []).append((b, d, cap))
+        adj.setdefault(b, []).append((a, d, cap))
+    for f in (*roads, *lots, *(pieces if contacts is not None else ())):
+        cap = max(cap_of(law, f.role), float(lifted.get(f.id, 0.0)))
+        if road_cap is not None and f.id in road_ids:
+            cap = min(cap, road_cap)
+        for e in face_edge_ids(f):
+            a, b = E[e].a, E[e].b
+            join(a, b, exact.dist(V[a].xy, V[b].xy), cap)
+        on.update(dict.fromkeys(face_vertex_set(planar, f), False))
+    for f in roads:
+        on.update(dict.fromkeys(face_vertex_set(planar, f), True))
+    held.update({v: fixed[v] for v in on if v in fixed})
+    for a, b, d, cap in chords:
+        if a in on and b in on:
+            join(a, b, d, min(cap, road_cap) if road_cap is not None and on[a] and on[b] else cap)
+    for c in (contacts or {}).get("meets", ()):
+        run = exact.dist(V[c.a].xy, V[c.b].xy)
+        join(c.v, c.a, c.d + c.t * run, c.cap)
+        join(c.v, c.b, c.d + (1.0 - c.t) * run, c.cap)
+    for k, (v, z, allow, _name) in enumerate((contacts or {}).get("holds", ())):
+        held[-1 - k] = float(z)
+        join(v, -1 - k, allow, 1.0)
+    return network_windows(adj, held)
 
 
 def _components(faces, verts: dict[int, set[int]]) -> list[list]:

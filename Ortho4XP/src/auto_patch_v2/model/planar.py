@@ -56,8 +56,7 @@ __all__ = ["RUNWAY_ZONE_PREFIX", "RUNWAY_FAMILY", "BEYOND", "NO_SHAPE", "drop_ed
            "EDGE_STRIP_PREFIX", "is_edge_strip_ref", "edge_strip_host",
            "FENCE_YARD_PREFIX", "fence_yard_pad",
            "is_late_ref", "GAP_PREFIX", "is_gap_ref", "GAP_APRON_PREFIX",
-           "is_gap_apron_ref", "gap_part_kind", "gap_parts_across_knife",
-           "gap_step_part", "shares_gap_part",
+           "is_gap_apron_ref", "gap_piece_of", "shares_gap_part",
            "bears_shape",
            "face_edge_ids",
            "face_vertex_set", "pad_road_faces", "is_lead_face",
@@ -158,6 +157,11 @@ def page_of(ref) -> str:
 def is_sheet_ref(ref: object) -> bool:
     """Is this face a graded level's face (:data:`SHEET_SUFFIX`)?"""
     return str(ref).endswith(SHEET_SUFFIX)
+
+
+def pad_block(ref: object) -> str:
+    """The block a pad part's ref belongs to (``<block>/p1#k`` -> ``<block>``)."""
+    return str(ref).partition("#")[0].partition("/")[0]
 
 
 def is_bank_ref(ref: object) -> bool:
@@ -1456,73 +1460,23 @@ def is_gap_apron_ref(ref) -> bool:
 
 def bears_shape(face, roles: _t.AbstractSet[str]) -> bool:
     """Is ``face`` shape-bearing pavement (``planar/shapes``): by ROLE
-    (``[terrace] shape_roles``), or by KIND — a §53 gap piece or one of its
-    §55 parts, whatever its role (two step parts across a knife are two
-    shapes with a declared gap joint; a lot and its ramp are one)."""
+    (``[terrace] shape_roles``), or by KIND — a §53 gap piece, whatever its
+    role."""
     return face.role in roles or is_gap_ref(face.ref)
 
 
-_GAP_PART_KINDS = {"s": "step", "lot": "lot", "ramp": "ramp"}
-
-
-def gap_part_kind(ref) -> str | None:
-    """THE PART of a cut gap piece this ref names (spec §55 (2) 5, (13)):
-    ``"step"`` (``gap:<k>/s<j>``), ``"lot"`` (``…/lot``, ``…/lot<i>``),
-    ``"ramp"`` (``…/ramp<i>``), or ``None`` for an uncut piece and for
-    anything that is not a gap piece.  The LAST path segment decides — the
-    spellings compose (``gap:<k>/s<j>/lot``)."""
-    if not is_gap_ref(ref):
-        return None
-    path = str(ref).split("#", 1)[0].split("/")
-    if len(path) < 2:
-        return None
-    return _GAP_PART_KINDS.get(path[-1].rstrip("0123456789"))
-
-
-def _gap_step_part(ref) -> tuple[str, str] | None:
-    """``(piece, step segment)`` of a STEP-cut part's ref (``gap:<k>/s<j>``,
-    whatever follows), else ``None``."""
-    path = str(ref or "").split("#", 1)[0].split("/")
-    if len(path) < 2 or not is_gap_ref(path[0]):
-        return None
-    seg = path[1]
-    return (path[0], seg) if seg[:1] == "s" and seg[1:].isdigit() else None
-
-
-def gap_parts_across_knife(ref_a, ref_b) -> bool:
-    """Do the two refs name parts of ONE gap piece that stand ACROSS A
-    DECLARED KNIFE (spec §55 (2) 4, the knife's fourth law; §55 (14) Q-D)?
-    Two parts of one piece in two different STEP parts (``gap:<k>/s<i>…`` and
-    ``gap:<k>/s<j>…``, i != j) — the cut puts a knife strip of ground between
-    every two of them.  A lot and its ramp (one step part, a shared
-    breakline) are NOT across a knife.  ONE predicate, two readers: the
-    pavement fallback's generator (``constraints/pavement_cap``) and its
-    census copy (``tools/check_grade``) — a pair across a knife is a STEP,
-    not a grade."""
-    a, b = _gap_step_part(ref_a), _gap_step_part(ref_b)
-    return a is not None and b is not None and a[0] == b[0] and a[1] != b[1]
-
-
-def gap_step_part(ref) -> str | None:
-    """THE STEP PART a gap face belongs to (spec §55 (15) rule 2) — the unit
-    that is ONE SHAPE: ``gap:<k>/s<j>`` for a step-cut part and everything
-    cut from it (its lot and its ramps share breaklines: 06d's one shape),
-    ``gap:<k>`` for an uncut piece and for a lot / ramp of a piece that was
-    not step-cut; ``None`` for anything that is not a gap piece."""
-    if not is_gap_ref(ref):
-        return None
-    path = str(ref).split("#", 1)[0].split("/")
-    step = _gap_step_part(ref)
-    return path[0] if step is None else f"{step[0]}/{step[1]}"
+def gap_piece_of(ref) -> str | None:
+    """THE PACK PIECE a gap face belongs to (``gap:<k>``) — the unit that is
+    ONE SHAPE (spec §55 (15)); ``None`` for anything that is not one."""
+    return str(ref).split("#", 1)[0] if is_gap_ref(ref) else None
 
 
 def shares_gap_part(pm, ids: _t.Iterable[int]) -> bool:
-    """A GAP PART IS ONE SHAPE BY KIND (spec §55 (15) rule A+C, 3): do the
-    faces incident to EVERY one of ``ids`` include a gap-part face?  A pair
-    inside one part is one shape whatever labels its rim carries (a welded
+    """A PACK PIECE IS ONE SHAPE BY KIND (spec §55 (15) rule A+C, 3): do the
+    faces incident to EVERY one of ``ids`` include a piece's face?  A pair
+    inside one piece is one shape whatever labels its rim carries (a welded
     rim vertex keeps the standing face's label) — no contour is cut inside a
-    part and no row of it is withdrawn; two vertices across a knife share no
-    face, so they straddle and the knife is declared.  ONE predicate, two
+    piece and no row of it is withdrawn.  ONE predicate, two
     readers (the #253 pattern of ``planar.shape_airside.inside_apron_body``):
     ``planar.shapes.straddles`` and ``shape_airside.declarable_pairs``, so
     the row withdrawal and the sidecar record can never diverge."""

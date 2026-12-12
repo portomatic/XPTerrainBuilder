@@ -28,12 +28,7 @@ A welded pair of two different BUILDING pads is a STEP, not a grade: the
 step families' ``building_to_building`` exemption (owner 2026-06-20)
 carries into this family (RULINGS 2026-09-30l (2)) — the census copy
 (``check_grade._check_pavement_over_road_cap``) skips the same pair, and
-two copies of one law agree.  A welded pair of two parts of one gap piece
-ACROSS A DECLARED KNIFE is a STEP likewise (spec §55 (2) 4, §55 (14) Q-D;
-owner RULINGS 2026-10-04u): the knife's two rims stand 0.75 m apart, inside
-``WELD_M``, and the knife exists to carry the step the cap cannot join —
-ONE predicate, ``model.planar.gap_parts_across_knife``, read here and by
-the census copy.  Pricing the pad|pad pair dragged the HECA cargo pads
+two copies of one law agree.  Pricing the pad|pad pair dragged the HECA cargo pads
 ``building51``/``building56`` 6.4 m under the apron they front, onto the
 lower pad ``building129`` across their declared 28b terrace (issue #123).
 
@@ -58,7 +53,7 @@ from ..geom import exact
 from ..law import Law
 from ..law.tables import pavement_fallback_cap, pavement_roles
 from ..model.constraints import Diff, Pin, Row, Source
-from ..model.planar import (PlanarMap, gap_parts_across_knife, is_bank_ref,
+from ..model.planar import (PlanarMap, is_bank_ref,
                             is_gap_ref)
 
 __all__ = ["pavement_road_cap", "GEN", "RULING", "WELD_M", "PAD_ROLE"]
@@ -85,7 +80,6 @@ def pavement_road_cap(rows: _t.Sequence[Row], planar: PlanarMap, law: Law
     pav = set(pavement_roles(law))
     face_vs: dict[int, tuple[int, ...]] = {}
     pad_faces: set[int] = set()
-    part_ref: dict[int, str] = {}       # gap pieces and parts, by face
     road_faces: set[int] = set()
     rings: list[tuple[tuple[int, ...], bool]] = []
     collar_v: set[int] = set()
@@ -126,8 +120,6 @@ def pavement_road_cap(rows: _t.Sequence[Row], planar: PlanarMap, law: Law
             # pad): the pair from it crosses the WALL, a declared step as
             # the collar's bank was (``model.platform.structure_vertices``)
             collar_v.update(v for c in cyc for v in c if v in struct)
-        if is_gap_ref(f.ref):
-            part_ref[f.id] = str(f.ref)
         if f.role in roads:
             road_faces.add(f.id)
     if not face_vs:
@@ -202,10 +194,6 @@ def pavement_road_cap(rows: _t.Sequence[Row], planar: PlanarMap, law: Law
                     fb in held_faces.get(fa, ())
                     for fa in owner[a] for fb in owner[b]):
                 continue            # a §28 (6) hillside terrace pair (#264)
-            if part_ref and any(
-                    gap_parts_across_knife(part_ref.get(fa), part_ref.get(fb))
-                    for fa in owner[a] for fb in owner[b]):
-                continue            # across a declared knife: a step (§55 Q-D)
             # a welded pair whose groundside foot is a road's alone is a
             # road pair (issue #143)
             _mint(a, b, (a not in air and owner[a] <= road_faces)

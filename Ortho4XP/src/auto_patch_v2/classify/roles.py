@@ -117,7 +117,7 @@ from .storey_edge import ARM_PAD_KEY, STOREY_Y_KEY
 from .evidence import Chain, Evidence, build_evidence, polygon_parts
 from .neck import cover_arms, necks_of, road_arms, split_at_necks
 from .neck_road import road_beyond_routes
-from .lot_evidence import LotCars, cars_evidence
+from .lot_evidence import LotCars, cars_evidence, class_gap_pieces
 from .open_default import (DEFAULT_ROAD_KEY, apron_witness, narrow_road, open_pavement_role,
                            unclassified_groundside_role)
 from .pad_touch import (EVIDENCE_KEY, HELD_KEY, STRIP_KEY, WELD_KEY, dem_step_m, gridded,
@@ -1028,6 +1028,8 @@ def _classify(airport: Airport, law: Law, rules: Rules, cache,
     n_reach, m_reach = mint_reach_ribbons(airport, ev, cells, law, rules, add, first)
     n_thr, m_thr, carved = mint_through_ribbons(airport, ev, cells, law, rules, add, first)
     stats.update(carved)
+    # ... and what is not road is a road or a lot (RULINGS 2026-12-12b)
+    stats.update(class_gap_pieces(cells, airport, ev, rules))
     n_rib, m_rib = n_rib + n_reach + n_thr, m_rib + m_reach + m_thr
     # THE PAD ROADS, LAST (issue #609; owner RULINGS 2026-10-13a (1), 13d):
     # nothing standing is overlapped or re-cut by them.  Each is read by

@@ -34,9 +34,11 @@ import heapq
 import typing as _t
 
 from ..model.level_pads import LevelPad, level_pads
+from ..model.planar import pad_block
 from .deck_carry import _node as _key
 
-__all__ = ["PadExit", "pad_exits", "exit_seeds", "bank_seeds"]
+__all__ = ["PadExit", "pad_exits", "exit_seeds", "bank_seeds", "RoadTouch",
+           "road_touch"]
 
 
 class PadExit(_t.NamedTuple):
@@ -73,10 +75,11 @@ def _pad_shapes(pm, pads: _t.Sequence[LevelPad]) -> list:
 def _ribbon_vertices(pm) -> dict[int, set[int]]:
     """``{way id: the vertices of its ribbon faces}`` on the map."""
     from ..model.deck_ends import way_of_ref
-    from ..model.planar import ROAD_ROLES
+    from ..model.planar import ROAD_ROLES, is_gap_ref
     out: dict[int, set[int]] = {}
     for f in pm.faces.values():
-        if f.role in ROAD_ROLES and (w := way_of_ref(f.ref)) is not None:
+        if f.role in ROAD_ROLES and not is_gap_ref(f.ref) \
+                and (w := way_of_ref(f.ref)) is not None:
             out.setdefault(w, set()).update(pm.ring_vertices(f.ring))
     return out
 
@@ -278,3 +281,98 @@ def bank_seeds(pm, law, pads: "_t.Sequence[LevelPad] | None" = None
             if z > float(vx.dem_z) + STAND_M and (v not in out or z > out[v][0]):
                 out[v] = (z, pad_seed_id(pad.block))
     return out
+
+
+class RoadTouch(_t.NamedTuple):
+    """WHICH MAPPED ROAD ENTERS WHICH PAD, AND WHICH IS A DEAD-END STUB
+    (RULINGS 2026-12-12h / 12n; spec ``groundside-all-pavement-one-solve-
+    spec-20261212.md`` 2.3, 2.7): ``enters`` is ``{way id: the pad blocks}``,
+    ``mapped`` every way with a ribbon here, ``stubs`` the ribbon vertices on
+    a way's stub part."""
+
+    enters: dict[int, frozenset[str]]
+    mapped: frozenset[int]
+    stubs: frozenset[int]
+
+
+def road_touch(pm, law, airport, pad_reach_m: float) -> RoadTouch:
+    """A mapped way ENTERS a pad block where its centreline crosses the
+    block's rim, or where a free end of it stops within ``pad_reach_m`` of
+    the rim: a way passing beside the pad does not.  Its STUB PART runs from
+    a free end (a node no other way shares, at no pad, no airside pavement
+    and no join to the road outside the patch) inward to the first junction,
+    unless that run enters a pad: it is the pad's road and ramps to it.
+    A tunnel or bridge way enters nothing and has no stub part."""
+    import shapely
+    import shapely.ops
+    from shapely.geometry import Point
+    from shapely.strtree import STRtree
+
+    from ..law.tables import airside_stage_roles, is_rigid_role
+    from ..model.planar import OSM_RIBBON_FEEDS, is_bank_ref, is_group_pad_ref
+    from .road_ways import road_ways
+    ways = getattr(airport, "osm_ways", ()) or ()
+    degree: dict[tuple, int] = {}
+    once: set[tuple] = set()
+    for w in ways:
+        pts = tuple(_key(p) for p in getattr(w, "points", ()))
+        if not (getattr(w, "tags", None) or {}).get("highway") or pts in once:
+            continue
+        once.add(pts)
+        for k, p in enumerate(pts):
+            degree[p] = degree.get(p, 0) + (1 if k in (0, len(pts) - 1) else 2)
+    faces: dict[str, list[int]] = {}
+    stage1, airside = airside_stage_roles(law), []
+    for f in pm.faces.values():
+        if f.role in stage1:
+            airside.append(LevelPad(str(f.ref), str(f.ref), None, 0.0, (f.id,), 0.0))
+        elif is_rigid_role(law, f.role) and not (is_bank_ref(f.ref) or is_group_pad_ref(f.ref)):
+            faces.setdefault(pad_block(f.ref), []).append(f.id)
+    blocks = sorted(faces)
+    shapes = _pad_shapes(pm, [LevelPad(b, b, None, 0.0, tuple(faces[b]), 0.0) for b in blocks])
+    tree = STRtree([s for s in shapes if s is not None])
+    named = [b for b, s in zip(blocks, shapes) if s is not None]
+    paved = STRtree([s for s in _pad_shapes(pm, airside) if s is not None])
+    joins = [Point(pm.vertices[v].xy) for v in (getattr(pm, "road_coverage_join", None) or {})]
+    join_tree = STRtree(joins)
+    lane = float(law.tables.emit.road_profile.lane_width_m)
+    ribbon = _ribbon_vertices(pm)
+    enters: dict[int, set[str]] = {}
+    on_stub: dict[int, set[int]] = {}
+    for w, ln in road_ways(ways):
+        wid = int(getattr(w, "id", 0))
+        if getattr(w, "kind", "") not in OSM_RIBBON_FEEDS or wid not in ribbon:
+            continue
+        pts = [_key(p) for p in w.points]
+        got = {named[k] for k in tree.query(ln, predicate="intersects").tolist()}
+        arcs = [float(ln.project(Point(p))) for p in pts]
+        for end, inward in ((0, range(len(pts))), (len(pts) - 1, range(len(pts) - 1, -1, -1))):
+            if degree.get(pts[end], 0) != 1:
+                continue
+            at = Point(pts[end])
+            near = {named[k] for k in tree.query(
+                at, predicate="dwithin", distance=pad_reach_m).tolist()}
+            got |= near
+            if near or len(paved.query(at, predicate="dwithin", distance=lane)) \
+                    or len(join_tree.query(at, predicate="dwithin", distance=2.0 * lane)):
+                continue
+            node = next((k for k in inward if degree.get(pts[k], 0) >= 3), None)
+            lo, hi = sorted((arcs[end], arcs[node if node is not None else len(pts) - 1 - end]))
+            run = shapely.ops.substring(ln, lo, hi)
+            if len(tree.query(run, predicate="intersects")) or (node is None and len(tree.query(
+                    Point(pts[len(pts) - 1 - end]), predicate="dwithin", distance=pad_reach_m))):
+                continue                    # its other end enters a pad: a pad road
+            vs = sorted(ribbon[wid])
+            s = shapely.line_locate_point(ln, shapely.points([pm.vertices[v].xy for v in vs]))
+            for v, q in zip(vs, s.tolist()):
+                if lo <= q <= hi and (node is None or q != arcs[node]):
+                    on_stub.setdefault(v, set()).add(wid)
+        if got:
+            enters.setdefault(wid, set()).update(got)
+    ways_at: dict[int, set[int]] = {}
+    for wid, vs in ribbon.items():
+        for v in vs & on_stub.keys():
+            ways_at.setdefault(v, set()).add(wid)
+    # a vertex of another road too is that road's, not the stub's
+    return RoadTouch({k: frozenset(v) for k, v in enters.items()}, frozenset(ribbon),
+                     frozenset(v for v, on in on_stub.items() if ways_at[v] == on))

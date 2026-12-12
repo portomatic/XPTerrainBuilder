@@ -1,212 +1,44 @@
-"""THE LAST STAGE, ORCHESTRATED (spec §55 (4); §53 (9), (17) item 6): the gap
-pieces cut by their standing neighbours' levels, then solved against them.
+"""THE LAST STAGES, ORCHESTRATED (spec §55 (4); issue #609, #2114): the pad
+roads, then the car lots, each solved against every level the base gave.
 
-ORDER.  The map WITHOUT gap pieces is built and solved exactly as an airport
-without a gap sheet is (the BASE).  Then, here: (i) the STATIONS — every
-point of a standing ring of the base beside a piece, with its solved level
-(:func:`late_stations`); (ii) each piece cut into its parts
-(``classify/gap_terrace``) and the classification rewritten with the parts
-in the piece's place (:func:`cut_classification`); (iii) the full map
-through the caller's own prefix, the followers, the constants, the follow
+ORDER.  The map WITHOUT pad roads, car lots and group pads is built and
+solved (the BASE; the pack pavement pieces are the base's own, solved with
+the roads: RULINGS 2026-12-12c, ``pipeline/connected_pavement``).  Then, here:
+(i) each stage's cells cut off the base (:func:`late_cut`); (ii) the full map
+through the caller's own prefix, the followers, the constants, the stage's
 rows and ``solve.design.solve_late_stage``.  Nothing standing moves: every
-base level is a constant of this stage.
+base level is a constant of these stages.
 
 THE CAR LOTS come last of all (#2114 round 2, ``pipeline/car_lot_stage``):
-a gap piece and a pad road are standing ground to a car lot.
+a pad road is standing ground to a car lot.
 
-ONE MAP FOR EVERY LAST STAGE (#2206, :func:`run_last_stages`): the three
-cuts read the base, the prefix runs once on the full classification, and
-the stages solve in order on that map, a later stage's faces withheld.
+ONE MAP FOR EVERY LAST STAGE (#2206, :func:`run_last_stages`): the cuts read
+the base, the prefix runs once on the full classification, and the stages
+solve in order on that map, a later stage's faces withheld.
 
-ONE function, :func:`run_late_stage`, for the build and for the replay tool
+ONE function, :func:`run_last_stages`, for the build and for the replay tool
 (``tools/v2_solve_replay.py --late-from``).  This module derives nothing of
-its own: the sets are ``pipeline/stage_one_map``'s, the rows
-``constraints/gap_follow``'s, the cut ``classify/gap_terrace``'s."""
+its own: the sets are ``pipeline/stage_one_map``'s."""
 from __future__ import annotations
 
 import dataclasses as _dc
 import time
 import typing as _t
 
-import shapely
-from shapely.geometry import Polygon
-from shapely.strtree import STRtree
-
 from ..classify.gap_mint import _poly
-from ..classify.gap_terrace import APRON, PAD, ROAD, Station, step_lines, terrace_cut
 from ..classify.roles import is_pad_road_cell
 from ..constraints.ceiling import RULING as _CEILING_RULING
-from ..constraints.gap_follow import GEN as _GAP_GEN
-from ..constraints.gap_follow import (BehindStep, PartStations,
-                                      gap_follow_rows, reach_m)
 from ..constraints.pavement_cap import RULING as _FALLBACK_RULING
-from ..emit.graded import FLOOR_ROLES
 from ..law import Law
-from ..law.tables import is_rigid_role, role_cap, snap_margin_m
+from ..law.tables import is_rigid_role
 from ..model.constraints import ConstraintSet
-from ..model.planar import face_edge_ids, is_car_lot_ref, is_gap_ref
-from ..planar.basins import WALL_ROLE
-from ..planar.chords import stations as _chord_stations
+from ..model.planar import is_car_lot_ref
 from .late_view import VIEW_FIELDS, dissolved_levels, withheld_vertices, withheld_view
 from .stage_one_map import (late_constraints, late_fixed, late_followers,
                             late_rim_levels, row_vertices)
 
-__all__ = ["late_stations", "cut_classification", "run_late_stage", "run_last_stages",
-           "late_cut", "late_derive", "late_solve", "LateCut", "BEHIND_STEP", "with_cells"]
-
-#: THE CELLS BEHIND A DECLARED STEP (spec §60 (9) R1) — a structure's floor
-#: and ramp roles and its wall void, read from their two owners: never a
-#: follow neighbour of a piece (``constraints/gap_follow``).
-BEHIND_STEP = BehindStep(frozenset(FLOOR_ROLES), WALL_ROLE)
-
-_RANK = {ROAD: 0, APRON: 1, PAD: 2, "lot": 3, "band": 4, "structure": 5}
-
-
-def _class_of(law: Law, role: str, ref, own_role: str, roles: dict) -> str:
-    if role in roles["road"]:
-        return ROAD
-    if role == "apron":
-        return APRON
-    if is_rigid_role(law, role):
-        return PAD
-    if role in roles["lot"] and role != own_role:
-        return "lot"
-    return "band" if role in roles["band"] else "structure"
-
-
-def late_stations(pm_base, z_base, pieces: _t.Sequence[Polygon], law: Law,
-                  own_role: str) -> list[list[Station]]:
-    """THE STATIONS of each piece (spec §55 (1)): the points of every
-    standing ring of the base map that the piece's rim comes within the
-    follow reach of, laid along the ring's edges at the chord density, each
-    with the base's level interpolated on its edge and the PIECE's cap (a
-    ring's own cap binds inside the follow reach only, through the follow
-    rows).  No station lies on a road's DROP edge
-    (``model/planar.drop_edges``, the fill risers' far kerb).  A mapped-road
-    ribbon is a road like any other: the roads lead the pack pavement (owner
-    RULINGS 2026-12-12a), so every one within reach is a station source."""
-    from ..constraints.groundside import groundside_face_roles
-    from ..constraints.roads import road_family_roles
-    from ..solve.design_ground import ground_roles
-    roles = {"road": frozenset(road_family_roles(law)),
-             "lot": frozenset(groundside_face_roles(law)),
-             "band": frozenset(ground_roles(law))}
-    pc = role_cap(law, own_role)
-    cap_p = float(pc.longitudinal) if pc else 0.0
-    setback = float(law.tables.structures.building_pad.groundside_cutback_m) \
-        + snap_margin_m(law)
-    reach, reach_pad = reach_m(law), reach_m(law, pad=True)
-    spacing = float(law.tables.emit.chords.station_spacing_m)
-    V = pm_base.vertices
-    # owner RULINGS 2026-10-20d (round 3 D4 (b)): no station on a road's
-    # DROP edge — the piece beyond it keeps its own ground
-    from ..model.planar import drop_edges
-    drop = drop_edges(pm_base)
-    segs, meta = [], []
-    for f in sorted(pm_base.faces.values(), key=lambda f: f.id):
-        if is_gap_ref(f.ref):
-            continue
-        es = sorted(face_edge_ids(f))
-        cls = _class_of(law, f.role, f.ref, own_role, roles)
-        name = f"{f.role}:{str(f.ref).split('#')[0]}"
-        for e in es:
-            ed = pm_base.edges[e]
-            if drop and frozenset((ed.a, ed.b)) in drop:
-                continue
-            segs.append([V[ed.a].xy, V[ed.b].xy])
-            meta.append((float(z_base[ed.a]), float(z_base[ed.b]), cls, cap_p,
-                         setback if cls == PAD else 0.0, name))
-    out: list[list[Station]] = [[] for _ in pieces]
-    if not segs or not pieces:
-        return out
-    lines = shapely.linestrings(segs)
-    tree = STRtree(lines)
-    for k, piece in enumerate(pieces):
-        rim = piece.boundary
-        best: dict[tuple, Station] = {}
-        for i in sorted(tree.query(rim, predicate="dwithin",
-                                   distance=max(reach, reach_pad)).tolist()):
-            (ax, ay), (bx, by) = segs[i]
-            za, zb, cls, cap, knife, name = meta[i]
-            # a PAD ring's stations are read at the pad's own reach — the
-            # piece's stand-off at that pad (spec §62 (3) R-D rule 1)
-            r_i = reach_pad if cls == PAD else reach
-            length = float(shapely.length(lines[i]))
-            pts = _chord_stations([(ax, ay), (bx, by)], spacing)
-            near = shapely.dwithin(shapely.points(pts), rim, r_i)
-            for (x, y), ok in zip(pts, near.tolist()):
-                if not ok:
-                    continue
-                t = (((x - ax) ** 2 + (y - ay) ** 2) ** 0.5 / length) if length else 0.0
-                s = Station((float(x), float(y)), (1.0 - t) * za + t * zb, cls, cap,
-                            knife, name)
-                key = (round(s.xy[0], 3), round(s.xy[1], 3))
-                old = best.get(key)
-                if old is None or (_RANK[s.cls], s.cap, s.ring) < (_RANK[old.cls], old.cap, old.ring):
-                    best[key] = s
-        out[k] = [best[key] for key in sorted(best)]
-    return out
-
-
-def cut_classification(cl, pm_base, z_base, law: Law, rules) -> tuple[_t.Any, dict]:
-    """``cl`` with every gap piece REPLACED by its parts (cells only: the
-    mint is unchanged), and the per-piece report — ``part_stations`` the
-    cut's stations as each part reads them (``gap_follow.PartStations``)."""
-    gap = [c for c in cl.cells if is_gap_ref(c.ref)]
-    rep: dict = {"pieces": [], "parts": 0, "knives": 0, "merged": 0, "stations": 0,
-                 "part_stations": {}, "step_lines": []}
-    if not gap:
-        return cl, rep
-    polys = [_poly(c.ring, c.holes) for c in gap]
-    own_role = gap[0].role
-    pc = role_cap(law, own_role)
-    cap_p = float(pc.longitudinal) if pc else 0.0
-    stations = late_stations(pm_base, z_base, [p for p in polys if p is not None],
-                             law, own_role)
-    it = iter(stations)
-    kept = [c for c in cl.cells if not is_gap_ref(c.ref)]
-    cells = list(kept)
-    nid = max((c.id for c in kept), default=-1) + 1
-    for c, piece in zip(gap, polys):
-        if piece is None:
-            continue
-        st = next(it)
-        cut = terrace_cut(piece, st, law, rules, cap=cap_p)
-        rep["step_lines"] += [{"ref": c.ref, "cap": cap_p, **q}
-                              for q in step_lines(cut, st, law, cap_p)]
-        by_cls: dict[str, int] = {}
-        for s in st:
-            by_cls[s.cls] = by_cls.get(s.cls, 0) + 1
-        parts = []
-        grp = {i: g for g, members in enumerate(cut.groups) for i in members}
-        for p in cut.parts:
-            rep["part_stations"][f"{c.ref}{p.suffix}"] = PartStations(
-                st, frozenset(i for i in p.stations if grp.get(i) == p.group),
-                bool(p.stations) and all(st[i].cls in (ROAD, APRON) for i in p.stations))
-            ev = {**dict(c.evidence), "area_m2": float(p.poly.area)}
-            cells.append(_dc.replace(
-                c, id=nid, ref=f"{c.ref}{p.suffix}",
-                ring=tuple(p.poly.exterior.coords)[:-1],
-                holes=tuple(tuple(h.coords)[:-1] for h in p.poly.interiors),
-                evidence=ev))
-            nid += 1
-            parts.append({"ref": f"{c.ref}{p.suffix}", "kind": p.kind,
-                          "m2": round(float(p.poly.area), 1), "group": p.group,
-                          "stations": len(p.stations)})
-        rep["pieces"].append({
-            "ref": c.ref, "m2": round(float(piece.area), 1), "groups": len(cut.groups),
-            "knives": cut.knives, "stations": by_cls, "parts": parts,
-            "conflicts_merged": [
-                {k: (round(v, 3) if isinstance(v, float) else
-                     tuple(round(x, 3) for x in v) if isinstance(v, tuple) else v)
-                 for k, v in m.items()} for m in cut.merged],
-            "knife_dropped_m2": round(cut.dropped_m2, 1)})
-        rep["parts"] += len(parts)
-        rep["knives"] += cut.knives
-        rep["merged"] += len(cut.merged)
-        rep["stations"] += len(st)
-    return _dc.replace(cl, cells=tuple(cells)), rep
-
+__all__ = ["run_late_stage", "run_last_stages",
+           "late_cut", "late_derive", "late_solve", "LateCut", "with_cells"]
 
 def _pad_levels(pm, z, law: Law) -> dict[str, float]:
     """``{pad ref: the median solved level of its faces' vertices}``."""
@@ -257,34 +89,33 @@ def _carry_pin_yield(base_solution, pm_base, pm_full) -> list[dict]:
 
 @_dc.dataclass
 class LateCut:
-    """What the cut (steps (i)-(ii)) hands the derive and the solve: the cut
-    classification, its published report, the stations each part reads
-    (``gap_follow.PartStations``), the pad roads' exits (``roads_only``)
-    and the cut's wall seconds."""
+    """What the cut (step (i)) hands the derive and the solve: the cut
+    classification, its published report, the pad roads' exits and the
+    cut's wall seconds."""
 
     cl: _t.Any
     report: dict
-    part_stations: dict
     exits: _t.Any
     wall_s: float
 
 
 def late_cut(cl, airport, law: Law, base_solution: _t.Mapping[str, _t.Any], *,
              rules=None, out: _t.Callable[[str], None] = print,
-             roads_only: bool = False, lots_only: bool = False,
-             held: _t.Sequence = ()) -> LateCut:
-    """STEPS (i)-(ii) of the module docstring: the stations and the cut —
-    ``cl`` with every gap piece replaced by its parts (or, ``roads_only``,
-    the pad roads run on to their exits and their ramp-foot run-outs; or,
-    ``lots_only``, the car lots cut against the solved map and ``held``,
-    the polygons of the late cells cut before them, ``pipeline/car_lot_stage``)."""
+             lots_only: bool = False, held: _t.Sequence = ()) -> LateCut:
+    """STEP (i) of the module docstring: ``cl`` with the pad roads run on to
+    their exits and their ramp-foot run-outs (or, ``lots_only``, the car lots
+    cut against the solved map and ``held``, the polygons of the late cells
+    cut before them, ``pipeline/car_lot_stage``)."""
     if rules is None:
         from ..classify.rules import load_rules
         rules = load_rules()
     pm_base, z_base = base_solution["pm"], base_solution["z"]
     t0 = time.perf_counter()
     exits = None
-    if roads_only:
+    if lots_only:
+        from .car_lot_stage import car_lot_cut
+        cl_cut, cut = car_lot_cut(cl, pm_base, law, rules, held)
+    else:
         # the ramp is INSIDE the patch (13a (1)/(3)): each pad road runs on
         # from its patch exits until a design-grade profile from its pad's
         # solved level meets the terrain
@@ -313,42 +144,14 @@ def late_cut(cl, airport, law: Law, base_solution: _t.Mapping[str, _t.Any], *,
         if wcut["wall_cut_cells"] or wcut.get("plate_cut_cells"):
             cl_cut = _dc.replace(cl_cut, cells=tuple(cells))
             out(f"LAST STAGE roads cut back at retaining walls: {wcut}")
-        cut = {"pieces": [], "parts": 0, "knives": 0, "merged": 0, "stations": 0,
-               "part_stations": {}}
-    elif lots_only:
-        from .car_lot_stage import car_lot_cut
-        cl_cut, cut = car_lot_cut(cl, pm_base, law, rules, held)
-    else:
-        cl_cut, cut = cut_classification(cl, pm_base, z_base, law, rules)
-    # the stations stay the stage's own (the cut report is a published record)
-    part_stations = cut.pop("part_stations")
+        cut = {}
     t_cut = time.perf_counter() - t0
-    out(f"LAST STAGE cut (§55 (2)-(3)) {t_cut:.1f} s: {len(cut['pieces'])} pieces -> "
-        f"{cut['parts']} parts, {cut['knives']} knives, {cut['stations']} stations, "
-        f"{cut['merged']} stations merged by the floors")
-    _say_step_lines(cut.pop("step_lines", ()), airport, out)
-    return LateCut(cl_cut, cut, part_stations, exits, t_cut)
-
-
-def _say_step_lines(lines, airport, out: _t.Callable[[str], None]) -> None:
-    """Every step line a piece was cut at (04u), with the two levels it
-    stands between and their distance; one the piece's cap could have joined
-    is a DEFECT (owner RULINGS 2026-12-12b, the master's reading (3))."""
-    if not lines:
-        return
-    to_ll = airport.frame.transformers()[1]
-    bad = sum(q["joinable"] for q in lines)
-    out(f"LAST STAGE step lines inside pieces (04u): {len(lines)}, {bad} the cap could join")
-    for q in sorted(lines, key=lambda q: -abs(q["z"][0] - q["z"][1])):
-        lat, lon = to_ll(*q["xy"])
-        out(f"  step line {q['ref']} {q['parts'][0]}|{q['parts'][1]} at {lat:.6f},{lon:.6f}: "
-            f"{q['z'][0]:.2f} ({q['rings'][0]}) | {q['z'][1]:.2f} ({q['rings'][1]}) "
-            f"{q['d']:.1f} m apart, cap {100.0 * q['cap']:.0f} %"
-            + ("; THE CAP COULD JOIN THEM" if q["joinable"] else ""))
+    out(f"LAST STAGE cut {t_cut:.1f} s")
+    return LateCut(cl_cut, cut, exits, t_cut)
 
 
 def late_derive(derive: _t.Callable[[_t.Any], tuple], cut: LateCut) -> tuple[tuple, float]:
-    """STEP (iii)'s first half: the CALLER's own prefix on the cut
+    """STEP (ii)'s first half: the CALLER's own prefix on the cut
     classification — ``((pm, cs, strips, hold), wall seconds)``."""
     t0 = time.perf_counter()
     got = derive(cut.cl)
@@ -357,38 +160,32 @@ def late_derive(derive: _t.Callable[[_t.Any], tuple], cut: LateCut) -> tuple[tup
 
 def late_solve(cut: LateCut, derived: tuple, t_derive: float, airport, law: Law,
                base_solution: _t.Mapping[str, _t.Any], *, options=None,
-               out: _t.Callable[[str], None] = print, roads_only: bool = False,
+               out: _t.Callable[[str], None] = print,
                lots_only: bool = False, withheld: _t.AbstractSet[int] = frozenset(),
-               rim_base: _t.Mapping[str, _t.Any] | None = None,
                **solve_kw) -> tuple[_t.Any, _t.Any, dict]:
-    """STEP (iii)'s second half: the followers, the constants, the follow
-    rows and ``solve.design.solve_late_stage`` on the derived map —
-    ``(full map, solution, report)`` (:func:`run_late_stage`).
-    ``lots_only``: the car lots' stage (``pipeline/car_lot_stage``).
+    """STEP (ii)'s second half: the followers, the constants and
+    ``solve.design.solve_late_stage`` on the derived map — ``(full map,
+    solution, report)`` (:func:`run_late_stage`).  ``lots_only``: the car
+    lots' stage (``pipeline/car_lot_stage``).
 
     THE LAST STAGES ON ONE MAP (#2206, :func:`run_last_stages`):
     ``withheld`` are the face ids a LATER stage owns on ``derived``'s map
     (:func:`_junior_faces`) — this stage solves on the map without them
     (``stage_one_map.withheld_view``): the vertices only they carry are
     constants at the survey that no face of the view and no row of the
-    stage's set names, and the pad roads' own passes run only in the stage
-    the pad roads follow in.  ``rim_base`` (the pad
-    roads' stage on the one map): the MAIN base, the map the pad roads' rim
-    nodes stand off (``pipeline/neck_release`` reads their edges there)."""
+    stage's set names."""
     if lots_only:
         from .car_lot_stage import car_lot_solve
         return car_lot_solve(cut, derived, t_derive, airport, law, base_solution,
                              options=options, out=out, **solve_kw)
     from ..law.tables import design as _design_law
-    from ..model.planar import pad_road_faces
     from ..solve.design import solve_late_stage
     pm_base, z_base = base_solution["pm"], base_solution["z"]
-    cl_cut, part_stations, exits, t_cut = cut.cl, cut.part_stations, cut.exits, cut.wall_s
+    cl_cut, exits, t_cut = cut.cl, cut.exits, cut.wall_s
     pm, cs, strips, _hold = derived
     pm_full = pm
     absent = frozenset(base_solution.get("withheld") or ())
     junior = withheld_vertices(pm, withheld)
-    pad_ids = {f.id for f in pad_road_faces(pm)}
     # the map as this stage sees it (``pipeline/late_view``): the later
     # stages' faces are not on it, nor the nodes they minted on its rings
     # (their vertices stay, isolated, so the ids index the full map)
@@ -400,11 +197,7 @@ def late_solve(cut: LateCut, derived: tuple, t_derive: float, airport, law: Law,
         # a later stage's rows are its own (a pin, a law row on its faces)
         cs = ConstraintSet.from_rows([r for r in cs.rows()
                                       if not any(v in junior for v in row_vertices(r))])
-    # the pad roads' passes (13a (1)) are THEIR stage's; a map carrying pad
-    # roads notches the standing rims they meet, in every stage that sees it
-    pad_stage = roads_only or not (pad_ids & set(withheld))
-    notch = roads_only or bool(pad_ids)
-    free, frep = late_followers(pm, roads_only=roads_only)
+    free, frep = late_followers(pm)
     ident = float(law.tables.emit.identity.min_distinct_spacing_m)
     fixed, jrep = late_fixed(pm_base, z_base, pm, free | junior, ident, absent)
     for v in junior:
@@ -413,43 +206,30 @@ def late_solve(cut: LateCut, derived: tuple, t_derive: float, airport, law: Law,
     # edge (pass C, three identity cells): that node is still the cell's
     from ..constraints.pad_ramp import stand_off_m
     rigid = frozenset(f.role for f in pm.faces.values()
-                      if is_rigid_role(law, f.role)) if notch else frozenset()
+                      if is_rigid_role(law, f.role))
     joined, rim_edges = frozenset(fixed), {}
     jrep["rim"] = late_rim_levels(
         pm_base, z_base, pm, fixed, free | junior | absent, ident * 0.02,
-        notch_m=stand_off_m(law) if notch else 0.0, rigid=rigid, edge_of=rim_edges)
+        notch_m=stand_off_m(law), rigid=rigid, edge_of=rim_edges)
     if junior:
         jrep["withheld"] = {"faces": len(withheld), "vertices": len(junior) - len(dissolved),
                             "nodes_dissolved": len(dissolved)}
     # #1918 R4-2: a standing road kerb's station abeam a pad road's
     # standing vertex across a step over the bar is RELEASED where its own
-    # law lets it (``pipeline/neck_release``) — the pad roads' stage only
-    necks: list = []
-    if roads_only:
-        from .neck_release import late_neck_release
-        neck_base, neck_edges, neck_joined = pm_base, rim_edges, joined
-        if rim_base is not None and rim_base["pm"] is not pm_base:
-            # on the one map the rim nodes were levelled in the gap stage:
-            # their edges are read off the main base again
-            seen, _j = late_fixed(rim_base["pm"], rim_base["z"], pm, free, ident)
-            neck_base, neck_edges, neck_joined = rim_base["pm"], {}, frozenset(seen)
-            late_rim_levels(rim_base["pm"], rim_base["z"], pm, seen, free, ident * 0.02,
-                            notch_m=stand_off_m(law), rigid=rigid, edge_of=neck_edges)
-        jrep["rim"]["necks"], necks = late_neck_release(
-            neck_base, pm, fixed, cs, law, neck_edges, neck_joined,
-            to_ll=airport.frame.transformers()[1])
+    # law lets it (``pipeline/neck_release``)
+    from .neck_release import late_neck_release
+    jrep["rim"]["necks"], necks = late_neck_release(
+        pm_base, pm, fixed, cs, law, rim_edges, joined,
+        to_ll=airport.frame.transformers()[1])
     # THE ROAD YIELDS TO THE PAD (issue #609; 13a (1), 13d): a pad road's
     # absolute road rows leave and it carries the ramp from the rim it is
     # welded to — the rim a constant of this stage
     from ..constraints.foot_road import foot_road_rows
     from ..constraints.pad_ramp import pad_ramp_rewrite
     from ..constraints.ramp_runout import runout_rows
-    if pad_stage:
-        cs, pad_ramp = pad_ramp_rewrite(pm, law, cs, fixed)
-        cs, pad_ramp["runout_rows"] = runout_rows(pm, law, cs, fixed,
-                                                  dem=getattr(airport, "dem", None))
-    else:
-        pad_ramp = {"joins": [], "withheld": "the pad roads' own stage"}
+    cs, pad_ramp = pad_ramp_rewrite(pm, law, cs, fixed)
+    cs, pad_ramp["runout_rows"] = runout_rows(pm, law, cs, fixed,
+                                              dem=getattr(airport, "dem", None))
     # a mapped road continuing from a ramp foot carries its run-out (14i;
     # #669 / #1093) — from the foot's level, a constant of this stage
     from ..airport.ramp_feet import FOOT_SPAN_M, ramp_feet
@@ -476,7 +256,7 @@ def late_solve(cut: LateCut, derived: tuple, t_derive: float, airport, law: Law,
     from ..constraints.pad_road_reach import (free_standing_pads, pad_grade_release,
                                               pad_road_reach, pad_shifts, shift_pads)
     from ..constraints.pad_ramp import PAD_RAMP_RULING
-    reach_rep = pad_road_reach(pm, law, fixed) if pad_stage else []
+    reach_rep = pad_road_reach(pm, law, fixed)
     first = [r for r in reach_rep if r["remainder_m"]]
     free_pads = free_standing_pads(pm, law) if first else frozenset()
     shifts = pad_shifts(reach_rep, free_pads)
@@ -526,24 +306,6 @@ def late_solve(cut: LateCut, derived: tuple, t_derive: float, airport, law: Law,
         widen_floor_m=floor_m, no_widen=frozenset(n.s for n in necks))
     out(f"LAST STAGE (§53 (9)): followers {frep}; join {jrep}; "
         f"rows with no unknown dropped {dropped}; wall release {wall_rep}")
-    grows, grep = ([], {"rows": 0, "conflicts": [], "declared": []}) if roads_only \
-        else gap_follow_rows(pm, law, fixed, part_stations, BEHIND_STEP)
-    if not roads_only:
-        # #712 (10o (B)): a base slab meets the pack pavement beside it at
-        # one level across the stand-off — both are this stage's unknowns
-        from ..constraints.slab_weld import slab_weld_rows
-        wrows, grep["slab_weld"] = slab_weld_rows(pm, law, cl_cut, fixed)
-        grows = [*grows, *wrows]
-    cs = ConstraintSet.from_rows([*cs.rows(), *grows])
-    cs_full = ConstraintSet.from_rows([*cs_all.rows(), *grows])
-    # the lot SITS at its road's level: the one published-target channel
-    lot_z = grep.get("lot_targets") or {}
-    if lot_z:
-        pm = _dc.replace(pm, preferred_z={**dict(pm.preferred_z), **lot_z})
-    out(f"LAST STAGE gap_follow (§53 (13)): {grep['rows']} rows; "
-        f"{len(grep['conflicts'])} vertices between two disagreeing neighbours; "
-        f"{len(grep['declared'])} bounds of another group's ring declared (§55 (2) 5); "
-        f"lot rows (§55 (3) 4) {grep.get('lot_rows', 0)}, lot_fit targets {len(lot_z)}")
     t0 = time.perf_counter()
     # THE BASE'S RELAXATIONS STAY PUBLISHED (§55 (4) iv): the last solve
     # publishes its own conflict records over the registry; the earlier
@@ -591,7 +353,7 @@ def late_solve(cut: LateCut, derived: tuple, t_derive: float, airport, law: Law,
               "pad_ramp": pad_ramp, "pad_exits": exits, "wall_release": wall_rep,
               "stage": {"floor_m": floor_m,
                         "followers": list(frep["follower_ribbon_refs"])},
-              "dropped": dropped, "follow": grep, "cs": cs, "cs_full": cs_full,
+              "dropped": dropped, "cs": cs, "cs_full": cs_all,
               "fixed": fixed, "strips": strips, "pin_yield": [*_carry_pin_yield(base_solution, pm_base, pm), *pad_joins],
               "design": design, "hard_conflict": hard_conflict,
               "withheld": sorted(junior - frozenset(dissolved)),
@@ -607,31 +369,28 @@ def late_solve(cut: LateCut, derived: tuple, t_derive: float, airport, law: Law,
 def run_late_stage(cl, airport, law: Law, derive: _t.Callable[[_t.Any], tuple],
                    base_solution: _t.Mapping[str, _t.Any], *, rules=None,
                    options=None, out: _t.Callable[[str], None] = print,
-                   roads_only: bool = False, lots_only: bool = False,
-                   records: _t.Any = None,
+                   lots_only: bool = False, records: _t.Any = None,
                    **solve_kw) -> tuple[_t.Any, _t.Any, dict]:
     """THE LAST STAGE (spec §55 (4)).  ``base_solution`` is the base map and
     its solved levels (``{"pm", "z"}``, and the base's ``hard_conflict``
     records — empty when absent); ``derive(cl) -> (pm, cs, strips,
     hold)`` is the CALLER's own prefix (the build's, the replay's), run here
-    on the classification with the pieces cut.  ``(full map, solution,
+    on the cut classification.  ``(full map, solution,
     report)``; the report carries the stage's own row set (``cs``), its
     constants (``fixed``), the solve's report (``design``) and
     ``hard_conflict``: the base's records merged with the late solve's
     (v2-stage-cache spec §3b — no module global).
 
-    ``roads_only`` is THE PAD ROADS' OWN STAGE (issue #609; 13a (1): junior
-    to every pavement they meet — :func:`run_last_stages`): ``cl`` is taken
-    as it is (nothing is cut), only the pad roads follow, and no gap-follow
-    row is minted.  ``lots_only`` is THE CAR LOTS' OWN STAGE (#2114 round 2,
-    ``pipeline/car_lot_stage``): last of all, the car lots alone follow.
+    THE PAD ROADS' stage (issue #609; 13a (1): junior to every pavement they
+    meet — :func:`run_last_stages`); ``lots_only`` is THE CAR LOTS' OWN STAGE
+    (#2114 round 2, ``pipeline/car_lot_stage``): the car lots alone follow.
 
     ``records`` (``pipeline/late_records.LateRecords``): the cut and the
     solve through their stage-cache records, the derive through the
     prefix's; ``None`` runs them plainly.  One stage alone; the build runs
     every stage on one map through :func:`run_last_stages`."""
-    mode = {"roads_only": roads_only, "lots_only": lots_only}
-    stage = "car_lots" if lots_only else "pad_roads" if roads_only else "gap"
+    mode = {"lots_only": lots_only}
+    stage = "car_lots" if lots_only else "pad_roads"
     if records is None:
         cut = late_cut(cl, airport, law, base_solution, rules=rules, out=out, **mode)
         derived, t_derive = late_derive(derive, cut)
@@ -657,21 +416,10 @@ def with_cells(cl_cut, extra: _t.Sequence[_t.Any]):
 
 def _junior_faces(pm, stage: str) -> frozenset[int]:
     """THE LATER STAGES' FACES ON THE ONE LATE MAP (#2206): what ``stage``
-    solves as if absent — every car lot (the gap pieces' and the pad roads'
-    stages: the lots come last of all, #2114), and every pad road, run-out
-    strip and run-out bank (the gap pieces' stage: a pad road is junior to
-    a gap piece, 13a (1))."""
-    from ..model.planar import is_collar_ref, pad_road_faces, platform_ref_of
-    if stage == "car_lots":
-        return frozenset()
-    out = {f.id for f in pm.faces.values() if is_car_lot_ref(f.ref)}
-    if stage == "gap":
-        runs = getattr(pm, "ramp_runouts", None) or {}
-        out |= {f.id for f in pad_road_faces(pm)}
-        out |= {f.id for f in pm.faces.values()
-                if str(f.ref).split("#")[0] in runs
-                or (is_collar_ref(f.ref) and platform_ref_of(f.ref) in runs)}
-    return frozenset(out)
+    solves as if absent — every car lot in the pad roads' stage (the lots
+    come last of all, #2114)."""
+    return frozenset() if stage == "car_lots" else frozenset(
+        f.id for f in pm.faces.values() if is_car_lot_ref(f.ref))
 
 
 def run_last_stages(cl, airport, law: Law, derive: _t.Callable[[_t.Any], tuple],
@@ -680,26 +428,19 @@ def run_last_stages(cl, airport, law: Law, derive: _t.Callable[[_t.Any], tuple],
                     records: _t.Any = None, **solve_kw) -> tuple[_t.Any, _t.Any, dict]:
     """THE LAST STAGES, ON ONE MAP (#2206; owner 2026-11-21: "we shouldn't be
     rerunning that long complex calculation more than once per airport"):
-    the gap pieces, then the pad roads (issue #609; 13a (1): junior to every
-    pavement they meet, the gap pieces too), then THE CAR LOTS (#2114 round 2,
-    ``pipeline/car_lot_stage``: a gap piece and a pad road are standing
-    ground to a car lot) — in that order, each solved against every level
-    the stages before it gave.
+    the pad roads (issue #609; 13a (1): junior to every pavement they meet),
+    then THE CAR LOTS (#2114 round 2, ``pipeline/car_lot_stage``) — in that
+    order, each solved against every level the stages before it gave.
 
-    ALL THREE CUTS READ THE BASE.  The gap pieces are cut by the base's
-    levels (§55); the pad roads by their pads' levels and the ramp feet's
-    (``pad_road_exit``, ``ramp_runout``) — constants of the gap stage, so
-    the cut off the base IS the gap stage's wherever no level it reads
-    moved (cold-patch 300 s §3.1 C4b measured it so); the car lots against
-    the base map's faces and the cells the two cuts before them minted
+    BOTH CUTS READ THE BASE: the pad roads by their pads' levels and the ramp
+    feet's (``pad_road_exit``, ``ramp_runout``); the car lots against the
+    base map's faces and the cells the cut before them minted
     (``car_lot_cut``'s ``held``).  So the full classification is known
     before any late solve, and the caller's prefix runs ONCE on it
     (``derive``).  Each stage then solves on that one map with the later
     stages' faces withheld (:func:`_junior_faces`, ``late_solve``'s
     ``withheld``): they neither follow nor hold, the vertices only they
-    carry leave its solve with their rows.  MEASURED before (#2206, the
-    app's ledger 2026-11-20): KATL ran this prefix four times in its solve
-    (1,955 s of 3,874), HECA 1,754 s, LFPG 2,312 s.
+    carry leave its solve with their rows.
 
     ``records`` (``pipeline/late_records.LateRecords``): the cuts and the
     solves through their stage-cache records, the derive through the
@@ -709,7 +450,7 @@ def run_last_stages(cl, airport, law: Law, derive: _t.Callable[[_t.Any], tuple],
     from .car_lot_stage import lot_cells
     from .free_pad_run import with_free_pad_runs
     # spec closing K4: the roads at the free pads take their run off the solved
-    # pads first, on the base map, so the three cuts and stages read the
+    # pads first, on the base map, so the cuts and stages read the
     # finished mapped road (RULINGS 2026-12-12a: the roads lead)
     base_solution = with_free_pad_runs(base_solution, airport, law, options=options,
                                        out=out, **solve_kw)
@@ -717,7 +458,7 @@ def run_last_stages(cl, airport, law: Law, derive: _t.Callable[[_t.Any], tuple],
     roads = [c for c in cl.cells if is_pad_road_cell(c)]
     plain = _dc.replace(cl, cells=tuple(c for c in cl.cells
                                         if not (is_pad_road_cell(c) or is_car_lot_ref(c.ref))))
-    standing = {id(c) for c in plain.cells if not is_gap_ref(c.ref)}
+    standing = {id(c) for c in plain.cells}
 
     def _cut(cl_x, stage: str, **mode) -> LateCut:
         def run(o):
@@ -725,13 +466,9 @@ def run_last_stages(cl, airport, law: Law, derive: _t.Callable[[_t.Any], tuple],
         return run(out) if records is None else records.cut(cl_x, stage, run, out)
     cuts: list[tuple[str, LateCut, dict]] = []
     cl_x = plain
-    if any(is_gap_ref(c.ref) for c in plain.cells):
-        cuts.append(("gap", _cut(plain, "gap"), {}))
-        cl_x = cuts[-1][1].cl
     if roads:
-        out(f"LAST STAGE, then the pad roads ({len(roads)} cells), cut off the base (13a (1))")
-        mode = {"roads_only": True}
-        cuts.append(("pad_roads", _cut(with_cells(cl_x, roads), "pad_roads", **mode), mode))
+        out(f"LAST STAGE, the pad roads ({len(roads)} cells), cut off the base (13a (1))")
+        cuts.append(("pad_roads", _cut(with_cells(cl_x, roads), "pad_roads"), {}))
         cl_x = cuts[-1][1].cl
     if lots:
         out(f"LAST STAGE, then the car lots ({len(lots)} cells) against it (#2114 round 2)")
@@ -739,7 +476,7 @@ def run_last_stages(cl, airport, law: Law, derive: _t.Callable[[_t.Any], tuple],
         cuts.append(("car_lots", _cut(with_cells(cl_x, lots), "car_lots", lots_only=True,
                                       held=held), {"lots_only": True}))
     if not cuts:
-        raise ValueError("run_last_stages: no gap piece, pad road or car lot to solve")
+        raise ValueError("run_last_stages: no pad road or car lot to solve")
     if lots and base_solution.get("cs") is None and len(cuts) == 1:
         raise ValueError("run_last_stages: the car lots' stage needs the standing rows "
                          "(base_solution['cs'])")
@@ -748,8 +485,7 @@ def run_last_stages(cl, airport, law: Law, derive: _t.Callable[[_t.Any], tuple],
     derived, t_derive = late_derive(derive, cuts[-1][1])
     base, prev = dict(base_solution), None
     for stage, cut, mode in cuts:
-        kw = {**mode, "withheld": _junior_faces(derived[0], stage),
-              "rim_base": base_solution if stage == "pad_roads" else None}
+        kw = {**mode, "withheld": _junior_faces(derived[0], stage)}
 
         def run(o, cut=cut, base=base, kw=kw):
             return late_solve(cut, derived, t_derive, airport, law, base, options=options,
@@ -757,7 +493,7 @@ def run_last_stages(cl, airport, law: Law, derive: _t.Callable[[_t.Any], tuple],
         pm, sol, rep = (run(out) if records is None else
                         records.solve(cut, derive, derived, t_derive, stage, run, out))
         if prev is not None:
-            rep = (_gap_then_roads if stage == "pad_roads" else _then_lots)(prev, rep)
+            rep = _then_lots(prev, rep)
         prev = rep
         base = {"pm": pm, "z": sol.z, "pin_yield": rep["pin_yield"],
                 "hard_conflict": rep["hard_conflict"], "cs": rep["cs_full"],
@@ -773,26 +509,6 @@ def _summed(a: dict, b: dict) -> dict:
     return {k: round(a[k] + b[k], 2) if k != "derive" else a[k] for k in a}
 
 
-def _gap_then_roads(rep_g: dict, rep: dict) -> dict:
-    """The pad roads' report over the gap stage's: the gap stage's records
-    stand, its follow rows join the final set (the same map), its followers
-    and the roads' are the stage's."""
-    rep = dict(rep)
-    g_rows = [r for r in rep_g["cs_full"].rows() if r.source.generator == _GAP_GEN]
-    rep["cs_full"] = ConstraintSet.from_rows([*rep["cs_full"].rows(), *g_rows])
-    rep["cut"], rep["follow"] = rep_g["cut"], rep_g["follow"]
-    rep["gap_stage"] = {"followers": rep_g["followers"], "join": rep_g["join"],
-                        "dropped": rep_g["dropped"], "wall_s": rep_g["wall_s"],
-                        "follow_rows_carried": len(g_rows), "follow_rows": len(g_rows)}
-    refs = sorted({*rep_g["stage"]["followers"], *rep["stage"]["followers"]})
-    rep["stage"] = {**rep_g["stage"], "followers": refs}
-    rep["followers"] = {**rep["followers"], "gap_faces": rep_g["followers"]["gap_faces"],
-                        "follower_ribbon_refs": refs}
-    rep["wall_s"] = _summed(rep_g["wall_s"], rep["wall_s"])
-    rep["design"].stages["gap_stage"] = dict(rep_g["design"].stages)
-    return rep
-
-
 def _then_lots(prev: dict, lot: dict) -> dict:
     """The car lots' report over the stages before it (their records stand;
     the final map's sets and the solve's records are the lots')."""
@@ -800,5 +516,5 @@ def _then_lots(prev: dict, lot: dict) -> dict:
                                           "pin_yield", "design", "hard_conflict",
                                           "car_lots")}}
     rep["wall_s"] = _summed(prev["wall_s"], lot["wall_s"])
-    rep["design"].stages["gap_and_road_stages"] = dict(prev["design"].stages)
+    rep["design"].stages["pad_road_stage"] = dict(prev["design"].stages)
     return rep

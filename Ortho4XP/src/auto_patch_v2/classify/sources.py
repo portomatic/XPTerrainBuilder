@@ -55,6 +55,7 @@ from ..airport.deck_signature import is_bridge_way
 from ..model.airport import Airport
 from ..model.helipad import helipad_rings, is_helipad_ref
 from .evidence import Evidence, apron_named, is_library_path, polygon_parts, taxi_name_match
+from .lot_evidence import mapped_evidence
 from .rules import Rules
 
 __all__ = ["SourceRecord", "classify_sources", "apron_union", "network_ways",
@@ -483,12 +484,9 @@ def _record(sid: str, description: str, poly: Polygon, road_tree, roads,
     # ``pav126`` (the owner's shapeID 83, 25 % apron) shipped a lot.
     if cls == "open" and no_taxi and starts == 0 and \
             acov < lot.apron_cover_fraction and not apron_named(description, rules):
-        if pcov >= lot.parking_cover_fraction:
-            cls, reason = "lot", f"amenity=parking covers {pcov:.0%}"
-            witness = f"E1: {reason}"
-        elif aisle_m > 0.0 and carries_osm:
-            cls, reason = "lot", f"OSM parking aisle {aisle_m:.0f} m inside"
-            witness = f"E2: {reason}"
+        witness = mapped_evidence(pcov, aisle_m, osm_m + aisle_m, half_perim, rules)
+        if witness:
+            cls, reason = "lot", witness.split(": ", 1)[1]
         elif too_narrow_for_lot:
             # §37 (5): MAPPED parking evidence (the two rungs above — an
             # ``amenity=parking`` polygon, an OSM parking aisle) is a

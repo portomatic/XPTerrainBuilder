@@ -1,6 +1,5 @@
 """Twins of the §53 (9) LAST STAGE's population (``pipeline/stage_one_map``):
-the followers are the gap pieces and the mapped-road ribbons along them,
-less every vertex a leader carries; the constants are the base map's levels
+the followers are the pad roads, less every vertex a leader carries; the constants are the base map's levels
 by the coordinate join; a vertex neither has is counted, never guessed."""
 from __future__ import annotations
 
@@ -31,31 +30,30 @@ def _pm(coords, faces):
             ring=tuple(edge(ring[k], ring[(k + 1) % n]) for k in range(n)))
     return types.SimpleNamespace(
         vertices={i: types.SimpleNamespace(xy=xy) for i, xy in enumerate(coords)},
-        faces=fs,
+        faces=fs, pad_roads=frozenset({"small_roads:-1"}),
         ring_vertices=lambda cyc: tuple(v for e in cyc for v in ends[e]))
 
 
-#   0---1---2---3---4      apron | gap | ribbon | lot, a far ribbon beyond
+#   0---1---2---3---4      apron | pad road | road | lot, a far road beyond
 #   |   |   |   |   |
 #   5---6---7---8---9
 COORDS = [(float(x), 1.0) for x in range(5)] + [(float(x), 0.0) for x in range(5)] \
     + [(10.0, 0.0), (11.0, 0.0), (11.0, 1.0), (10.0, 1.0)]
 FACES = [("apron", "pav1", (0, 1, 6, 5)),
-         ("groundside_pavement", "gap:0", (1, 2, 7, 6)),
+         ("service_road", "small_roads:-1", (1, 2, 7, 6)),
          ("service_road", "small_roads:-7", (2, 3, 8, 7)),
          ("parking_lot", "dsf:pol10", (3, 4, 9, 8)),
          ("service_road", "small_roads:-9", (10, 11, 12, 13)),
          ("service_road", "route3", (4, 9, 10, 13))]
 
 
-def test_followers_are_the_pieces_alone_and_a_road_beside_one_leads():
-    """Owner RULINGS 2026-12-12a: the roads lead the pack pavement -- a piece's
-    vertex on a mapped road's ring is HELD, as on the apron's."""
+def test_followers_are_the_pad_roads_alone_and_a_road_beside_one_leads():
+    """A follower's vertex on a standing road's ring is HELD, as on the apron's."""
     coords = COORDS + [(1.5, 2.0)]
-    faces = [f if f[1] != "gap:0" else (f[0], f[1], (1, 14, 2, 7, 6)) for f in FACES]
+    faces = [f if f[1] != "small_roads:-1" else (f[0], f[1], (1, 14, 2, 7, 6)) for f in FACES]
     free, rep = som.late_followers(_pm(coords, faces))
-    assert free == {14}                           # the piece's own vertex
-    assert rep["gap_faces"] == 1 and rep["follower_ribbon_refs"] == []
+    assert free == {14}                           # the pad road's own vertex
+    assert rep["pad_roads"] == 1 and rep["car_lot_faces"] == 0
     assert rep["held_on_a_leader"] == 4
 
 
@@ -67,8 +65,10 @@ def test_a_soft_role_does_not_hold_a_vertex():
     assert free == set()
 
 
-def test_no_gap_piece_no_follower():
-    free, rep = som.late_followers(_pm(COORDS, [f for f in FACES if f[1] != "gap:0"]))
+def test_no_pad_road_no_follower():
+    """A pack piece is stage 2's own (RULINGS 2026-12-12c): never a follower."""
+    free, rep = som.late_followers(_pm(COORDS, [
+        f if f[1] != "small_roads:-1" else ("groundside_pavement", "gap:0", f[2]) for f in FACES]))
     assert free == set() and rep["follower_ribbon_refs"] == []
 
 
@@ -83,20 +83,20 @@ def test_the_constants_are_the_base_levels_by_coordinate():
     assert rep["unjoined"] == len(COORDS) - 5 - 2
 
 
-def test_gap_free_drops_the_pieces_only():
-    def cell(i, role, ref):
-        return Cell(i, role, ref, ((0, 0), (1, 0), (1, 1)), (), None, None, "groundside", role, {})
+def test_gap_free_drops_the_pad_roads_and_keeps_the_pieces():
+    def cell(i, role, ref, ev=None):
+        return Cell(i, role, ref, ((0, 0), (1, 0), (1, 1)), (), None, None, "groundside", role, ev or {})
     cl = types.SimpleNamespace(cells=(cell(0, "apron", "pav1"),
                                       cell(1, "groundside_pavement", "gap:0"),
-                                      cell(2, "service_road", "small_roads:-7")))
-    assert som.gap_free(types.SimpleNamespace(cells=cl.cells[:1])) is None
+                                      cell(2, "service_road", "small_roads:-7", {"pad_road": 1.0})))
+    assert som.gap_free(types.SimpleNamespace(cells=cl.cells[:2])) is None
     import dataclasses as dc
 
     @dc.dataclass
     class CL:
         cells: tuple
     got = som.gap_free(CL(cl.cells))
-    assert [c.ref for c in got.cells] == ["pav1", "small_roads:-7"]
+    assert [c.ref for c in got.cells] == ["pav1", "gap:0"]
 
 
 def test_a_row_with_no_unknown_is_not_the_last_stages():
@@ -206,59 +206,15 @@ def test_a_ceiling_between_two_unknowns_is_widened_by_the_floor_and_one_on_a_con
     tiers, hard = tier_of(law), hard_rulings(law)
     ground = max(tiers.values())
     for r in (CEIL, FALLBACK):
-        new = ruling_head(types.SimpleNamespace(source=Source("g", som.last_stage_head(r), ())))
+        new = ruling_head(types.SimpleNamespace(source=Source("g", som.stage_head(r), ())))
         assert new in hard and tiers[new] == ground          # groundside, hard
         assert tiers[r.split("(")[0].strip()] < ground       # the law's own rank stands
-        assert som.last_stage_head(r).endswith(r[r.index("("):])   # the text is kept
+        assert som.stage_head(r).endswith(r[r.index("("):])   # the text is kept
 
 
-def test_stations_are_standing_rings_within_reach_at_the_pieces_cap():
-    """Spec §55 (1), (13): a ring within the follow reach of the piece is a
-    station source at the PIECE's cap; a mapped-road ribbon is one whether
-    it is welded to the piece or stands off it (RULINGS 2026-12-12a)."""
-    from auto_patch_v2.law import Law
-    from auto_patch_v2.law.tables import role_cap
-    from auto_patch_v2.pipeline.late_stage import late_stations
-    from shapely.geometry import box
-    law = Law.for_airport("HECA")
-    coords = [(0.0, 0.0), (10.0, 0.0), (10.0, 40.0), (0.0, 40.0),        # apron, 1.45 m west
-              (40.0, 0.0), (48.0, 0.0), (48.0, 40.0), (40.0, 40.0),      # ribbon welded east
-              (11.45, 41.0), (40.0, 41.0), (40.0, 47.0), (11.45, 47.0),  # ribbon 1 m north
-              (300.0, 0.0), (310.0, 0.0), (310.0, 40.0), (300.0, 40.0)]  # a pad far away
-    faces = [("apron", "pav1", (0, 1, 2, 3)),
-             ("service_road", "small_roads:-7", (4, 5, 6, 7)),
-             ("service_road", "small_roads:-9", (8, 9, 10, 11)),
-             ("building", "building1", (12, 13, 14, 15))]
-    eid, ends = {}, {}
-
-    def edge(a, b):
-        k = frozenset((a, b))
-        if k not in eid:
-            eid[k] = 1000 + len(eid)
-            ends[eid[k]] = types.SimpleNamespace(a=a, b=b)
-        return eid[k]
-    fs = {i: types.SimpleNamespace(id=i, role=role, ref=ref, holes=(),
-                                   ring=tuple(edge(r[k], r[(k + 1) % 4]) for k in range(4)))
-          for i, (role, ref, r) in enumerate(faces)}
-    pm = types.SimpleNamespace(
-        vertices={i: types.SimpleNamespace(xy=xy) for i, xy in enumerate(coords)},
-        faces=fs, edges=ends,
-        ring_vertices=lambda cyc: tuple(v for e in cyc for v in (ends[e].a, ends[e].b)))
-    z = {i: 90.0 + (i // 4) for i in range(16)}
-    (st,) = late_stations(pm, z, [box(11.45, 0.0, 40.0, 40.0)], law, "groundside_pavement")
-    rings = {s.ring for s in st}
-    assert rings == {"apron:pav1", "service_road:small_roads:-7",
-                     "service_road:small_roads:-9"}
-    cap = role_cap(law, "groundside_pavement").longitudinal
-    assert {s.cap for s in st} == {cap}
-    assert {s.cls for s in st if s.ring == "apron:pav1"} == {"apron"}
-    assert {s.cls for s in st if s.ring.endswith("-9")} == {"road"}
-
-
-def test_the_build_enters_the_last_stage_once_and_only_with_a_gap_piece():
+def test_the_build_enters_the_last_stage_once_and_only_with_a_last_stage_cell():
     """Spec §55 (9) THE NO-OP IS STRUCTURAL: ``pipeline/build.build`` enters
-    the last stage (``run_last_stages`` — the gap pieces, then the pad roads
-    of #609) at ONE site, under the one condition that the classification
+    the last stage (``run_last_stages`` — the pad roads of #609, the car lots) at ONE site, under the one condition that the classification
     carried a last-stage cell (``gap_free(cl)`` is not ``None``) — and
     ``gap_free`` of a classification without one is ``None``."""
     import ast
@@ -284,46 +240,3 @@ def test_the_build_enters_the_last_stage_once_and_only_with_a_gap_piece():
     plain = types.SimpleNamespace(cells=(
         Cell(0, "apron", "pav1", ((0, 0), (1, 0), (1, 1)), (), None, None, "airside", "apron", {}),))
     assert som.gap_free(plain) is None
-
-
-def test_the_cut_hands_each_part_its_own_group_and_its_lot_verdict(monkeypatch):
-    """Spec §55 (14) Q-E / Q-G: ``cut_classification`` hands ``gap_follow``
-    each part's stations — ``own`` the ones nearest the part that are in its
-    own level group (a station the floors merged in is not), ``lot_rows``
-    true only when every station nearest the part is a road's or an apron's."""
-    from auto_patch_v2.classify import gap_terrace as gt
-    from auto_patch_v2.pipeline import late_stage as ls
-    from shapely.geometry import box
-    st = [gt.Station((0.0, 0.0), 96.0, "road", 0.08, 0.0, "service_road:r"),
-          gt.Station((9.0, 0.0), 96.5, "apron", 0.08, 0.0, "apron:a"),
-          gt.Station((20.0, 0.0), 90.0, "pad", 0.08, 1.0, "building:b"),
-          gt.Station((5.0, 9.0), 90.2, "road", 0.08, 0.0, "service_road:r")]
-    cut = gt.TerraceCut((gt.Part(box(0, 0, 10, 10), "/s0/lot", "lot", 0, (0, 1, 3)),
-                         gt.Part(box(11, 0, 21, 10), "/s1", "step", 1, (2,))),
-                        ((0, 1), (2, 3)), 1, (), 0.0)
-    monkeypatch.setattr(ls, "late_stations", lambda *a, **k: [st])
-    monkeypatch.setattr(ls, "terrace_cut", lambda *a, **k: cut)
-    import dataclasses as dc
-
-    @dc.dataclass(frozen=True)
-    class Cell:
-        id: int
-        ref: str
-        role: str
-        ring: tuple
-        holes: tuple = ()
-        evidence: tuple = ()
-
-    @dc.dataclass(frozen=True)
-    class Cl:
-        cells: tuple
-
-    ring = ((0.0, 0.0), (21.0, 0.0), (21.0, 10.0), (0.0, 10.0))
-    from auto_patch_v2.law import Law
-    _cl, rep = ls.cut_classification(Cl((Cell(1, "gap:3", "groundside_pavement", ring),)),
-                                     None, None, Law.for_airport("HECA"), None)
-    ps = rep["part_stations"]
-    assert sorted(ps) == ["gap:3/s0/lot", "gap:3/s1"]
-    assert ps["gap:3/s0/lot"].own == {0, 1} and ps["gap:3/s0/lot"].lot_rows      # 3 merged in: not its own
-    assert ps["gap:3/s1"].own == {2} and not ps["gap:3/s1"].lot_rows             # a pad
-    assert ps["gap:3/s0/lot"].stations is st

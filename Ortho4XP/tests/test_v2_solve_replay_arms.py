@@ -227,7 +227,7 @@ def test_gap_free_and_late_from_are_two_runs():
     assert "not both in one run" in src
 
 
-def test_the_base_map_keeps_a_gap_apron_cell():
+def test_the_base_map_keeps_every_pack_piece():
     """spec §59: a piece classed apron is a stage-1 cell — the base keeps it."""
     import types
     sys.path.insert(0, str(ROOT / "src"))
@@ -239,5 +239,4 @@ def test_the_base_map_keeps_a_gap_apron_cell():
         cells: tuple
     mk = lambda ref: types.SimpleNamespace(ref=ref)  # noqa: E731
     cl = Cl((mk("pav1"), mk("gap:0"), mk("gapapron:0"), mk("gap:3")))
-    assert [c.ref for c in gap_free(cl).cells] == ["pav1", "gapapron:0"]
-    assert gap_free(Cl((mk("pav1"), mk("gapapron:0")))) is None
+    assert gap_free(cl) is None               # and every pack piece (12-12c)

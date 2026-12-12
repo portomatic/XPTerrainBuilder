@@ -3264,7 +3264,6 @@ CODE_MODULES["late_cut"] = CODE_MODULES["late_solve"] = _mods("""
     classify.fence_division classify.gap_band
     classify.base_pad_road classify.gap_carve geom.pad_front
     classify.gap_mint classify.gap_stands
-    classify.gap_terrace
     classify.lot_evidence
     classify.lot_roads classify.neck classify.neck_road classify.open_default classify.pad_road_exit
     classify.pad_cut_corridor classify.pad_sunk classify.pad_touch
@@ -3298,7 +3297,7 @@ CODE_MODULES["late_cut"] = CODE_MODULES["late_solve"] = _mods("""
     constraints.runway_step
     constraints.runway_yield constraints.runway_junctions constraints.seams
     constraints.shoulder_crossing
-    constraints.slab_weld constraints.stretches constraints.strips
+    constraints.stretches constraints.strips
     constraints.edge_floor constraints.structures
         constraints.airside_floor constraints.survey_floor
     constraints.entrance_skirt
@@ -3842,11 +3841,11 @@ ENTRY_MODULES["solve"] = ("auto_patch_v2.solve.design", "auto_patch_v2.solve.api
                           "auto_patch_v2.constraints.road_ramp",
                           "auto_patch_v2.constraints.taxi_route_yield",
                           "auto_patch_v2.constraints.taxi_trend",
+                          "auto_patch_v2.pipeline.connected_pavement",
                           "auto_patch_v2.pipeline.lot_follow",
                           "auto_patch_v2.pipeline.stage_one_map",
                           "auto_patch_v2.pipeline.solve_record")
 ENTRY_MODULES["late_cut"] = ("auto_patch_v2.pipeline.late_stage",
-                             "auto_patch_v2.classify.gap_terrace",
                              "auto_patch_v2.pipeline.late_records",
                              "auto_patch_v2.classify.gap_mint",
                              "auto_patch_v2.classify.gap_stands")
@@ -4505,3 +4504,24 @@ for _stage in ("late_cut", "late_solve"):
     CODE_MODULES[_stage] = tuple(sorted({*CODE_MODULES[_stage], *_mods(
         "airport.band_run airport.bridge_span airport.lot_level airport.public_road "
         "airport.riser_wall airport.road_joint airport.road_ramp pipeline.free_pad_run")}))
+
+# lallpave (RULINGS 2026-12-12a-n: the connected pavement is joined
+# between the two stages; the gap terrace, its slab weld and its stage are gone)
+for _stages, _names in (
+        ("constraints.fill_toe_pins",
+         "constraints.groundside"),
+        ("solve",
+         "constraints.gap_follow constraints.pad_road_reach emit emit.graded emit.surface"),
+        ("solve late_cut late_solve",
+         "pipeline.connected_pavement"),
+):
+    for _stage in _stages.split():
+        CODE_MODULES[_stage] = tuple(sorted({*CODE_MODULES[_stage], *_mods(_names)}))
+for _stages, _names in (
+        ("classify shapes constraints.assembly verify",
+         "geom.item_memo"),
+        ("classify shapes constraints.assembly emit verify",
+         "geom.proportions"),
+):
+    for _stage in _stages.split():
+        CODE_MODULES[_stage] = tuple(sorted({*CODE_MODULES[_stage]} - {"auto_patch_v2." + _n for _n in _names.split()}))

@@ -476,8 +476,8 @@ def render(icao: str, *, pm, law: Law, airport, sol, cs, cl, strips, design_rep,
     from ..constraints.group_seat import warnings_of as _seat_warnings
     report["warnings"] += _seat_warnings((design_rep.reach_seed or {}).get("group_seat"))
     from .publication import gap_pieces, late_stage, pad_touch
-    _gap_records = gap_pieces(late_report and late_report["cut"], cl.cells)
-    if late_report is not None or _gap_records:
+    _gap_records = gap_pieces(cl.cells)
+    if _gap_records:
         pub["gap_pieces"] = _gap_records
     if late_report is not None:
         pub["late_stage"] = late_stage(late_report["stage"])

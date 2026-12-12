@@ -173,22 +173,17 @@ def _band_seeds(planar: PlanarMap, law: Law
     return out
 
 
-def _vertex(src: Source) -> int | None:
-    tag = src.inputs[0] if src.inputs else ""
-    return int(tag[7:]) if tag.startswith("vertex:") else None
-
-
 def _ramp_levels(planar: PlanarMap, law: Law, cs: ConstraintSet,
                  levels: _t.Mapping[int, float], seeds, wall, rep: dict
                  ) -> dict[int, float]:
     """``{v: the band's ramp}`` where it stands beyond the vertex's §37 (6)
     target (module docstring)."""
     from ..model.platform import datum_vertices
-    from .road_ramp import GEN, RULING
+    from .road_ramp import GEN, RULING, row_vertex
     held = datum_vertices(planar, law, fills=True)
     contact = getattr(planar, "road_contact_edge", None) or {}
     g = float(law.tables.emit.road_contact.ramp_grade)
-    target = {_vertex(r.source): float(r.hi) for r in cs.linears
+    target = {row_vertex(r.source): float(r.hi) for r in cs.linears
               if r.source.generator == GEN and r.source.ruling == RULING and r.hi is not None}
     out: dict[int, float] = {}
     for v, (block, y, s) in sorted(seeds.items()):
@@ -229,7 +224,8 @@ def frontage_ramp_rewrite(planar: PlanarMap, law: Law, cs: ConstraintSet,
     if not seeds:
         return cs, rep
     from .kerb_frontage import kerb_vertices
-    from .road_ramp import CONTACT_RULING, GEN, RULING, RULING_CEILING
+    from .road_ramp import (CONTACT_RULING, GEN, RULING, RULING_CEILING,
+                            row_vertex)
     wall = kerb_vertices(planar, law)[1]
     ramp = _ramp_levels(planar, law, cs, levels, seeds, wall, rep)
     if not ramp:
@@ -237,7 +233,7 @@ def frontage_ramp_rewrite(planar: PlanarMap, law: Law, cs: ConstraintSet,
     vis = float(law.tables.emit.cockpit.visual_m)
     linears = []
     for r in cs.linears:
-        v = _vertex(r.source) if r.source.generator == GEN else None
+        v = row_vertex(r.source) if r.source.generator == GEN else None
         if v in ramp and r.source.ruling == RULING:
             dz = ramp[v] - float(r.hi)
             rep["raised" if dz > 0 else "lowered"] += 1
@@ -251,10 +247,10 @@ def frontage_ramp_rewrite(planar: PlanarMap, law: Law, cs: ConstraintSet,
         linears.append(r)
     bands = [_dc.replace(r, hi=ramp[v] + vis)
              if r.source.generator == GEN and r.source.ruling == RULING_CEILING
-             and (v := _vertex(r.source)) in ramp else r for r in cs.bands]
+             and (v := row_vertex(r.source)) in ramp else r for r in cs.bands]
     # a contact's end vertex the band governs takes the band's ramp as its
     # target and ceiling (it had none: the contact had withdrawn it)
-    had = {_vertex(r.source) for r in cs.linears
+    had = {row_vertex(r.source) for r in cs.linears
            if r.source.generator == GEN and r.source.ruling == RULING}
     for v in sorted(set(ramp) - had):
         tag = (f"vertex:{v}", "frontage")

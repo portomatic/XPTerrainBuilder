@@ -304,7 +304,7 @@ def test_a_road_that_cannot_reach_is_released_and_published(law):
     lines: list[str] = []
     pm1, sol1, rep = run_late_stage(cl, airport, law, derive,
                                     {"pm": pm0, "z": z0, "pin_yield": []},
-                                    out=lines.append, roads_only=True)
+                                    out=lines.append)
     ramp = rep["pad_ramp"]
     assert ramp["shifts"] == {} and len(ramp["released"]) >= 1
     rel = ramp["released"][0]

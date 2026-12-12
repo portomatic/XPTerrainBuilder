@@ -1,13 +1,13 @@
 """THE LATE MAP AS ONE STAGE SEES IT (#2206; ``late_stage.run_last_stages``).
 
-The last stages (the gap pieces, then the pad roads, then the car lots) are
+The last stages (the pad roads, then the car lots) are
 solved in order on ONE derived map.  A stage solves on that map WITHOUT the
 faces the later stages own (:func:`withheld_view`): the face table less
 them, each edge's side faces and each vertex's ``incident_faces`` read past
 them.  Ids are kept, so a solution of the view indexes the full map.
 
 THE NODES THEY MINTED GO TOO.  Pass C nodes a later stage's face INTO the
-rings it meets (a pad road's corner on a gap part's or a pad's ring, its
+rings it meets (a car lot's corner on a pad's ring, its
 stand-off notch): the map an earlier stage was derived on alone never had
 those nodes.  Each one the view can lift — a vertex no base map carries,
 on exactly two ring edges of the faces that stay, which those two edges

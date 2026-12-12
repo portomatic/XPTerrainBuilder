@@ -1209,7 +1209,7 @@ def _generated(pm, law, airport, sol, tops) -> dict:
 
 
 def emit_patch(icao, pm, law, airport, cs, sol, emit_dir: Path, strips=None,
-               strip_rep=None, late_cut: dict | None = None,
+               strip_rep=None,
                late_stage: dict | None = None, cells=(),
                hard_conflict=(), runway_flex=(), agp_report=None, objects=None,
                rebake_plan: bool = False, car_lot_terraces=None,
@@ -1291,8 +1291,8 @@ def emit_patch(icao, pm, law, airport, cs, sol, emit_dir: Path, strips=None,
     from auto_patch_v2.geom.water_level import shore_edge_records
     pub["shore_edges"] = shore_edge_records(airport.dem, shore)
     from auto_patch_v2.pipeline.publication import gap_pieces
-    _gap_records = gap_pieces(late_cut, cells)
-    if late_cut is not None or _gap_records:
+    _gap_records = gap_pieces(cells)
+    if _gap_records:
         pub["gap_pieces"] = _gap_records
     if late_stage is not None:
         from auto_patch_v2.pipeline.publication import late_stage as _late_stage
@@ -2622,9 +2622,8 @@ def replay_problem(pkl: Path, resume: str, drop: list[str],
     def _rest(cl, stage_one: bool = True) -> dict:
         """THE PRELUDE FROM THE PLANAR BUILD ON, for one classification: the
         map, the target channels, the shape stage and the constraint set.
-        The last stage (``--late-from``) runs it on the classification with
-        the gap pieces cut (``pipeline/late_stage.run_late_stage``'s
-        ``derive``)."""
+        The last stage (``--late-from``) runs it on the full classification
+        (``pipeline/late_stage.run_late_stage``'s ``derive``)."""
         nonlocal pm, stage, law
         if resume in ("classify", "planar"):
             _pt = time.perf_counter()
@@ -2864,9 +2863,9 @@ def replay_problem(pkl: Path, resume: str, drop: list[str],
         for _ln in _hl:
             print(f"[{icao}] {_ln}")
     if gap_free:
-        # THE BUILD'S OWN BASE (``pipeline/build``: ``gap_free(cl)``, spec §55
-        # (4)): the classification without its §53 gap pieces — a piece
-        # classed APRON (§59, ``gapapron:``) is a stage-1 cell and STAYS.
+        # THE BUILD'S OWN BASE (``pipeline/build``: ``gap_free(cl)``): the
+        # classification without its pad roads, car lots and group pads; the
+        # pack pieces are the base's own (RULINGS 2026-12-12c).
         # The arm whose ``--solved-out`` a ``--late-from`` run reads.
         if late is not None:
             raise SystemExit("--gap-free solves the BASE a --late-from run reads: "
@@ -2874,7 +2873,7 @@ def replay_problem(pkl: Path, resume: str, drop: list[str],
         from auto_patch_v2.pipeline.stage_one_map import gap_free as _gap_free
         _n = len(cl.cells)
         cl = _gap_free(cl) or cl
-        print(f"[{icao}] --gap-free: {_n - len(cl.cells)} last-stage cell(s) (gap pieces, pad roads, car lots) dropped, "
+        print(f"[{icao}] --gap-free: {_n - len(cl.cells)} last-stage cell(s) (pad roads, car lots) dropped, "
               f"{len(cl.cells)} cells (the build's base map)")
     if prefix_twice is not None:
         # #2206: the build's prefix twice, base then late (``prefix_twice_arm``)
@@ -2886,11 +2885,11 @@ def replay_problem(pkl: Path, resume: str, drop: list[str],
         return {**_rest(cl), "gpads": _gpads}
     # spec §55 (4) THE LAST STAGE — the build's own function
     # (``pipeline/late_stage.run_late_stage``): the BASE solve (--solved-out
-    # of the same airport WITHOUT its gap pieces) is the constant, the gap
-    # pieces are cut by its levels, and only the followers are unknowns
+    # of the same airport WITHOUT its last-stage cells) is the constant and
+    # only the followers are unknowns
     if resume not in ("classify", "planar"):
-        raise SystemExit("--late-from needs --from classify or --from planar: the pieces "
-                         "are cut by the base's levels BEFORE the map is built")
+        raise SystemExit("--late-from needs --from classify or --from planar: the last "
+                         "stage's cells join BEFORE the map is built")
     from auto_patch_v2.pipeline.late_stage import run_last_stages
     held: dict = {}
 
@@ -3024,6 +3023,15 @@ def replay(pkl: Path, resume: str, drop: list[str], json_out: Path | None,
                 pass
             if bands:
                 cs2 = _dc.replace(cs2, bands=(*cs2.bands, *bands))
+            try:
+                # RULINGS 2026-12-12a-n: the build's connected pavement
+                from auto_patch_v2.pipeline import connected_pavement as _cp
+                cs2, _lot_z, rep2[_cp.REPORT_KEY] = _cp.connected_pavement_rewrite(
+                    pm, law, airport, cs2, {**lv1, **(rep2.get("stage2_fixed") or {})},
+                    lambda m: print(f"[{icao}] {m}"))
+                pref = {**_lot_z, **pref}
+            except ImportError:                   # a tree that predates it
+                pass
             rep2["preferred_z"] = pref
             _stage2["cs"] = cs2
             return cs2, rep2
@@ -3065,22 +3073,10 @@ def replay(pkl: Path, resume: str, drop: list[str], json_out: Path | None,
         # spec §55 (4): the last stage ran inside the prelude, through the
         # build's own ``pipeline/late_stage.run_late_stage``
         sol, _lrep = prob["late"]["sol"], prob["late"]["rep"]
-        rep, _late_fixed, _grep = _lrep["design"], dict(_lrep["fixed"]), _lrep["follow"]
+        rep, _late_fixed = _lrep["design"], dict(_lrep["fixed"])
         # verify and the sidecar read the full map's WHOLE set (the standing
         # rows are law inputs); ``--solved-out`` keeps the stage's own
         _cs_late, cs = cs, _lrep["cs_full"]
-        _to_ll_g = airport.frame.transformers()[1]
-        _seen: dict = {}
-        for _c in sorted(_grep["conflicts"], key=lambda c: -c["gap_m"]):
-            _k = (_c["upper"], _c["lower"])
-            if _k in _seen:
-                _seen[_k][1] += 1
-                continue
-            _seen[_k] = [_c, 1]
-        for (_u, _l), (_c, _n) in list(_seen.items())[:40]:
-            _la, _lo = _to_ll_g(*_c["xy"])
-            print(f"    CONFLICT {_u} {_c['upper_m']:.2f} vs {_l} {_c['lower_m']:.2f} "
-                  f"(short by {_c['gap_m']:.2f} m) at {_la:.7f},{_lo:.7f}; {_n} vertices")
     elif null_change is not None:
         # spec §61 (6) THE NULL-CHANGE CHECK (``tools/replay_null.py``): the
         # arm's own solve is traced pass by pass, and its twin — the same
@@ -3368,12 +3364,7 @@ def replay(pkl: Path, resume: str, drop: list[str], json_out: Path | None,
                              # run's publication (``pipeline/seat_carry``)
                              "group_seat": (rep.reach_seed or {}).get("group_seat"),
                              **({"late_fixed": dict(_late_fixed),
-                                 "late_cut": _lrep["cut"],
                                  "late_stage": _lrep["stage"],
-                                 # §55 (2) 5: the bounds of another group's
-                                 # ring the follow rows refused (the reader
-                                 # classes a miss there DECLARED)
-                                 "late_declared": list(_lrep["follow"].get("declared", ())),
                                  "late_wall_s": _lrep["wall_s"]}
                                 if late_from is not None else {}),
                              _capture_state().CAPTURE_STATE_KEY:
@@ -3408,8 +3399,6 @@ def replay(pkl: Path, resume: str, drop: list[str], json_out: Path | None,
         if emit_dir is not None:
             result.update(emit_patch(icao, pm, law, airport, cs, sol, emit_dir,
                                      strips=strips, strip_rep=rep.jetway_strip,
-                                     late_cut=(prob["late"]["rep"]["cut"]
-                                               if late_from is not None else None),
                                      late_stage=(prob["late"]["rep"]["stage"]
                                                  if late_from is not None else None),
                                      cells=cl.cells, hard_conflict=hard_conflict,
@@ -3678,19 +3667,19 @@ def main() -> int:
                          "crown-plane chord as their fit target (constraints.runway_chord fill_roles)")
     ap.add_argument("--late-from", type=Path, metavar="PKL",
                     help="spec \u00a753 (9) THE LAST STAGE: a --solved-out pickle of the "
-                         "SAME airport without its gap pieces (the base solve); every "
-                         "vertex it carries is fixed at its level and only the gap "
-                         "pieces and the ribbons along them are solved")
+                         "SAME airport without its last-stage cells (the base solve); "
+                         "every vertex it carries is fixed at its level and only the "
+                         "pad roads and the car lots are solved")
     ap.add_argument("--no-bridge", action="store_true",
                     help="RULINGS 2026-11-19s MEASUREMENT ARM (planar/deck_airside."
                          "no_bridge_arm): the full map withholds its generated decks "
                          "too -- the whole replay is the no-bridge solve the 19s bar "
                          "(airside movers <= 0.05 m) is read against.  Never a build")
     ap.add_argument("--gap-free", action="store_true",
-                    help="spec \u00a755 (4) THE BASE MAP: drop the \u00a753 gap pieces from the "
-                         "classification before the map is built, as the build does "
-                         "(pipeline/stage_one_map.gap_free; a piece classed apron, "
-                         "\u00a759, stays) \u2014 with --solved-out, the base a --late-from "
+                    help="spec \u00a755 (4) THE BASE MAP: drop the pad roads, car lots and "
+                         "group pads from the classification before the map is built, "
+                         "as the build does (pipeline/stage_one_map.gap_free; the pack "
+                         "pavement pieces stay) \u2014 with --solved-out, the base a --late-from "
                          "run reads.  Needs --from classify or --from planar")
     ap.add_argument("--hand-role", action="append", default=[], metavar="SRC=ROLE",
                     help="lane lkbna15 ARM (tools/role_arm.py): re-role the cells of "

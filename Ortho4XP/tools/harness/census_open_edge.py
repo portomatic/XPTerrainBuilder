@@ -18,8 +18,7 @@ boundary of the union of every patch ring AND no patch face lies across
 the STAND-OFF beyond it (``constraints/pad_ramp.stand_off_m``, three
 identity cells): the last stage's arrangement notches a follower's node
 off a standing edge by up to that much, and the stand-off between two
-faces is read as a pair across it (``v2_late_read.standoff_pairs``), never
-as raw ground.  Geometry comes from the harness library
+faces is a pair across it, never raw ground.  Geometry comes from the harness library
 (``check_grade._parse_osm``), never re-parsed.
 """
 from __future__ import annotations

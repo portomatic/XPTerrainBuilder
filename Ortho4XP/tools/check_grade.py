@@ -8263,17 +8263,7 @@ try:                                                    # pragma: no cover
     _V2_PAVCAP_LAW = _V2_PAVCAP_T.load_default()
     PAVEMENT_ROAD_CAP = float(_V2_PAVCAP_T.pavement_fallback_cap(_V2_PAVCAP_LAW))
     _PAVCAP_ROLES = frozenset(_V2_PAVCAP_T.pavement_roles(_V2_PAVCAP_LAW))
-    # spec §55 (2) 4 (Q-D): a welded pair across a declared knife is a
-    # STEP — the ONE predicate the generator reads
-    from auto_patch_v2.model.planar import (
-        gap_parts_across_knife as _gap_parts_across_knife,
-        is_gap_ref as _is_gap_ref)
 except Exception:                                       # pragma: no cover
-    def _gap_parts_across_knife(_a, _b) -> bool:
-        return False
-
-    def _is_gap_ref(_ref) -> bool:
-        return False
     PAVEMENT_ROAD_CAP = 0.10        # = road_max_grade (RULINGS 2026-10-07b (2))
     _PAVCAP_ROLES = frozenset({
         "runway", "runway_crossing", "primary_parallel", "secondary_parallel",
@@ -8324,12 +8314,6 @@ def _check_pavement_over_road_cap(ways, nodes, ll_to_m,
         # RULINGS 2026-09-30l (2): a declared pad|pad terrace is a STEP;
         # the step families' ``building_to_building`` exemption carries.
         if wa is not wb and _step_exemption_for(wa, wb):
-            return
-        # spec §55 (2) 4 (Q-D, owner RULINGS 2026-10-04u): two parts of one
-        # gap piece across a declared KNIFE are a step, not a grade
-        if wa is not wb and _gap_parts_across_knife(
-                (getattr(wa, "tags", None) or {}).get("ref"),
-                (getattr(wb, "tags", None) or {}).get("ref")):
             return
         # §34 (9) / 13e / 22h THE LIFT: a pair whose ways both carry
         # ``o4_grade_law_cap_lifted`` (a released pad road, a public road on
@@ -9608,9 +9592,8 @@ _SHOULDER_EDGE_TOL_M = 0.5
 
 def late_stage_unknown_nodes(ways: List["Way"], late_stage: Optional[dict]) -> set:
     """THE LAST STAGE'S UNKNOWNS, read off the patch (spec §55 (15) rule B
-    2): the node ids every way carrying which is a GAP-PART way
-    (``model.planar.is_gap_ref``) or a published FOLLOWER ribbon (sidecar
-    ``late_stage.followers``), and none is anything else — the patch-level
+    2): the node ids every way carrying which is a published FOLLOWER ribbon
+    (sidecar ``late_stage.followers``: the pad roads), and none is anything else — the patch-level
     mirror of ``pipeline/stage_one_map.late_followers`` less ``late_fixed``:
     a node on any standing way is a CONSTANT of that stage (and the
     identity merge at emit puts a follower within the identity spacing of
@@ -9625,7 +9608,7 @@ def late_stage_unknown_nodes(ways: List["Way"], late_stage: Optional[dict]) -> s
     held: set = set()
     for w in ways:
         ref = (getattr(w, "tags", None) or {}).get("ref", "")
-        (free if _is_gap_ref(ref) or ref in followers else held).update(w.nids)
+        (free if ref in followers else held).update(w.nids)
     return free - held
 
 
@@ -10359,8 +10342,7 @@ def _check_cross_shape_proximity(
     A pair across a DECLARED step (spec §55 (15) rule B 3) is priced on
     the excess over ``_declared_step_allowance``, as ``mid_edge_step`` /
     ``vertex_to_edge_step`` price it — this was the one grade family that
-    read no joint (a knife between two gap parts is the first groundside |
-    groundside pair to stand in its proximity across one).  A pair of two
+    read no joint.  A pair of two
     last-stage unknowns takes the stage's floor (``late_floor_m``).
 
     When two ways reference the SAME OSM node id, the vertices are
