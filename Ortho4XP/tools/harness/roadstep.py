@@ -134,8 +134,11 @@ def edge_rows(patch: str, site, osm_root: str, side: dict, decks=(), dem=None,
                     continue
                 k = i if a else i + 1
                 la, lo = run[k]
-                z, role, ref = got[k] if got[k] is not True else (
-                    pf.across_gap(la, lo), "", "(stand-off)")
+                # a stand-off gap is named by the face the road came from
+                inward = reversed(got[:i + 1]) if a else got[i + 1:]
+                _z, role, ref = next((g for g in inward if isinstance(g, tuple)),
+                                     (0.0, "", "(stand-off)"))
+                z = got[k][0] if got[k] is not True else pf.across_gap(la, lo)
                 off = z - float(pf.dem(la, lo))
                 if abs(off) > bar:
                     out.append({"way": wid, "highway": hw, "lat": round(la, 6),
