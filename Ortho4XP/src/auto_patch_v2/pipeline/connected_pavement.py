@@ -32,7 +32,8 @@ import typing as _t
 
 from ..airport.pad_exits import road_touch
 from ..constraints.agp_level import pad_deltas
-from ..constraints.free_pads import free_groups, served_levels, touched_groups
+from ..constraints.free_pads import (free_groups, served_levels, touched_groups,
+                                     unserved_pads)
 from ..constraints.gap_follow import (BehindStep, connected_pavement, contact_rows,
                                       reach_m)
 from ..constraints.pad_frontage_gs import GEN_GS
@@ -248,6 +249,9 @@ def join_pavement(pm, law: Law, airport, cs: ConstraintSet,
     rep["served"] = served
     rep["windows"], rep["stubs"], rep["fixed"] = whole, touch.stubs, fixed
     rep["design_tol_m"] = float(design(law).hard_tol_m)
+    rep["unserved"] = unserved_pads(
+        groups, rep["followers"], rep["welds"],
+        (r for r in cs.rows() if ruling_head(r) in heads), rep["design_tol_m"])
     return (ConstraintSet.from_rows([*cs.rows(), *rows]),
             _lot_targets(pm, law, rep, target), rep)
 
@@ -308,6 +312,10 @@ def _lines(pm, rep: _t.Mapping, to_ll, storey: float) -> _t.Iterator[str]:
            f"ramp targets raised {rep['raised']}; {len(rep['welds'])} weld rows to free pads, "
            f"{len(rep['followers'])} free-pad vertices with no level of their own, "
            f"{len(rep['served'])} groups served")
+    yield f"  free pads whose roads cannot serve one level: {len(rep['unserved'])}"
+    for b, lo, hi, *both in rep["unserved"]:
+        yield (f"    {b}: at least {lo:.2f}, at most {hi:.2f} ("
+               + " | ".join(f"{ruling_head(r)} {' '.join(r.source.inputs)}" for r in both) + ")")
     for r in rep["released"]:
         yield (f"  PAD ROAD released above the cap (13e): {r['pad']} {r['rise_m']:+.2f} m over "
                f"{r['run_m']:.1f} m to {r['far']} = {100 * r['grade']:.1f} % "

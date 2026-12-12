@@ -256,7 +256,8 @@ def road_touch(pm, law, airport, pad_reach_m: float) -> RoadTouch:
     the rim: a way passing beside the pad does not.  Its STUB PART runs from
     a free end (a node no other way shares, at no pad, no airside pavement
     and no join to the road outside the patch) inward to the first junction,
-    unless that run enters a pad: it is the pad's road and ramps to it.
+    unless that run enters a pad, by its centreline or by its own ribbon on the
+    pad's rim: it is the pad's road and ramps to it.
     A tunnel or bridge way enters nothing and has no stub part."""
     import shapely
     import shapely.ops
@@ -264,7 +265,8 @@ def road_touch(pm, law, airport, pad_reach_m: float) -> RoadTouch:
     from shapely.strtree import STRtree
 
     from ..law.tables import airside_stage_roles, is_rigid_role
-    from ..model.planar import OSM_RIBBON_FEEDS, is_bank_ref, is_group_pad_ref
+    from ..model.planar import (OSM_RIBBON_FEEDS, face_vertex_set, is_bank_ref,
+                                is_group_pad_ref)
     from .road_ways import road_ways
     ways = getattr(airport, "osm_ways", ()) or ()
     degree: dict[tuple, int] = {}
@@ -292,6 +294,7 @@ def road_touch(pm, law, airport, pad_reach_m: float) -> RoadTouch:
     join_tree = STRtree(joins)
     lane = float(law.tables.emit.road_profile.lane_width_m)
     ribbon = _ribbon_vertices(pm)
+    rim = {v for fs in faces.values() for q in fs for v in face_vertex_set(pm, pm.faces[q])}
     enters: dict[int, set[str]] = {}
     on_stub: dict[int, set[int]] = {}
     for w, ln in road_ways(ways):
@@ -319,9 +322,12 @@ def road_touch(pm, law, airport, pad_reach_m: float) -> RoadTouch:
                 continue                    # its other end enters a pad: a pad road
             vs = sorted(ribbon[wid])
             s = shapely.line_locate_point(ln, shapely.points([pm.vertices[v].xy for v in vs]))
-            for v, q in zip(vs, s.tolist()):
-                if lo <= q <= hi and (node is None or q != arcs[node]):
-                    on_stub.setdefault(v, set()).add(wid)
+            part = [v for v, q in zip(vs, s.tolist())
+                    if lo <= q <= hi and (node is None or q != arcs[node])]
+            if not rim.isdisjoint(part):
+                continue                    # its ribbon stands on a pad's rim: a pad road
+            for v in part:
+                on_stub.setdefault(v, set()).add(wid)
         if got:
             enters.setdefault(wid, set()).update(got)
     ways_at: dict[int, set[int]] = {}

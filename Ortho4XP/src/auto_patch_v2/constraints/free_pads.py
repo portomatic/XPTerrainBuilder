@@ -24,13 +24,15 @@ import typing as _t
 from ..geom.exact import dist
 from ..law import Law
 from ..law.tables import is_rigid_role
+from ..model.constraints import Band, Diff, Linear
 from ..model.deck_ends import way_of_ref
 from ..model.planar import (PlanarMap, face_vertex_set, is_bank_ref, is_group_pad_ref,
                             pad_block)
 from .group_seat import FREE
 from .pads import pad_fronts_airside
 
-__all__ = ["FreeGroup", "free_groups", "touched_groups", "served_levels"]
+__all__ = ["FreeGroup", "free_groups", "touched_groups", "served_levels",
+           "unserved_pads"]
 
 
 class FreeGroup(_t.NamedTuple):
@@ -129,3 +131,44 @@ def _own_target(planar: PlanarMap, fid: int, v: int, target: _t.Mapping[int, flo
     near = min(((dist(xy, planar.vertices[q].xy), q)
                 for q in face_vertex_set(planar, planar.faces[fid]) if q in target), default=None)
     return target[near[1]] if near else None
+
+
+def unserved_pads(groups: _t.Mapping[str, FreeGroup], followers: _t.Container[int],
+                  welds: _t.Iterable, rows: _t.Iterable, tol_m: float) -> list[tuple]:
+    """``[(the group's first block, lo, hi, lo row, hi row)]`` of every free
+    pad NO LEVEL serves: the one-vertex bounds of ``rows`` (the hard rows) on
+    its rim, at its ``welds`` (each within ``cap x d``) and one grade cap
+    beyond either, read at the group's datum, leave it no interval.  Two rows
+    derived on both sides of one pad are a defect of one of them, never the
+    pad's."""
+    #: vertex -> (block, its metres over the datum, the allowance to it)
+    at: dict[int, set[tuple[str, float, float]]] = {}
+    for g in groups.values():
+        for v, y in g.at.items():
+            if v in followers:
+                at.setdefault(v, set()).add((g.blocks[0], y, 0.0))
+    rim = {v: next(iter(q)) for v, q in at.items()}
+    for c in welds:
+        if c.a in rim:
+            b, y, _a = rim[c.a]
+            at.setdefault(c.v, set()).add((b, y, c.cap * c.d))
+    rows, touch = list(rows), {v: tuple(q) for v, q in at.items()}
+    for r in [q for q in rows if isinstance(q, Diff)]:
+        for v, n, rel in ((r.a, r.b, float(r.rel)), (r.b, r.a, -float(r.rel))):
+            if n not in rim:
+                at.setdefault(n, set()).update(
+                    (b, y - rel, allow + r.cap * r.d) for b, y, allow in touch.get(v, ()))
+    lo: dict[str, tuple] = {}
+    hi: dict[str, tuple] = {}
+    for r in rows:
+        one = isinstance(r, Linear) and len(r.terms) == 1 and not r.follows
+        if not (one or isinstance(r, Band)):
+            continue
+        v, k = r.terms[0] if one else (r.v, 1.0)
+        for b, y, allow in at.get(v, ()):
+            if r.lo is not None and r.lo / k - allow - y > lo.get(b, (float("-inf"),))[0]:
+                lo[b] = (r.lo / k - allow - y, r)
+            if r.hi is not None and r.hi / k + allow - y < hi.get(b, (float("inf"),))[0]:
+                hi[b] = (r.hi / k + allow - y, r)
+    return [(b, lo[b][0], hi[b][0], lo[b][1], hi[b][1])
+            for b in sorted(lo.keys() & hi.keys()) if lo[b][0] > hi[b][0] + tol_m]

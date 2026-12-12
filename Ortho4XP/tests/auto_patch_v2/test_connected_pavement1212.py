@@ -340,3 +340,30 @@ def test_a_road_contact_follows_one_way_only_a_level_this_stage_holds(law):
         [row(1, 10, 11), row(2, 10, 5), row(3, 5, 6), other]), {10, 11})
     assert n == 2
     assert [r.follows for r in cs.linears] == [(1,), None, None, (1,)]
+
+
+def test_a_dead_end_whose_ribbon_stands_on_a_pads_rim_is_the_pads_road(law):
+    """Closing spec S3: way 3 leaves the through road and ends free 4 m beside
+    the pad, its ribbon on the pad's rim, its centreline never on the pad: a
+    stub's floor at its terrain would hold the flat pad (HECA building131)."""
+    airport, pm = _world(law, [("building", "b", box(150, 504, 190, 560)),
+                               ("service_road", "small_roads:-1", box(106, 240, 114, 620)),
+                               ("service_road", "small_roads:-3", box(114, 496, 200, 504))],
+                         STUB_WAYS)
+    got = road_touch(pm, law, airport, reach_m(law, pad=True))
+    way3 = _of(pm, "small_roads:-3") - _of(pm, "small_roads:-1")
+    assert _of(pm, "b") & way3 and got.enters == {} and not got.stubs & way3
+
+
+def test_a_free_pad_no_level_serves_is_named_with_its_two_rows(law):
+    """A floor and a ceiling one grade cap off one flat pad, 1 m apart."""
+    from auto_patch_v2.constraints.free_pads import FreeGroup, unserved_pads
+    from auto_patch_v2.model.constraints import Band, Diff, Source
+    s = Source("g", "r", ())
+    floor, roof = Band(1, 11.0, None, s), Band(2, None, 10.0, s)
+    groups = {"b": FreeGroup(("b",), {7: 0.0, 8: 0.5})}
+    near = [Diff(7, 1, 0.1, 2.0, s), Diff(2, 8, 0.1, 1.0, s)]
+    ((b, lo, hi, *both),) = unserved_pads(groups, {7, 8}, [], [floor, roof, *near], 0.01)
+    assert (b, both) == ("b", [floor, roof])
+    assert (lo, hi) == (pytest.approx(10.8), pytest.approx(9.6))
+    assert unserved_pads(groups, {7, 8}, [], [_dc.replace(floor, lo=9.7), roof, *near], 0.01) == []
