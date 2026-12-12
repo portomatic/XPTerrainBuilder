@@ -47,23 +47,40 @@ is no ramp — MEASURED KCLT, way ``-24651``: a 17 m stub through a
 garage's lip ending 1 m beyond it was minted as an 8 x 1 m cell 5 m under
 the pad, 38-51 % over 10 m.  It stays what it is on the map: a road that
 ends at the pad.
+
+EVERY GRADED ROAD RUNS ON TO THE BASE TERRAIN (:func:`extend_graded_roads`;
+owner 2026-12-12T13:41Z: "the grading is allowed to extend past the airport
+boundary where needed to bring roads smoothly to the base terrain with no
+steps"; RULINGS 2026-12-11c (2)).  The same walk, from every place a mapped
+road leaves the SOLVED patch more than ``[cockpit] visual_m`` off its ground,
+whatever lifted or cut the surface it leaves: a road leaves the patch at its
+solved level, which no mint before the solve knows.  A road that meets its
+ground at the edge asks nothing, so the patch grows only along a road with
+an unclosed run.  MEASURED KATL, way ``-986``: a residential spur whose last
+8.2 m the mint dropped as a stray stub (``osm_roads.min_len_m``, read on what
+the pad road beside it left) ended on the flank of ``-8254``, harmless while
+that road stood on its ground and a 4.4 m step once it was cut.  A branch
+that ends before its run is complete IS minted here: the road is graded to
+its mapped end, where no road goes on (counted ``ends_short``).
 """
 from __future__ import annotations
 
 import dataclasses as _dc
 import heapq
+import math
 import typing as _t
 
+import shapely
 from shapely.geometry import Point, Polygon
 from shapely.ops import unary_union
 from shapely.strtree import STRtree
 
 from ..law import Law
-from .ribbon_mint import (_Occupied, _arc_cuts, _mint_spans, _ribbon_ways, _way_intervals,
-                          bridge_gaps)
+from .ribbon_mint import (_interval_minus, _Occupied, _arc_cuts, _mint_spans, _ribbon_ways,
+                          _way_intervals, bridge_gaps)
 from .rules import Rules
 
-__all__ = ["extend_pad_roads", "MAX_REACH_M"]
+__all__ = ["extend_graded_roads", "extend_pad_roads", "MAX_REACH_M"]
 
 #: the walk's bound — ``ribbon_mint.exit_reach``'s own ``max_reach_m``
 MAX_REACH_M = 1000.0
@@ -130,16 +147,9 @@ def extend_pad_roads(cl, airport, law: Law, rules: Rules,
     """``cl`` with every pad road run on from its patch exits (module doc);
     ``pad_levels`` is ``{pad ref: its solved level}``.  ``(cl, report)`` —
     the report counts the exits walked, the cells added and their run."""
-    from shapely.ops import substring
-    from .pad_touch import touch_limit_m
-    from .roles import Cell, _cut_back_groundside
-    from ..law.tables import role_side
-    rep = {"exits": 0, "cells": 0, "run_m": 0.0, "run_complete": 0, "re_entered": 0,
-           "out_of_reach": 0, "at_grade": 0, "dead_end_pieces": 0, "welded": 0}
-    dem = getattr(airport, "dem", None)
+    rep = _report()
     roads = [c for c in cl.cells if c.evidence.get("pad_road")]
-    ways = _ribbon_ways(airport, rules)
-    if not roads or not ways or dem is None or not pad_levels:
+    if not roads or not pad_levels:
         return cl, rep
     g = float(law.tables.emit.road_contact.ramp_grade)
     hw = float(law.tables.emit.road_profile.lane_width_m)
@@ -148,8 +158,6 @@ def extend_pad_roads(cl, airport, law: Law, rules: Rules,
     levels = _cell_levels(roads, polys, pad_levels, law)
     pads = [(Polygon(c.ring, c.holes), float(pad_levels[c.ref])) for c in cl.cells
             if c.role == "building" and c.ref in pad_levels]
-    occupied = unary_union([Polygon(c.ring, c.holes) for c in cl.cells])
-    inside = occupied.buffer(snap)
     rtree = STRtree(polys)
     ptree = STRtree([q for q, _z in pads]) if pads else None
 
@@ -168,39 +176,173 @@ def extend_pad_roads(cl, airport, law: Law, rules: Rules,
             zs = [pads[j][1] for j in
                   ptree.query(p, predicate="dwithin", distance=2.0 * snap).tolist()]
         return zs
+    return _run_on(cl, airport, law, rules, rep, road_levels,
+                   unary_union([Polygon(c.ring, c.holes) for c in cl.cells]),
+                   asks_m=g * hw, pads=pads)
+
+
+def extend_graded_roads(cl, airport, law: Law, rules: Rules, pm, z) -> tuple[_t.Any, dict]:
+    """``cl`` with every mapped road that leaves the SOLVED map ``pm`` / ``z``
+    off its ground run on until it meets it (module doc).  Read off the map's
+    faces: the ground a road leaves is any surface that is no pad (a pad's
+    roads are :func:`extend_pad_roads`') and no structure (a bore's mouth and
+    a trench's floor end at their portal).  ``(cl, report)``; the report's
+    ``list`` names every exit ``(x, y, level, ground)``."""
+    from ..geom.coverage import coverage_polygon
+    from ..law.tables import is_rigid_role, is_structure_role
+    rep = {**_report(), "ends_short": 0, "list": []}
+    cover = coverage_polygon(pm) if _ribbon_ways(airport, rules) else None
+    if cover is None:
+        return cl, rep
+    # every edge of a solved surface that is no structure, the pads' last
+    edges = [(rigid, a, b) for f in pm.faces.values() if not is_structure_role(law, f.role)
+             for rigid in [is_rigid_role(law, f.role)]
+             for cyc in (f.ring, *f.holes) for ring in [list(pm.ring_vertices(cyc))]
+             for a, b in zip(ring, ring[1:] + ring[:1], strict=True)]
+    edges.sort(key=lambda e: e[0])
+    n_roads = sum(1 for e in edges if not e[0])
+    if not n_roads:
+        return cl, rep
+    lines = shapely.linestrings([[pm.vertices[a].xy, pm.vertices[b].xy] for _r, a, b in edges])
+    hw = float(law.tables.emit.road_profile.lane_width_m)
+    weld_m = float(law.tables.emit.identity.weld_spacing_m)
+    off_pads, to_all = STRtree(lines[:n_roads]), STRtree(lines)
+
+    def nearest(tree: STRtree, p: Point, reach_m: float) -> tuple[float, float] | None:
+        """``(metres, solved level)`` of the nearest edge of ``tree``."""
+        i = tree.query_nearest(p, max_distance=reach_m, all_matches=False).tolist()
+        if not i:
+            return None
+        (_r, a, b), ln = edges[i[0]], lines[i[0]]
+        t = float(shapely.line_locate_point(ln, p, normalized=True))
+        return float(shapely.distance(ln, p)), float(z[a]) + t * (float(z[b]) - float(z[a]))
+
+    def road_levels(p: Point) -> list[float]:
+        """The solved level of the patch edge the road crosses at ``p``."""
+        got = nearest(off_pads, p, weld_m)
+        if got is None:
+            return []
+        rep["list"].append((*p.coords[0], got[1], float(airport.dem.z(p.x, p.y))))
+        return [got[1]]
+
+    def beside(p: Point) -> tuple[float, float] | None:
+        """The solved surface whose edge the road's ribbon at ``p`` touches,
+        the metres off the ribbon's own edge.  Read out to the ribbon's
+        CORNER, where the road turns (MEASURED LGAV ``-987``: its bend
+        welded to a road 2 m lower, 5.3 m off the axis)."""
+        got = nearest(to_all, p, math.sqrt(2.0) * hw + weld_m)
+        return None if got is None else (max(0.0, got[0] - hw), got[1])
+    out = _run_on(cl, airport, law, rules, rep, road_levels,
+                  unary_union([cover, *(Polygon(c.ring, c.holes) for c in cl.cells)]),
+                  asks_m=float(law.tables.emit.cockpit.visual_m), passes=beside,
+                  gap_m=hw)
+    rep["list"] = [q for q in rep["list"]
+                   if abs(q[2] - q[3]) > float(law.tables.emit.cockpit.visual_m)]
+    return out
+
+
+#: A road ramps from each of these: ``(metres come, the level it left)``.
+Runs = tuple[tuple[float, float], ...]
+
+
+def _run_over(line, s0: float, s1: float, forward: bool, runs: Runs, dem,
+              grade: float, step: float, beside: _t.Callable[[Point], tuple[float, float] | None]
+              ) -> tuple[tuple[float, float] | None, Runs]:
+    """A road walked over the piece ``[s0, s1]`` of ``line`` (from ``s0`` if
+    ``forward``) with its ``runs`` -- the exit it left, then the last solved
+    surface it passed -- read every ``step``: ``(the part it needs until a ramp
+    at ``grade`` from EACH meets the ground, the runs there)``; ``None`` for
+    the part when it crosses the whole piece unmet.  ``beside(point)`` is
+    ``(metres, level)`` of the solved surface the road passes there (a pad,
+    another road): the road ramps from it too (``constraints/pad_ramp``: the
+    nearest standing vertex leads).  It never ENDS the exit's own run (MEASURED
+    KPHX ``-5150``: 2 m up, passing a road on its ground 6 m short of it)."""
+    n = max(1, math.ceil((s1 - s0) / step))
+    at = 0.0
+    for k in range(1, n + 1):
+        t = min(s1 - s0, k * step)
+        s = s0 + t if forward else s1 - t
+        runs, at = tuple((d + (t - at), z) for d, z in runs), t
+        p = line.interpolate(s)
+        near = beside(p)
+        if near is not None and near[0] < runs[-1][0]:
+            runs = (runs[0], near)
+        ground = float(dem.z(p.x, p.y))
+        if all(abs(ground - z) <= grade * d for d, z in runs):
+            return ((s0, s) if forward else (s, s1)), runs
+    return None, runs
+
+
+def _report() -> dict:
+    return {"exits": 0, "cells": 0, "run_m": 0.0, "run_complete": 0, "re_entered": 0,
+            "out_of_reach": 0, "at_grade": 0, "dead_end_pieces": 0, "welded": 0}
+
+
+def _run_on(cl, airport, law: Law, rules: Rules, rep: dict,
+            road_levels: _t.Callable[[Point], list[float]], occupied, *, asks_m: float,
+            pads: _t.Sequence[tuple[Polygon, float]] = (), gap_m: float = 0.0,
+            passes: _t.Callable[[Point], tuple[float, float] | None] | None = None
+            ) -> tuple[_t.Any, dict]:
+    """THE WALK (module doc): ``cl`` with the mapped roads run on over the
+    ground outside ``occupied`` from every exit whose ``road_levels`` stand
+    more than ``asks_m`` off the ground.  ``gap_m``: an out-of-patch stretch
+    of one way no longer than this between two in-patch ones is the set-back
+    between two faces, no exit.  ``passes`` (the solved surface a point
+    stands beside, :func:`_run_over`): the run is read against the ground it
+    crosses, cut where its ramp meets it (:func:`_run_over`), and a branch
+    that ends before that is minted to its end."""
+    from shapely.ops import substring
+    from .pad_touch import touch_limit_m
+    from .roles import Cell, _cut_back_groundside
+    from ..law.tables import role_side
+    dem = getattr(airport, "dem", None)
+    ways = _ribbon_ways(airport, rules)
+    if not ways or dem is None:
+        return cl, rep
+    g = float(law.tables.emit.road_contact.ramp_grade)
+    hw = float(law.tables.emit.road_profile.lane_width_m)
+    snap = float(rules.cells.snap_grid_m)
+    inside = occupied.buffer(snap)
+    ptree = STRtree([q for q, _z in pads]) if pads else None
 
     # the network outside the patch: each way cut at its own vertices and
     # where it crosses the patch edge (``ribbon_mint``'s own cuts), one edge
     # per piece off every cell
     adj: dict[tuple, list[tuple[int, float, float, tuple]]] = {}
     for i, (_w, ln) in enumerate(ways):
-        cuts = _arc_cuts(ln, _way_intervals(ln, inside))
+        ivs = _way_intervals(ln, inside)
+        cuts = _arc_cuts(ln, ivs)
+        back = _interval_minus(bridge_gaps(ivs, gap_m), ivs) if gap_m > 0.0 else ()
         for s0, s1 in zip(cuts, cuts[1:]):
-            if s1 - s0 <= 1e-6 or inside.covers(ln.interpolate(0.5 * (s0 + s1))):
+            mid = 0.5 * (s0 + s1)
+            if s1 - s0 <= 1e-6 or inside.covers(ln.interpolate(mid)) \
+                    or any(a <= mid <= b for a, b in back):
                 continue
             p0, p1 = ln.interpolate(s0), ln.interpolate(s1)
             a, b = _key(p0.x, p0.y), _key(p1.x, p1.y)
             adj.setdefault(a, []).append((i, s0, s1, b))
             adj.setdefault(b, []).append((i, s0, s1, a))
-    # the exits: a node of an outside edge that stands on a pad road or on
-    # a pad's edge, the pad more than a lane of design grade off the ground
+    # the exits: a node of an outside edge the patch carries a road to, its
+    # level more than ``asks_m`` off the ground
     heap: list[tuple[float, tuple, float]] = []
     best: dict[tuple, float] = {}
     best_key: dict[tuple, tuple[float, float]] = {}
     ends_ok: set[tuple] = set()
+    stands: dict[tuple, Runs] = {}           # what the road at a node ramps from
     for n in sorted(adj):
         zs = road_levels(Point(n))
         if not zs:
             continue
         ground = float(dem.z(*n))
         off = max(abs(ground - z) for z in zs)
-        if off <= g * hw:
+        if off <= asks_m:
             rep["at_grade"] += 1
             continue
         best[n] = 0.0
         best_key[n] = (0.0, -off / g)
         heap.append((0.0, n, off / g))       # the run this exit's ramp needs
         ends_ok.add(n)
+        stands[n] = ((0.0, max(zs, key=lambda z: abs(ground - z))),)
     rep["exits"] = len(heap)
     seeds = {n for _d, n, _need in heap}
     heapq.heapify(heap)
@@ -231,8 +373,22 @@ def extend_pad_roads(cl, airport, law: Law, rules: Rules,
             ends_ok.add(n)
             continue
         for i, s0, s1, m in adj[n]:
-            nd, need_m = d + (s1 - s0), need
-            zs = pads_beside(i, s0, s1)
+            if passes is not None and (i, s0, s1, *sorted((n, m))) in pieces:
+                continue                     # the way it came
+            if passes is not None:
+                met, runs = _run_over(
+                    ways[i][1], s0, s1, _key(*ways[i][1].interpolate(s0).coords[0]) == n,
+                    stands[n], dem, g, hw, passes)
+                if met is not None:
+                    rep["run_complete"] += 1
+                    far = (i, *met)
+                    ends_ok.add(far)
+                    pieces.add((i, *met, n, far))
+                    continue
+                nd, need_m, zs = runs[0][0], float("inf"), []
+            else:
+                nd, need_m, runs = d + (s1 - s0), need, stands[n]
+                zs = pads_beside(i, s0, s1)
             if zs:       # welded to that pad: the run starts again from it
                 ground = float(dem.z(*m))
                 nd, need_m = 0.0, max(abs(ground - z) for z in zs) / g
@@ -246,9 +402,12 @@ def extend_pad_roads(cl, airport, law: Law, rules: Rules,
             if (nd, -need_m) < best_key.get(m, (float("inf"), 0.0)):
                 best_key[m] = (nd, -need_m)
                 best[m] = nd
+                stands[m] = runs
                 heapq.heappush(heap, (nd, m, need_m))
     kept = _prune_dead_ends(pieces, ends_ok)
     rep["dead_end_pieces"] = len(pieces) - len(kept)
+    if passes is not None:
+        rep["ends_short"], rep["dead_end_pieces"], kept = rep["dead_end_pieces"], 0, pieces
     walked: dict[int, list[tuple[float, float]]] = {}
     for i, s0, s1, _a, _b in sorted(kept):
         walked.setdefault(i, []).append((s0, s1))

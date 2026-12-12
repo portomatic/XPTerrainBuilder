@@ -149,6 +149,10 @@ def _way_intervals(line: LineString, inside) -> list[tuple[float, float]]:
         shapely.prepare(inside)
     if not inside.intersects(line):
         return []
+    # a way wholly inside needs no overlay (a self-crossing one keeps its own
+    # noded parts): most of an airport's ways, 13 s of KATL's road walk
+    if inside.covers(line) and line.is_simple:
+        return [(0.0, float(line.length))]
     out = []
     for part in line_parts(line.intersection(inside)):
         if line.is_ring:

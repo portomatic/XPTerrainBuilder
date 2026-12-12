@@ -332,8 +332,11 @@ def _landing_faces(pm):
 
 def mint_ramp_runouts(cl, airport, law: Law, rules: Rules, pm_base, z_base
                       ) -> tuple[_t.Any, dict]:
-    """``cl`` with a run-out strip minted off every object ramp's graded
+    """``cl`` with every graded road run on from the patch's edge to its
+    ground (``pad_road_exit.extend_graded_roads``: the same law where a mapped
+    road continues) and a run-out strip minted off every object ramp's graded
     foot (module docstring); ``(cl, report)``."""
+    from .pad_road_exit import extend_graded_roads
     from ..airport.ramp_feet import ramp_feet
     from ..geom.ramp_profile import axis_ground, lead_section, strip_level
     from ..law.tables import role_side
@@ -348,6 +351,12 @@ def mint_ramp_runouts(cl, airport, law: Law, rules: Rules, pm_base, z_base
     frame = getattr(airport, "frame", None)
     if dem is None or frame is None or pm_base is None or z_base is None:
         return cl, rep
+    cl, rep["graded_roads"] = extend_graded_roads(cl, airport, law, rules, pm_base, z_base)
+    to_ll = frame.transformers()[1]
+    for x, y, level, ground in rep["graded_roads"].pop("list"):
+        lat, lon = to_ll(x, y)
+        rep["list"].append(f"a graded road leaves the patch at {lat:.6f},{lon:.6f}: "
+                           f"{level:.2f} over ground at {ground:.2f}")
     feet = ramp_feet(airport, law, frame.entry())
     rep["feet"] = len(feet)
     if not feet:
@@ -371,7 +380,6 @@ def mint_ramp_runouts(cl, airport, law: Law, rules: Rules, pm_base, z_base
     lead_z = np.array([float(z_base[v]) for v in lead_v], dtype=float)
     occupied = unary_union([Polygon(c.ring, c.holes) for c in cl.cells] + [landings])
     cells = list(cl.cells)
-    to_ll = frame.transformers()[1]
     from ..law.tables import airside_stage_roles
     air = frozenset(airside_stage_roles(law))
     for f in feet:
