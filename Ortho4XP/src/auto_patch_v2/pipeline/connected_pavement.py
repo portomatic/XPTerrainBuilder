@@ -9,7 +9,8 @@ the replay between the stages:
 1. the rows of every contact across a stand-off (``constraints/gap_follow``),
    a pad's only where a road enters it or no road touches the pavement
    (``airport/pad_exits.road_touch``); a FREE pad's is two-way and the pad
-   gives up its own level (``constraints/free_pads``);
+   gives up its own level (``constraints/free_pads``); a road's own contact row
+   stays one-way only where its leaders are levels this stage holds constant;
 2. every older row that would weld a pavement to a pad it only passes leaves;
 3. a piece's own grade caps take the pavement's head: ranked under the roads'
    rows, so a cut that must be falls in the sheet, never in a road;
@@ -37,11 +38,12 @@ from ..constraints.gap_follow import (BehindStep, connected_pavement, contact_ro
 from ..constraints.pad_frontage_gs import GEN_GS
 from ..constraints.pad_road_reach import (pad_grade_release, pad_road_reach,
                                           pavement_windows)
-from ..constraints.road_ramp import RULING, RULING_CEILING, raise_targets
+from ..constraints.road_ramp import (CONTACT_RULING, RULING, RULING_CEILING,
+                                     raise_targets)
 from ..emit.graded import FLOOR_ROLES
 from ..law import Law
 from ..law.tables import design, is_rigid_role, storey_m
-from ..model.constraints import ConstraintSet, Diff
+from ..model.constraints import ConstraintSet, Diff, Linear
 from ..model.deck_ends import way_of_ref
 from ..model.level_pads import level_pads, pad_seed_id
 from ..model.planar import face_vertex_set, is_gap_ref, pad_block
@@ -107,6 +109,21 @@ def _drop_passing(pm, law: Law, cs: ConstraintSet, enters) -> tuple[ConstraintSe
         return False
     rows = [r for r in cs.rows() if not passes(r)]
     n = len(cs.rows()) - len(rows)
+    return (ConstraintSet.from_rows(rows) if n else cs), n
+
+
+def _contacts_two_way(cs: ConstraintSet, held: _t.Container[int]) -> tuple[ConstraintSet, int]:
+    """A road's contact row (``road_ramp.road_contact_rows``) follows its
+    leaders one-way so that a road never moves the airside it meets; a leader
+    this stage solves (not in ``held``) is no such level, and the lagged row
+    closes a loop with the rows that tie it back: it is read two-way."""
+    rows, n = [], 0
+    for r in cs.rows():
+        if isinstance(r, Linear) and r.follows and r.source.ruling == CONTACT_RULING \
+                and any(v not in held for v, _c in r.terms if v not in r.follows):
+            r = _dc.replace(r, follows=None)
+            n += 1
+        rows.append(r)
     return (ConstraintSet.from_rows(rows) if n else cs), n
 
 
@@ -190,6 +207,7 @@ def join_pavement(pm, law: Law, airport, cs: ConstraintSet,
     touched = touched_groups(pm, groups, (f for q in connected_pavement(pm, law) for f in q),
                              rep["welds"])
     rep["followers"] = frozenset(v for b in touched for v in groups[b].at)
+    cs, rep["contacts_two_way"] = _contacts_two_way(cs, fixed.keys() - rep["followers"])
     cs, rep["passing_rows_dropped"] = _drop_passing(pm, law, cs, enters)
     cs, rep["caps_under_roads"] = _ranked_under_roads(pm, cs)
     cs, rep["released"] = pad_grade_release(
@@ -285,7 +303,8 @@ def _lines(pm, rep: _t.Mapping, to_ll, storey: float) -> _t.Iterator[str]:
            f"pavement|pavement, {len(rep['holds'])} on a fixed holder); pad contacts "
            f"{len(rep['touches'])} touching, {len(rep['alongside'])} alongside; "
            f"{len(rep['stubs'])} stub vertices; {rep['passing_rows_dropped']} rows to a pad "
-           f"only passed dropped; {rep['caps_under_roads']} piece caps ranked under the roads; "
+           f"only passed dropped; {rep['contacts_two_way']} road contact rows two-way; "
+           f"{rep['caps_under_roads']} piece caps ranked under the roads; "
            f"ramp targets raised {rep['raised']}; {len(rep['welds'])} weld rows to free pads, "
            f"{len(rep['followers'])} free-pad vertices with no level of their own, "
            f"{len(rep['served'])} groups served")

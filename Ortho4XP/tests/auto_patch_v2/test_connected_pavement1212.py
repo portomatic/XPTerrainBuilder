@@ -323,3 +323,20 @@ def test_a_free_pad_two_roads_cannot_join_gives_at_the_weld_and_is_named(law):
     met = [r for r in design.hard_conflict if r["row"] == MEETS_RULING.split("(")[0].strip()]
     assert met and all("b" in r["inputs"] for r in met)
     assert not [r for r in design.hard_conflict if "longitudinal" in r["row"]]
+
+
+def test_a_road_contact_follows_one_way_only_a_level_this_stage_holds(law):
+    """Closing spec S2: the leader of a lagged contact row is stage 1's
+    constant; against a vertex of the same stage, or a free pad's, the row is
+    two-way (HECA: 117 loops of contact rows alone, a 1.35 m lag)."""
+    from auto_patch_v2.constraints.road_ramp import CONTACT_RULING, GEN
+    from auto_patch_v2.model.constraints import Linear, Source
+
+    def row(v, a, b):
+        return Linear(((v, 1.0), (a, -0.5), (b, -0.5)), None, 0.2,
+                      Source(GEN, CONTACT_RULING, (f"vertex:{v}", "r")), follows=(v,))
+    other = _dc.replace(row(1, 5, 6), source=Source(GEN, "roads.another head", ()))
+    cs, n = CP._contacts_two_way(ConstraintSet.from_rows(
+        [row(1, 10, 11), row(2, 10, 5), row(3, 5, 6), other]), {10, 11})
+    assert n == 2
+    assert [r.follows for r in cs.linears] == [(1,), None, None, (1,)]
