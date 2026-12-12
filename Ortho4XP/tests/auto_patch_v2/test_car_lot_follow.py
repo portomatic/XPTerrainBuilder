@@ -97,7 +97,7 @@ def test_the_weld_step_is_a_law_key():
 def test_the_lots_stage_follows_the_lots_alone_and_keeps_no_coupling_row():
     pm = _lot_beside("building")
     free, rep = late_followers(pm, lots_only=True)
-    assert free == {4, 5, 6, 7} and rep["gap_faces"] == 1
+    assert free == {4, 5, 6, 7} and rep["car_lot_faces"] == 1
     src = Source("pad_frontage_gs", "groundside_frontage (28)", ())
     inside = Source("roads", "road_within_shape", ())
     cs = ConstraintSet.from_rows([

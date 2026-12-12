@@ -36,7 +36,6 @@ from shapely.strtree import STRtree
 from ..law import Law
 from ..airport.slab_faces import witness_faces
 from ..geom.base_slab import base_slabs
-from ..geom.proportions import road_proportioned
 from ..law.tables import (
     base_slab_law,
     family,
@@ -52,7 +51,7 @@ from .gap_band import attach, band_parts, road_split, runway_knife
 from .gap_stands import holds_stand, startup_tree
 from .rules import Rules
 
-__all__ = ["mint_gap_pieces", "admitted", "standoff_m", "slab_role", "ROLE", "LOT_ROLE",
+__all__ = ["mint_gap_pieces", "admitted", "standoff_m", "ROLE",
            "KIND", "APRON_KIND"]
 
 #: every gap piece (04m (3): graded at the road grade cap)
@@ -60,23 +59,6 @@ ROLE = "groundside_pavement"
 KIND = "gap_piece"
 #: a piece classed APRON (spec §59): a stage-1 apron cell
 APRON_KIND = "gap_apron"
-#: a BASE-SLAB piece with LOT proportions (owner RULINGS 2026-10-14d (2))
-LOT_ROLE = "parking_lot"
-
-
-def slab_role(part: Polygon, rules: Rules) -> str:
-    """THE GROUND UNDER A BASE SLAB IS GRADED BY ITS PROPORTIONS (owner
-    RULINGS 2026-10-14d (2)): a ROAD-proportioned piece (long and narrow,
-    ``geom.proportions.road_proportioned`` at the free-road width
-    ``[service] free_max_width_m`` and the path elongation ``[apron]
-    arm_min_aspect``) keeps the gap piece's road-limit role; every other
-    slab piece is a LOT (``parking_lot``, the lot law).  GROUNDSIDE ONLY:
-    a gap piece is a late cell, absent from the stage-1 map, so the
-    airside never sees the choice (RULINGS 2026-10-02n's #110 lesson)."""
-    if road_proportioned(part, float(rules.service.free_max_width_m),
-                         float(rules.apron.arm_min_aspect)):
-        return ROLE
-    return LOT_ROLE
 
 
 def standoff_m(law: Law) -> float:
@@ -337,18 +319,14 @@ def mint_gap_pieces(airport: Airport, ev: Evidence, cells: list, law: Law,
         else:
             evid = {"gap_piece": 1.0, "area_m2": float(part.area),
                     "touches_apron": float(touches), "apron_shared_m": float(apron_m)}
-            role = ROLE
             if k in slabby:
                 evid["base_slab"] = 1.0
                 if not _deck.is_empty and part.intersection(_deck).area > 0.5 * part.area:
                     evid["base_slab_deck"] = 1.0
-                role = slab_role(part, rules)
-                stats["gap_pieces_base_slab_lot"] = \
-                    stats.get("gap_pieces_base_slab_lot", 0) + int(role == LOT_ROLE)
             if v is not None:
                 evid["road_evidence"] = 1.0
                 stats["gap_pieces_road"] += 1
-            add(role, ref, part, KIND, None, None, evid)
+            add(ROLE, ref, part, KIND, None, None, evid)
         stats["gap_piece_m2"] += float(part.area)
     return stats
 

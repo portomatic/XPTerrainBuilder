@@ -47,7 +47,7 @@ from ..model.constraints import (Band, ConstraintSet, Diff, Flat, Linear,
 __all__ = ["StageOne", "base_pad_map", "ribbon_free", "stage_one_classification",
            "stage_one_problem", "remap_row",
            "gap_free", "late_followers", "late_fixed", "late_constraints",
-           "row_vertices", "late_rim_levels", "last_stage_head"]
+           "row_vertices", "late_rim_levels", "stage_head"]
 
 
 def base_pad_map(cl):
@@ -89,16 +89,13 @@ def _items(vertices):
 
 
 def gap_free(cl):
-    """``cl`` without its LAST-STAGE cells — the §53 gap pieces, the pad
-    roads (issue #609: a mapped-road ribbon admitted for a pad, evidence
-    ``pad_road``), the #2114 car lots (``classify/car_lot``) and the G3b
-    group pads (``pipeline/group_pad_stage``) — or ``None`` when it has
-    none: THE BASE MAP of the last stage (below)."""
-    from ..classify.roles import is_pad_road_cell
-    from ..model.planar import is_car_lot_ref, is_gap_ref, is_group_pad_ref
+    """``cl`` without its LAST-STAGE cells — the #2114 car lots
+    (``classify/car_lot``) and the G3b group pads
+    (``pipeline/group_pad_stage``) — or ``None`` when it has none: THE BASE
+    MAP of the last stage (below)."""
+    from ..model.planar import is_car_lot_ref, is_group_pad_ref
     cells = tuple(c for c in cl.cells
-                  if not (is_gap_ref(getattr(c, "ref", "")) or is_pad_road_cell(c)
-                          or is_car_lot_ref(getattr(c, "ref", ""))
+                  if not (is_car_lot_ref(getattr(c, "ref", ""))
                           or is_group_pad_ref(getattr(c, "ref", ""))))
     if len(cells) == len(cl.cells):
         return None
@@ -106,28 +103,20 @@ def gap_free(cl):
 
 
 def late_followers(pm_full, soft_roles: _t.AbstractSet[str] = frozenset(),
-                   roads_only: bool = False, lots_only: bool = False
-                   ) -> tuple[set[int], dict]:
-    """THE LAST STAGE'S UNKNOWNS (spec §53 (9); owner RULINGS 2026-10-04o/q,
-    master 2026-10-04: "pieces follow, never lead"): the vertices of every
-    §53 GAP PIECE and of every PAD ROAD (issue #609), LESS every vertex a
-    face that is neither carries: a pad, an airside face, a mapped road
-    (owner RULINGS 2026-12-12a: the roads lead the pack pavement), an
-    existing lot keeps the level the earlier stages gave it, and the
-    follower grades up to it.  A face of
+                   lots_only: bool = False) -> tuple[set[int], dict]:
+    """THE LAST STAGE'S UNKNOWNS (spec §53 (9)): the vertices of every
+    RAMP-FOOT RUN-OUT (issue #669), LESS every vertex a face that is none carries: a pad,
+    an airside face, a mapped road, a lot or a pack piece keeps the level the
+    earlier stages gave it, and the follower grades up to it.  A face of
     a ``soft_roles`` role (the adjacent-ground bands, which adopt their
-    value) does not hold a vertex.  ``roads_only``: THE PAD ROADS' OWN
-    STAGE (issue #609) — they alone follow, the gap pieces stand with
-    everything else.  ``lots_only``: THE CAR LOTS'
+    value) does not hold a vertex.  ``lots_only``: THE CAR LOTS'
     OWN STAGE (#2114 round 2 P1) — the car lots alone follow; every other
-    face, a pad road and a gap piece included, stands.
+    face, a run-out included, stands.
     ``(vertices, report)``."""
-    from ..model.planar import is_car_lot_ref, is_gap_ref, pad_road_faces
-    is_piece = is_car_lot_ref if lots_only else is_gap_ref
-    gap = [] if roads_only else [f for f in pm_full.faces.values() if is_piece(f.ref)]
-    # the pad roads (issue #609; 13a (1)): followers as a gap piece is
-    pad_roads = [] if lots_only else pad_road_faces(pm_full)
-    follow = {f.id for f in (*gap, *pad_roads)}
+    from ..model.planar import is_car_lot_ref, runout_faces
+    lots = [f for f in pm_full.faces.values() if is_car_lot_ref(f.ref)] if lots_only else []
+    strips = [] if lots_only else runout_faces(pm_full)
+    follow = {f.id for f in (*lots, *strips)}
     # a ramp-foot run-out's 1:3 bank (``classify/ramp_runout``, #1093)
     # follows with its strip
     runs = {} if lots_only else (getattr(pm_full, "ramp_runouts", None) or {})
@@ -142,8 +131,8 @@ def late_followers(pm_full, soft_roles: _t.AbstractSet[str] = frozenset(),
             free |= _face_vertices(pm_full, f)
         elif f.role not in soft_roles:
             held |= _face_vertices(pm_full, f)
-    rep = {"gap_faces": len(gap), "pad_roads": len(pad_roads),
-           "follower_ribbon_refs": sorted({str(f.ref) for f in pad_roads}),
+    rep = {"car_lot_faces": len(lots), "runouts": len(strips),
+           "follower_ribbon_refs": sorted({str(f.ref) for f in strips}),
            "vertices": len(free - held), "held_on_a_leader": len(free & held)}
     return free - held, rep
 
@@ -225,7 +214,7 @@ def late_rim_levels(pm_base, z_base, pm_full, fixed: dict[int, float],
 
     ``notch_m`` (the pad roads' stage, issue #609): a node the arrangement
     NOTCHED off its standing edge (pass C's stand-off, ``constraints/
-    pad_ramp.stand_off_m``) is still that cell's: within ``notch_m`` of a
+    ramp_runout.stand_off_m``) is still that cell's: within ``notch_m`` of a
     base edge of a face of ITS OWN standing ref it takes that edge's level
     (``notched``).  MEASURED (lane crossfall609, HECA round 5): 301 such
     nodes of gap parts and lots stood as unknowns of the pad roads' solve,
@@ -337,11 +326,16 @@ def row_vertices(row) -> tuple[int, ...]:
 LAST_STAGE_SUFFIX = ", last stage"
 
 
-def last_stage_head(ruling: str) -> str:
+#: the head suffix of a connected pavement piece's own grade cap
+#: (``pipeline/connected_pavement``): ranked under the roads' rows
+PAVEMENT_SUFFIX = ", connected pavement"
+
+
+def stage_head(ruling: str, suffix: str = LAST_STAGE_SUFFIX) -> str:
     """``ruling`` with its HEAD (the text before the first parenthesis)
-    suffixed :data:`LAST_STAGE_SUFFIX`, the ruling text kept."""
+    suffixed ``suffix``, the ruling text kept."""
     head, sep, rest = str(ruling).partition("(")
-    return f"{head.strip()}{LAST_STAGE_SUFFIX}{' ' + sep + rest if sep else ''}"
+    return f"{head.strip()}{suffix}{' ' + sep + rest if sep else ''}"
 
 
 def late_constraints(cs: ConstraintSet, fixed: _t.Mapping[int, float],
@@ -364,7 +358,7 @@ def late_constraints(cs: ConstraintSet, fixed: _t.Mapping[int, float],
     vertices are ALL unknowns of this stage is widened to ``|dz| <= cap x d
     + widen_floor_m`` (``cap + floor / d``; the floor is the law's
     ``terrace.pad_terrace_floor_m``, the caller's) and re-sourced under
-    :func:`last_stage_head`, which ``[design] hard_conflict_ranks`` lists
+    :func:`stage_head`, which ``[design] hard_conflict_ranks`` lists
     in the groundside tier.  The stations the cut grouped are pairwise
     consistent under exactly this inequality, so a follow row and a widened
     cap never conflict by construction and the cap gives by the floor over
@@ -385,7 +379,7 @@ def late_constraints(cs: ConstraintSet, fixed: _t.Mapping[int, float],
         if widen_heads and str(r.source.ruling).split("(")[0].strip() in widen_heads \
                 and not any(v in fixed or v in no_widen for v in row_vertices(r)):
             r = _dc.replace(r, source=_dc.replace(
-                r.source, ruling=last_stage_head(r.source.ruling)))
+                r.source, ruling=stage_head(r.source.ruling)))
             if isinstance(r, Diff) and r.d > 0.0 and widen_floor_m > 0.0:
                 r = _dc.replace(r, cap=r.cap + widen_floor_m / r.d)
             widened += 1

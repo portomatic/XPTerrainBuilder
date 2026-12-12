@@ -62,13 +62,8 @@ def deck_end_seeds(pm, law, airport, stacks: "dict[int, str] | None" = None
     # RULINGS 2026-12-11c (1): a road leaves a pad of record at the pad's
     # level -- the pad exits' walked ribbon vertices, no hold; each seed
     # names its block (``model/level_pads.pad_seed_id``)
-    from .pad_exits import bank_seeds, exit_seeds, pad_exits
-    pad_z = exit_seeds(pad_exits(pm, law, airport), law)
-    # ... and through a pad's bank no lower than the bank's rows hold it
-    for v, (z, pid) in bank_seeds(pm, law).items():
-        if v not in pad_z or z > pad_z[v][0]:
-            pad_z[v] = (z, pid)
-    for v, (z, pid) in pad_z.items():
+    from .pad_exits import exit_seeds, pad_exits
+    for v, (z, pid) in exit_seeds(pad_exits(pm, law, airport), law).items():
         if v not in out:
             out[v], sid[v] = (z, step), pid
     for v, z in _crossing_vertices(pm, law, airport).items():

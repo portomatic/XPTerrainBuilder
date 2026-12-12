@@ -1,6 +1,5 @@
 """Twins for ``tools/harness/census_class.py`` (``census.py --class``): the
-row buckets — standing / ribbon / gap part, inside one part, across a
-knife, a breakline — and the floor split of the two grade families."""
+row buckets — standing / ribbon / pack piece, inside one, between two — and the floor split of the two grade families."""
 from __future__ import annotations
 
 import sys
@@ -30,12 +29,9 @@ def cc():
 def test_the_buckets_read_the_ref_spellings(cc):
     k = cc.row_class
     assert k("mid_edge_step", "pav1", "dsf:objpav3") == "standing | standing"
-    assert k("mid_edge_step", "gap:5/s2", "gap:5/s4#1") == "two parts ACROSS A KNIFE"
-    assert k("cross_shape", "gap:7/lot", "gap:7/ramp1") == "lot | ramp of one part (breakline)"
-    assert k("cross_shape", "gap:0/s4/lot", "gap:0/s4/ramp0") == "lot | ramp of one part (breakline)"
-    assert k("mid_edge_step", "gap:1", "gap:5/s0") == "two pieces"
-    assert k("terrace_actual_step", "building59#collar", "gap:0/s0/lot") == "part | standing"
-    assert k("terrace_actual_step", "gap:0/s21", "small_roads:-3929") == "part | ribbon"
+    assert k("mid_edge_step", "gap:1", "gap:5") == "two pieces"
+    assert k("terrace_actual_step", "building59#collar", "gap:0#1") == "part | standing"
+    assert k("terrace_actual_step", "gap:0", "small_roads:-3929") == "part | ribbon"
     assert k("road_cross_section", "small_roads:-7", "small_roads:-7") == "ribbon (follower or not)"
     assert k("mid_edge_step", "pav1", "small_roads:-7") == "ribbon | standing"
 
@@ -43,15 +39,15 @@ def test_the_buckets_read_the_ref_spellings(cc):
 def test_the_grade_families_split_against_the_floor(cc):
     kw = dict(cap_pct=8.0, distance_m=10.0, floor_m=1.0)
     k = cc.row_class
-    assert k("within_shape", "gap:3/s0", "gap:3/s0", magnitude_m=1.5, **kw) \
+    assert k("within_shape", "gap:3", "gap:3", magnitude_m=1.5, **kw) \
         == "inside one part — over the cap by <= the floor"
-    assert k("within_shape", "gap:3/s0", "gap:3/s0", magnitude_m=2.0, **kw) \
+    assert k("within_shape", "gap:3", "gap:3", magnitude_m=2.0, **kw) \
         == "inside one part — over the cap by > the floor"
     # no floor published, a standing pair, a step family: no split
-    assert k("within_shape", "gap:3/s0", "gap:3/s0", magnitude_m=2.0,
+    assert k("within_shape", "gap:3", "gap:3", magnitude_m=2.0,
              cap_pct=8.0, distance_m=10.0) == "inside one part"
     assert k("within_shape", "pav1", "pav1", magnitude_m=2.0, **kw) == "standing | standing"
-    assert k("mid_edge_step", "gap:3/s0", "gap:3/s0", magnitude_m=2.0, **kw) == "inside one part"
+    assert k("mid_edge_step", "gap:3", "gap:3", magnitude_m=2.0, **kw) == "inside one part"
 
 
 def test_the_census_carries_the_classes_of_its_own_adjudicated_rows(cc, cg, census_mod, tmp_path):
@@ -60,16 +56,16 @@ def test_the_census_carries_the_classes_of_its_own_adjudicated_rows(cc, cg, cens
     osm = _pavcap_patch(tmp_path, name="cls", sidecar={
         "late_stage": {"floor_m": 1.0, "followers": []}}, rings=[
         # over the road cap by more than the 1.0 m floor on a 10 m chord
-        (ROLE, _sloped_rect(cg.PAVEMENT_ROAD_CAP + 0.12), "gap:3/s0/lot"),
+        (ROLE, _sloped_rect(cg.PAVEMENT_ROAD_CAP + 0.12), "gap:3"),
         (ROLE, _sloped_rect(cg.PAVEMENT_ROAD_CAP + 0.02, x0=40.0), "dsf:pol10")])
     rep = census_mod.census_one(osm, cg, want_class=True)
     table = rep["row_classes"]
     assert rep["row_class_floor_m"] == 1.0
     ws = {b["class"]: b for b in table["within_shape"]}
-    assert set(ws) == {"inside one part — over the cap by > the floor", "standing | standing"}
+    assert {"inside one part — over the cap by > the floor", "standing | standing"} <= set(ws)
     assert sum(b["n"] for fam in table.values() for b in fam) == rep["adjudication"]["adjudicated_total"]
     worst = ws["inside one part — over the cap by > the floor"]["worst"]
-    assert worst["refs"] == ["gap:3/s0/lot", "gap:3/s0/lot"] and worst["side"] == "groundside"
+    assert worst["refs"] == ["gap:3", "gap:3"] and worst["side"] == "groundside"
     lines = cc.format_class_tables([rep, rep])
     assert any("within_shape" in ln and "delta +0" in ln for ln in lines)
     assert "row_classes" not in census_mod.census_one(osm, cg)

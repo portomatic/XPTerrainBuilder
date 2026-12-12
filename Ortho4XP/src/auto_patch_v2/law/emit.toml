@@ -288,7 +288,6 @@ contact_reach_m = 15.0  # (1) HECA `service_road:route0` ENDS at 108.09 on the D
 pair_lateral_m  = 6.0   # (2) two routes whose frames place vertices this close ACROSS the road are one carriageway (a 3 m ribbon at HECA carries route frames 5936 and 5934, so §37 (7) returned NOT_A_PAIR and the 1.30 m step over 3.05 m was never priced) — wider than any single service-road lane, narrower than two roads with ground between them
 pair_overlap_m  = 10.0  # ... and only when they run together for at least this much arc: a crossing (two routes meeting at a point) is not a carriageway
 ramp_grade      = 0.050  # THE DESIGN GRADE of the ramp a groundside road leaves its airside contact on (§37 (6); owner RULINGS 2026-10-09c (2b): "groundside road ramps get a 5 % DESIGN grade like mapped tunnel ramps, steepening toward the 10 % cap only where the run requires") — what the ramp is BUILT at; the road's own longitudinal cap (rulesets `service_road`) is the CEILING it steepens toward only where the design grade cannot meet the ground, or the next contact, in the run the road has, and then at the smallest grade that does (2026-10-08c (1): a cap is never the grade a ramp is built to).  Checked at load to stand at or under the road cap.  Its own key beside `[tunnel] ramp_grade`, not one shared number: each stands under its own cap and was ruled on its own evidence (08d (1) AASHTO ramp grades; 09c (2b))
-pad_shift_max_m = 0.5    # THE MOST A PAD MOVES FOR ITS ROAD (owner RULINGS 2026-10-13d: "Road ramps first, pad takes the remainder, capped"): a pad road climbs to its pad at up to the road cap; only where no cap-grade ramp fits between the pad and the road's other standing end does the pad take the REMAINDER (`constraints/pad_road_reach`), as one rigid pad, and by no more than this — beyond it the road ends at a step.  WORKING VALUE (the master's recommendation), awaiting the owner's confirmation against the per-airport table; no airport is tuned to it
 upper_pad_road_grade = 0.20  # THE ROAD TO AN UPPER PAD (owner RULINGS 2026-11-14b, #2068: "with the road at 20 % between the terminal and the tower"): the linked run climbing to an upper pad's level (road_terrace `level`, constraints/road_ramp.terrace_profile) climbs at up to this instead of the road cap, on that run only; nothing else changes the 10 % road cap (RULINGS 2026-10-07b)
 neck_step_m     = 0.2    # THE NECK BAR (#1918 R4; owner RULINGS 2026-11-16e — the drawn gate's step bar): in the pad roads' stage a rim station of a STANDING road kerb (a base edge) that faces a pad road's standing vertex abeam it across a level difference over this is a NECK, and its edge's stations are released (unknowns; the edge's two ends stay) where the stations reach their own hard rows and no other vertex of the standing road stands abeam them (`pipeline/neck_release`)
 extra_roles     = ["parking_lot"]  # the contact set is every AIRSIDE VALUE role — apron, the pad, the whole taxi family (junction and stub) and the runway family with §40's shoulder, read from precedence.toml so a new role joins by being declared — plus §37 (10)'s LOT, which precedence.toml partitions groundside but which is hard surface stated at its own level
@@ -319,7 +318,6 @@ narrow_mouth_max_m = 12.0   # a connection narrower than this (a neck, a point c
 shape_roles        = ["runway", "runway_crossing", "primary_parallel", "secondary_parallel", "stub", "cross_connector", "junction", "apron"]  # the pavement whose union forms the shapes (the runway and taxi families, the apron-like roles); the road family never (a separator), pads never (07c-3: a pad takes its majority label), groundside never (the stand-off is its own lawful terrace)
 band_roles         = ["apron", "junction", "service_road", "service_junction"]  # the faces whose non-station vertices lose their hop-derived REACH band (RULINGS 2026-09-07g (2): the in-shape band measured INFEASIBLE under pairwise agreement; the kept rows carry the reach) — the taxi / runway faces keep theirs
 pad_terrace_floor_m = 1.0   # 28b THE PAD|APRON TERRACE FLOOR (owner RULINGS 2026-09-30i, issue #11; ``planar/pad_terrace``): a pad and a touching apron at another level split into a declared terrace only when their levels differ by at least this (and by more than the pad spans welded, pad_slope_max x the contact distance); a gap under it WELDS.  Was §31 (1)'s cockpit.visual_m (0.5) — the owner read the HECA pads facing objpav1 (building157|objpav450, building159|objpav449 at 0.5-0.7 m) as welds, only a real terrace (building152|pav98 ~1.4 m) splits
-gap_cut_sample_m    = 2.0   # spec §55 (3) 1 (owner RULINGS 2026-10-06d): the grid on which a gap piece's lot / ramp fields are sampled (``classify/gap_terrace``) — a sampling step, read by nothing else
 one_shape_roles     = ["apron", "junction"]   # ONE CLASS: the apron body roles (a junction body is pavement no route reaches — a route-reached junction is network, welded flush anyway, 08p);  OWNER RULINGS 2026-09-30bk (Q-152 (a)): one connected apron is ONE shape — a narrow mouth with the same role on both sides (two parts of one apron) mints no contour joint, its bodies weld (``planar/shapes._weld_same_role_mouths``); a mouth whose sides differ in role (apron -> service road / lot / taxiway: where a road leaves an apron) keeps its separation.  Role-based, never DEM-based
 
 # THE SHAPE-STAGE CONSTANTS the yield table used to hold (moved here with
@@ -969,8 +967,9 @@ hard_rulings = [
   "structures.wing_cut floor",                            # #2099 R2: the ground beside a grouped mouth's wings stands on their feet in the mouth's seat (constraints/wing_cut); ONE-WAY: it follows the deck, never pulls the airside
   "tunnel.mouth_depth_m",                                 # §33 (5) (Fable 2026-09-15; RULINGS 2026-09-15h): the mouth's floor is `rim - mouth_depth_m` HOWEVER its station was taken.  MEASURED soft at LEMD tunnel:-15327@0 (owner 15e item 5, "doesn't seem to be providing the right depth"): the datum equality LOST 2.17 m - floor 599.25 against its own 597.08, under a rim solving 602.16 = the DEM it is pinned at - and the census named it 32 times (`tunnel_mouth_canonical`).  A weight contest is not a law
   "gap_piece follows its standing neighbour across the stand-off",   # spec §53 (13): a Band on a piece vertex against a CONSTANT of the earlier stages (last stage only)
-  "gap lot terrace holds the road's level across",                   # spec §55 (3) 4 (owner RULINGS 2026-10-06d): a lot vertex within the road law's own lateral window of the nearest road's level (last stage only)
-  "gap slab welds to the pavement beside it across the stand-off",   # issue #712 (owner RULINGS 2026-10-10o (B)): a base-slab piece and the pack gap piece beside it meet at one level along the shared edge (constraints/slab_weld) — MEASURED unwelded at HECA: steps to 1.86 m across the 1.6 m stand-off
+  "connected pavement meets across the stand-off",                    # owner RULINGS 2026-12-12c: a piece, a lot and a road beside each other are one surface, two-way (constraints/gap_follow)
+  "rulesets.common.pavement_max_grade ceiling, connected pavement",   # a piece's own grade cap (pipeline/connected_pavement): a cut that must be falls in the piece
+  "rulesets.common.road_max_grade pavement fallback, connected pavement",
   "rulesets.common.pavement_max_grade ceiling, last stage",          # spec §55 (5): the ceiling between two LAST-STAGE unknowns, widened by the terrace floor over its chord by `pipeline/stage_one_map.late_constraints` (§55 (14) Q-F: `cap + pad_terrace_floor_m / d`, the cut's own pair test; the law is the head above)
   "rulesets.common.road_max_grade pavement fallback, last stage",    # the same
   "door line keeps the apron cap",                       # #798 round 3 (owner 2026-10-20 01:15Z): a sloping building's door line keeps the apron's (yielded) cap to the nearest taxi point — ONE row (constraints/door_pad).  MEASURED soft (KASE round 7): priced at the target weight the QP traded it, Hangar1's door line 2.81 % against 2.02
@@ -1035,8 +1034,9 @@ hard_conflict_ranks = [
    "roads.edge bridge deck level with the airside abeam",             # 28d Q211 (#1138)
    "roads.ramp_runout landing run-out at road grade",                 # #711: groundside, with the road ramp ceiling
    "gap_piece follows its standing neighbour across the stand-off",    # §53 (13): groundside, the last stage's own
-   "gap lot terrace holds the road's level across",                    # §55 (3) 4
-   "gap slab welds to the pavement beside it across the stand-off",   # #712: with the follow rows
+   "connected pavement meets across the stand-off",                    # 12-12c: yields first (below)
+   "rulesets.common.pavement_max_grade ceiling, connected pavement",
+   "rulesets.common.road_max_grade pavement fallback, connected pavement",
    "rulesets.common.pavement_max_grade ceiling, last stage",           # §55 (5): below the follow and lot rows — bounded by the terrace floor the cut welds
    "rulesets.common.road_max_grade pavement fallback, last stage",
    "rulesets.runway.first_hold"],                                     # 11-02a (4): stage 1 carries no groundside row, so in stage 1 the hold is the LOWEST law - it bends before any airside hard law yields
@@ -1056,7 +1056,16 @@ hard_conflict_tier_ratio = 1000.0
 # exceeds its grade and §5a names it; the runway is never pulled off its
 # profile to save it (MEASURED: test_runway_first, a 1 m pull 40 m up a stub
 # bent 09/27 0.63 m through 82 relaxed hold rows).
-hard_conflict_yield_first = ["rulesets.taxi.longitudinal centreline"]
+# THE CONNECTED PAVEMENT YIELDS BEFORE A ROAD (owner RULINGS 2026-12-12c/f,
+# "the roads rise"): where two fixed holders leave no surface within grade,
+# the cut falls in the piece and at its contact, never in a road.
+hard_conflict_yield_first = [
+  "rulesets.taxi.longitudinal centreline",
+  "gap_piece follows its standing neighbour across the stand-off",
+  "connected pavement meets across the stand-off",
+  "rulesets.common.pavement_max_grade ceiling, connected pavement",
+  "rulesets.common.road_max_grade pavement fallback, connected pavement",
+]
 # §5a's budget (RULINGS 2026-09-30bj, re-setting 30bf's 10 s): min(this
 # ceiling, this share of pass 1a's wall) — over it the stage report says
 # OVER BUDGET (the optimisation review's STOP), never silently paid.
@@ -1199,7 +1208,6 @@ seal_max_m      = 0.05    # THE WELD PROJECTION'S BOUND (spec §57 (3) (ii-c); s
 one_way_rulings = [
   "structures.building_pad storey shell datum",          # #2062 R3b A: a floor-led shell's block FOLLOWS its floor's mouth datum, never pulls it
   "structures.wing_cut floor",                            # #2099 R2: the ground beside a grouped mouth's wings FOLLOWS the mouth's seat, never pulls the deck
-  "roads.groundside_road ramp from the pad",                # owner RULINGS 2026-10-13a (1) (#609): a ribbon welded to a building pad FOLLOWS the pad's rim at the design grade; the rim leads, the road never pulls it (`constraints/pad_ramp.pad_ramp_rewrite`)
   "zones.adjacent_ground",                                  # the zone-1 lip / zone-2 corridor bands
   "zones.adjacent_ground between-levels bank",              # owner RULINGS 2026-09-29x (Q-97 (b)): the ONE bank from a between-levels road's far kerb to the higher pavement - the strip vertex follows, the road and the pavement foot lead
   "zones.adjacent_ground.runway.band_max_down strip tie",   # the strip tie (06b law 2 / 06p / 06q)

@@ -117,7 +117,7 @@ from .storey_edge import ARM_PAD_KEY, STOREY_Y_KEY
 from .evidence import Chain, Evidence, build_evidence, polygon_parts
 from .neck import cover_arms, necks_of, road_arms, split_at_necks
 from .neck_road import road_beyond_routes
-from .lot_evidence import LotCars, cars_evidence
+from .lot_evidence import LotCars, cars_evidence, class_gap_pieces
 from .open_default import (DEFAULT_ROAD_KEY, apron_witness, narrow_road, open_pavement_role,
                            unclassified_groundside_role)
 from .pad_touch import (EVIDENCE_KEY, HELD_KEY, STRIP_KEY, WELD_KEY, dem_step_m, gridded,
@@ -1027,6 +1027,8 @@ def _classify(airport: Airport, law: Law, rules: Rules, cache,
     n_reach, m_reach = mint_reach_ribbons(airport, ev, cells, law, rules, add, first)
     n_thr, m_thr, carved = mint_through_ribbons(airport, ev, cells, law, rules, add, first)
     stats.update(carved)
+    # ... and what is not road is a road or a lot (RULINGS 2026-12-12b)
+    stats.update(class_gap_pieces(cells, airport, ev, rules))
     n_rib, m_rib = n_rib + n_reach + n_thr, m_rib + m_reach + m_thr
     # THE PAD ROADS, LAST (issue #609; owner RULINGS 2026-10-13a (1), 13d):
     # nothing standing is overlapped or re-cut by them.  Each is read by
@@ -1055,8 +1057,6 @@ def _classify(airport: Airport, law: Law, rules: Rules, cache,
     stats["mixed_pad_cutbacks"] += n_cut_rib
     stats["ribbon_pad_welds"] = sum(1 for c in cells[n_before:]
                                     if c.evidence.get(WELD_KEY))
-    from .base_pad_road import keep_base_pad_roads
-    stats["base_pad_roads"] = keep_base_pad_roads(cells, law, airport)
     # §40 (6) (1) THE APT.DAT SHOULDER, LAST (owner RULINGS 2026-10-20n):
     # the runway's graded band reads the row-100 shoulder width as its
     # shoulder where no pavement already covers it — minted after every
@@ -1190,17 +1190,11 @@ def is_late_cell(cell_or_region) -> bool:
     return is_late_ref(getattr(cell_or_region, "ref", ""))
 
 
-#: evidence of a pad road of the BASE map (``classify/base_pad_road``)
-BASE_PAD_ROAD_KEY = "pad_road_base"
-
-
 def is_pad_road_cell(cell) -> bool:
     """A PAD ROAD's cell (issue #609): a mapped-road ribbon admitted for a
-    pad, evidence ``pad_road`` — a last-stage cell, solved after the gap
-    pieces against their levels.  One whose pad stage 1 fixes stands in the
-    base map (:data:`BASE_PAD_ROAD_KEY`) and is none."""
-    ev = getattr(cell, "evidence", None) or {}
-    return bool(ev.get("pad_road")) and not ev.get(BASE_PAD_ROAD_KEY)
+    pad, evidence ``pad_road``.  It stands in the base map and is solved
+    with the mapped road network it belongs to (owner RULINGS 2026-12-12a)."""
+    return bool((getattr(cell, "evidence", None) or {}).get("pad_road"))
 
 
 def _mouth_ll(mouth, to_ll) -> str:
@@ -1384,7 +1378,7 @@ def _cut_back_groundside(cells: list[Cell], law: Law, rules: Rules,
     never applies the §28 (6) hillside hold: a MAPPED ROAD that reaches a
     pad RAMPS to it (owner RULINGS 2026-10-13a (3) "Ramp it" — the
     terrace is not the answer where a road reaches a pad; the road's run
-    is the §37 (6) ramp's, ``constraints/pad_ramp.pad_ramp_rewrite``).
+    is the §37 (6) ramp's, ``airport/pad_exits``).
 
     ``walls`` (``classify/frontage_wall.frontage_walls``, RULINGS
     2026-11-25g): ``{pad ref: landside face}`` of the pads under a held

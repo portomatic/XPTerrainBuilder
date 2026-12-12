@@ -31,7 +31,7 @@ which the caller runs on every pad road).  So the kerbside and the road
 take the pad's level at the rim and fall away from it only within the
 road's hard 2 % cross-section (``road_cross_section (2026-08-25g)``,
 RULINGS 2026-09-13bb); the road leaves the frontage along its own axis at
-the design ramp grade (``pad_road_exit``, the last stage); beyond the far
+the design ramp grade (``airport/pad_exits``); beyond the far
 kerb the ground is the DEM's, and it takes the relief.
 
 Minted LAST, with the pad roads: nothing standing is overlapped or re-cut
@@ -71,7 +71,7 @@ KERBSIDE_KEY = "kerbside"
 
 
 def _serials(cells) -> dict[str, int]:
-    """Per ref base, the next free ``#k`` (``pad_road_exit``'s numbering)."""
+    """Per ref base, the next free ``#k``."""
     out: dict[str, int] = {}
     for c in cells:
         base, _h, k = str(c.ref).partition("#")

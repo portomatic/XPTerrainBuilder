@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import inspect
 import math
-import pickle
 import sys
 from pathlib import Path
 
@@ -27,13 +26,13 @@ def _way(cg, wid, ref, nids, role=ROLE):
     return cg.Way(wid, role, ref, "", list(nids), [0.0] * len(nids), {"ref": ref, "role": role})
 
 
-def test_the_unknown_nodes_are_those_only_gap_parts_and_published_followers_carry(cg):
-    ways = [_way(cg, "a", "gap:3/s0/lot", ["n1", "n2", "n3"]),
+def test_the_unknown_nodes_are_those_only_published_followers_carry(cg):
+    ways = [_way(cg, "a", "gap:3", ["n1", "n2", "n3"]),
             _way(cg, "b", "pav37", ["n3", "n4"], "apron"),
             _way(cg, "c", "small_roads:-7", ["n2", "n5"], "service_road"),
             _way(cg, "d", "small_roads:-8", ["n6", "n5x"], "service_road")]
     got = cg.late_stage_unknown_nodes(ways, STAGE["late_stage"])
-    assert got == {"n1", "n2", "n5"}             # n3 is the apron's: a constant
+    assert got == {"n5"}        # a pack piece is stage 2's, priced as any lot
     assert cg.late_stage_unknown_nodes(ways, None) == set()
     assert cg.late_stage_floor_m(STAGE["late_stage"]) == 1.0
     assert cg.late_stage_floor_m(None) == 0.0
@@ -47,10 +46,10 @@ def test_the_key_is_a_registered_law_input_on_both_sides(cg):
 
 
 def test_a_part_chord_inside_the_floor_is_priced_by_neither_grade_family(cg, tmp_path):
-    """12 % over 10 m inside one gap part: 1.2 m against ``0.08·10 + 1.0``.
+    """12 % over 10 m inside one follower ribbon: 1.2 m against ``0.08·10 + 1.0``.
     Without the record (no last stage) the pair is priced as before; a
     STANDING lot at the same slope stays priced with the record."""
-    part = [(ROLE, _sloped_rect(0.12), "gap:3/s0/lot")]
+    part = [(ROLE, _sloped_rect(0.12), "small_roads:-7")]
     bare = _families(cg, _pavcap_patch(tmp_path, name="bare", rings=part))
     assert bare["within_shape"] and bare["pavement_over_road_cap"]
     fo = _families(cg, _pavcap_patch(tmp_path, name="floor", rings=part, sidecar=STAGE))
@@ -65,7 +64,7 @@ def test_a_part_chord_beyond_the_floor_stays_priced(cg, tmp_path):
     one floor per chord, never a licence."""
     over = cg.PAVEMENT_ROAD_CAP + STAGE["late_stage"]["floor_m"] / 10.0 + 0.02
     fo = _families(cg, _pavcap_patch(tmp_path, name="over", sidecar=STAGE,
-                                     rings=[(ROLE, _sloped_rect(over), "gap:3/s0/lot")]))
+                                     rings=[(ROLE, _sloped_rect(over), "small_roads:-7")]))
     assert fo["within_shape"] and fo["pavement_over_road_cap"]
 
 
@@ -76,23 +75,23 @@ def _two(z_b, gap=0.45):
 
 
 def test_cross_shape_takes_the_floor_between_two_unknowns(cg, tmp_path):
-    """A lot and its ramp 0.45 m apart, 0.5 m apart in level: over the cap
+    """Two followers 0.45 m apart, 0.5 m apart in level: over the cap
     on the chord, inside the floor."""
     a, b = _two(20.5)
-    rings = [(ROLE, a, "gap:3/s0/lot"), (ROLE, b, "gap:3/s0/ramp0")]
+    rings = [(ROLE, a, "small_roads:-7"), (ROLE, b, "small_roads:-7")]
     bare = _families(cg, _pavcap_patch(tmp_path, name="xbare", rings=rings))
     assert bare["cross_shape"]
     fo = _families(cg, _pavcap_patch(tmp_path, name="xfloor", rings=rings, sidecar=STAGE))
     assert fo["cross_shape"] == []
 
 
-def test_cross_shape_reads_the_declared_step_across_a_knife(cg, tmp_path):
-    """Two step parts across a knife (within the family's 0.5 m proximity),
+def test_cross_shape_reads_the_declared_step(cg, tmp_path):
+    """Two followers either side of a declared joint (within the family's 0.5 m proximity),
     3 m apart in level: a declared joint
     of that step between them and the pair is the joint's; an under-
     declared joint leaves the excess priced."""
     a, b = _two(23.0)
-    rings = [(ROLE, a, "gap:3/s0"), (ROLE, b, "gap:3/s1")]
+    rings = [(ROLE, a, "small_roads:-7"), (ROLE, b, "small_roads:-7")]
     mlat, mlon = 111_320.0, 111_320.0 * math.cos(math.radians(_PVC_LAT))
 
     def joint(step):
@@ -138,42 +137,3 @@ def test_a_groundside_tier_relaxation_sides_groundside(cg):
     rows = cg._check_hard_conflict(recs)
     assert [cg.row_side(r) for r in rows] == ["groundside", "airside", "airside"]
     assert [r.de_m for r in rows] == [1.2, 0.4, 0.3]
-
-
-FRAME = Path("/Users/noah/XPTerrainBuilderData/.harness/frames/gaps7/ARM2")
-
-
-@pytest.mark.skipif(not (FRAME / "solved.pkl").exists(), reason="frame gaps7/ARM2 not mounted")
-def test_the_census_unknowns_are_the_stages_by_the_canonical_join(cg):
-    """THE FRAME TWIN: over the nodes the census's ways carry, the predicate
-    gives the stage's unknown vertices (``late_followers`` less
-    ``late_fixed``), joined by the canonical 11-dp lat / lon — and beyond
-    them only follower vertices the stage HELD AT IDENTITY (one emitted
-    point with a constant; a handful, never a part's own vertex)."""
-    from auto_patch_v2.model.planar import is_gap_ref
-    from auto_patch_v2.pipeline import capture_state as cs_
-    from auto_patch_v2.pipeline.stage_one_map import late_followers
-    with open(FRAME / "solved.pkl", "rb") as fh:
-        a = pickle.load(fh)
-    if a.get(cs_.CAPTURE_STATE_KEY):
-        cs_.install(a["pm"].registries, a[cs_.CAPTURE_STATE_KEY])
-    pm, fixed = a["pm"], set(a["late_fixed"])
-    free, frep = late_followers(pm)
-    nodes, ways = cg._parse_osm(FRAME / "HECA_auto.patch.osm")
-    got = cg.late_stage_unknown_nodes(
-        ways, {"floor_m": 1.0, "followers": frep["follower_ribbon_refs"]})
-    to_ll = a["airport"].frame.transformers()[1]
-
-    def key(lat, lon):
-        return (round(float(lat), 11), round(float(lon), 11))
-    of_ll = {key(*to_ll(*pm.vertices[v].xy)): v for v in pm.vertices}
-    census = {key(*nodes[n]) for n in got}
-    on_way = {key(*nodes[n]) for w in ways for n in w.nids if n in nodes}
-    stage = {k for k, v in of_ll.items() if v in free and v not in fixed} & on_way
-    assert len(stage) > 5000 and stage <= census
-    extra = census - stage
-    assert len(extra) <= 5
-    for k in extra:
-        v = of_ll[k]
-        assert v in fixed and v in free
-        assert not any(is_gap_ref(pm.faces[f].ref) for f in pm.vertices[v].incident_faces)

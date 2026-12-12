@@ -2,8 +2,7 @@
 are never lawful) — the region inside which a boundary edge WELDS its two
 bodies and no joint is declared (``planar/shapes._weld_strip``).  Split out
 of ``shapes.py`` by the planar layer's 1,000-line budget, as the apron law
-(``shape_airside``), the mouth weld (``shape_mouths``) and the gap parts
-(``shape_parts``) were: the keep-out is a region derived from the
+(``shape_airside``) and the mouth weld (``shape_mouths``) were: the keep-out is a region derived from the
 classification alone, never from the map."""
 from __future__ import annotations
 

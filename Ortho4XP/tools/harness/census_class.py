@@ -1,19 +1,18 @@
 """THE ROW CLASSES of a census (``census.py --class``): every ADJUDICATED
 row bucketed by WHAT ITS TWO WAYS ARE — standing pavement, a mapped-road
-ribbon, a §55 gap part (inside one part, a lot | ramp of one step part on
-their breakline, two parts ACROSS A KNIFE, two pieces) — and, in the two
+ribbon, a §53 pack piece (inside one part, two pieces) — and, in the two
 grade families, by whether the pair stands over its cap by more than the
 last stage's own floor (the patch sidecar's ``late_stage.floor_m``).
 
 WHY (spec §55 (7), (15)): a family delta says a class moved by N; the
-acceptance of the gap stage asks WHICH N — the rows the floor welds, the
-rows a knife declares, the rows a ribbon carries — and a STOP on a family
+acceptance asks WHICH N — the rows the floor welds, the rows a ribbon
+carries — and a STOP on a family
 outside its predicted band is reported "with the rows classed".  Promoted
 from a lane scratch script on its second use (gaps7's ``rows_class.py``).
 
 The classes read the row's OWN ways (``census.row_ways``) and the ref
 spellings' ONE readers (``model.planar.is_gap_ref`` / ``is_osm_ribbon_ref``
-/ ``gap_parts_across_knife`` / ``gap_step_part``): nothing is re-derived.
+): nothing is re-derived.
 """
 from __future__ import annotations
 
@@ -32,7 +31,7 @@ def _planar():
 
 
 def way_kind(ref) -> str:
-    """``part`` (a §55 gap part), ``ribbon`` (a mapped-road ribbon) or
+    """``part`` (a §53 pack piece), ``ribbon`` (a mapped-road ribbon) or
     ``standing`` (everything the earlier stages solved)."""
     mp = _planar()
     return "part" if mp.is_gap_ref(ref) else "ribbon" if mp.is_osm_ribbon_ref(ref) else "standing"
@@ -52,10 +51,6 @@ def row_class(family: str, ref_a: str, ref_b: str, *, magnitude_m: Optional[floa
         a, b = ref_a.split("#")[0], ref_b.split("#")[0]
         if a == b:
             k = "inside one part"
-        elif mp.gap_parts_across_knife(a, b):
-            k = "two parts ACROSS A KNIFE"
-        elif mp.gap_step_part(a) == mp.gap_step_part(b):
-            k = "lot | ramp of one part (breakline)"
         else:
             k = "two pieces"
     elif "part" in (ka, kb):

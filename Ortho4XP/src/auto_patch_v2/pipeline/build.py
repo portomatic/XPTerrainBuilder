@@ -716,15 +716,12 @@ def _build(icao: str, inputs: Inputs, out_dir: str | Path, config: Config | None
     _cgaps = centreline_pavement_gaps(airport, cl.cells)
     for _line in _cgaps.lines(icao):
         _say(_line, out)
-    # spec §55 (4), (9) THE GAP PIECES JOIN IN THE LAST STAGE: with a §53
-    # gap piece minted, every stage below runs on the classification
-    # WITHOUT the pieces (the BASE — the build an airport with no gap sheet
-    # gets, row for row) and ``pipeline/late_stage`` solves the pieces
-    # against its levels after the solve.  No piece: ``None``, and nothing
-    # of the last stage runs.  The PAD ROADS (issue #609; owner RULINGS
-    # 2026-10-13a (1), 13d) join there too: a road admitted for a pad is
-    # solved against the levels of the map without it, so no pad, lot or
-    # airside level moves for it.
+    # THE LAST STAGES: with a pad road, a car lot or a group pad minted,
+    # every stage below runs on the classification WITHOUT them (the BASE;
+    # the pack pavement pieces are the base's own, RULINGS 2026-12-12c) and
+    # ``pipeline/late_stage`` solves them against its levels after the
+    # solve.  None: ``None``, and only a ramp foot's run-out can need the
+    # last stage.
     # G3b (spec beta12-g3-review-20261208 §4 R1): the groups' own pads are
     # in no map until the last of the last stages (``group_pad_stage``)
     from .group_pad_stage import pad_cells, run_group_pads, without_pads
@@ -832,6 +829,9 @@ def _build(icao: str, inputs: Inputs, out_dir: str | Path, config: Config | None
     from ..airport.group_record import with_planar
     airport = with_planar(airport, pm, law)
 
+    from .connected_pavement import REPORT_KEY as _CP
+    from .connected_pavement import connected_pavement_rewrite, with_released_roads
+
     def _stage2_rewrite(lv):
         # the door-line pads' blend room and airside give leave stage 1's
         # levels (``constraints/door_pad.blend_release``, #798 round 3); the
@@ -866,8 +866,14 @@ def _build(icao: str, inputs: Inputs, out_dir: str | Path, config: Config | None
             _say(f"[{icao}] walled apron (RULINGS 2026-12-09n): {rep[_WA]}", out)
         if bands:
             cs2 = _dc.replace(cs2, bands=(*cs2.bands, *bands))
+        # RULINGS 2026-12-12a-n: the roads, the lots and the pack pieces are
+        # one network (``pipeline/connected_pavement``)
+        cs2, lot_z, rep[_CP] = connected_pavement_rewrite(
+            pm, law, airport, cs2, {**lv1, **(rep.get("stage2_fixed") or {})},
+            rep[_GS].get("seats") or (), lambda m: _say(f"[{icao}] {m}", out))
+        rep["stage2_follow"] = rep[_CP].pop("followers")
         rep["door_blend"] = door
-        rep["preferred_z"] = pref
+        rep["preferred_z"] = {**lot_z, **pref}
         return cs2, rep
 
     # STAGE 1 ON THE RIBBON-FREE MAP (above): ``None`` when no ribbon was
@@ -960,36 +966,36 @@ def _build(icao: str, inputs: Inputs, out_dir: str | Path, config: Config | None
     for _line in door_line_failures(hard_conflict, float(
             law.tables.structures.placement.door_airside_give_m)):
         _say(f"[{icao}] {_line}", out)
+    pm = with_released_roads(pm, (design_rep.reach_seed or {}).get(_CP) or {})
     _late_report: dict | None = None
-    if cl_gaps is not None:
-        # spec §55 (4) THE LAST STAGE: the pieces cut by the base's levels,
-        # the full map through THIS build's own prefix, the followers solved
-        # against constants.  Everything below reads the full map.
-        t = time.perf_counter()
-        _pulse.tick("the last stage: the gap pieces")
-        from .late_stage import run_last_stages
-        _base_rep = design_rep
-        # the last stage re-mints the held registry (its own prefix run): the
-        # base solve's hold report is carried over it (``model.platform``)
-        from ..model.platform import install_hold_report
-        from .late_records import LateRecords
-        _late_records = LateRecords(
-            fc, {"airport": pre.keys.get("airport"), "rules": _fc_in.get("rules"),
-                 "options": fc.digest(cfg.options)},
-            identity(pre.keys.get("pm"), _solved.digest), law, cfg.options)
-        # the late derives' heartbeat names THEIR work (the owner read
-        # "stage 1 on the ribbon-free map" through the gap stage, #2044)
-        derive.kw["heartbeat"] = "the last stage: the gap pieces' map, shapes and constraints"
-        _late_base_pm = pm
-        with _clocks.collecting() as _late_clk:
-            pm, sol, _late = run_last_stages(
-                cl_gaps, airport, law, derive,
-                {"pm": pm, "z": sol.z, "pin_yield": _pin_yield,
-                 "hard_conflict": hard_conflict, "cs": cs,
-                 "group_seat": (_base_rep.reach_seed or {}).get("group_seat")},
-                rules=load_rules(), options=cfg.options,
-                out=lambda m: _say(f"[{icao}] {m}", out), records=_late_records)
-        _solve_clk.extend(_late_clk)
+    # THE LAST STAGE: the full map through THIS build's own prefix, the followers solved
+    # against constants.  Everything below reads the full map.
+    t = time.perf_counter()
+    _pulse.tick("the last stage: the run-outs and the car lots")
+    from .late_stage import run_last_stages
+    _base_rep = design_rep
+    # the last stage re-mints the held registry (its own prefix run): the
+    # base solve's hold report is carried over it (``model.platform``)
+    from ..model.platform import install_hold_report
+    from .late_records import LateRecords
+    _late_records = LateRecords(
+        fc, {"airport": pre.keys.get("airport"), "rules": _fc_in.get("rules"),
+             "options": fc.digest(cfg.options)},
+        identity(pre.keys.get("pm"), _solved.digest), law, cfg.options)
+    # the late derives' heartbeat names THEIR work (#2044)
+    derive.kw["heartbeat"] = "the last stage: the late map, shapes and constraints"
+    _late_base_pm = pm
+    with _clocks.collecting() as _late_clk:
+        _last = run_last_stages(
+            cl_gaps if cl_gaps is not None else cl, airport, law, derive,
+            {"pm": pm, "z": sol.z, "pin_yield": _pin_yield,
+             "hard_conflict": hard_conflict, "cs": cs,
+             "group_seat": (_base_rep.reach_seed or {}).get("group_seat")},
+            rules=load_rules(), options=cfg.options,
+            out=lambda m: _say(f"[{icao}] {m}", out), records=_late_records)
+    _solve_clk.extend(_late_clk)
+    if _last is not None:
+        pm, sol, _late = _last
         install_hold_report(pm.registries.held, _base_rep.hold_report)
         hard_conflict = _late["hard_conflict"]
         cl, cs, stage = _late["cl"], _late["cs_full"], _dc.replace(
@@ -1002,7 +1008,7 @@ def _build(icao: str, inputs: Inputs, out_dir: str | Path, config: Config | None
         # So are the generated decks' tops (RULINGS 2026-11-19s (1), (8) (b):
         # lost here, KBNA 1.0.566 published o4gen_c944399b with no surface,
         # its frame off a dropped centreline 90 deg across its taxiway)
-        for _key in ("agp_level", "generated_tops"):
+        for _key in ("agp_level", "generated_tops", _CP):
             _got = (_base_rep.reach_seed or {}).get(_key)
             if _got and _key not in (design_rep.reach_seed or {}):
                 design_rep.reach_seed = {**(design_rep.reach_seed or {}), _key: _got}
@@ -1018,9 +1024,6 @@ def _build(icao: str, inputs: Inputs, out_dir: str | Path, config: Config | None
         _late_report = {"cut": _late["cut"], "followers": _late["followers"],
                         "stage": _late["stage"],
                         "join": _late["join"], "dropped": _late["dropped"],
-                        "follow_rows": _late["follow"].get("rows", 0),
-                        "lot_rows": _late["follow"].get("lot_rows", 0),
-                        "declared_bounds": len(_late["follow"].get("declared", ())),
                         "wall_s": _late["wall_s"]}
         if _late.get("car_lots"):
             # #2114 round 2: the car lots' stage — its cut, the lots that

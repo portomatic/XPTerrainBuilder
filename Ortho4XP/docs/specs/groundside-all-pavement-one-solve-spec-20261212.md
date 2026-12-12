@@ -140,16 +140,28 @@ road). G3b group pads are unchanged. Two-way, not one-way, because the lag is no
 one-way rows. Measured HECA: 117 free pads adjoin pavement; the DEM under one pad's contacts spreads over 0.5 m at 80 pads, 1 m at 55, 3 m at 16; today's pad level is off
 the median DEM of its contacts by over 0.5 m at 46 pads, 1 m at 31, 3 m at 9: a 0.5 m cap on following could not hold (§10 Q1).
 
+**As built (I2).** `constraints/free_pads.py`: a pad is free when no face of its block fronts airside, is a pad of record or carries a level stage 2 takes as a constant;
+free blocks of one object group move together at their `y_k`. The weld row is `gap_follow.contact_rows`' (the pavement's own meeting row, head `MEETS_RULING`); a road that
+enters a free pad and shares no rim vertex with it takes ONE row, at its nearest point. A touched group's vertices go to the assembly as `stage2_follow`: no body datum, no
+trend, no DEM row. The pad's SERVED LEVEL (the median over its entering roads of the level each one's own target gives it, inside the windows) opens those roads' ramp
+targets and ceilings, and binds nothing. Also deleted, because every pad road is now a road of the base map: `classify/base_pad_road.py`, `classify/pad_road_exit.py` (lane
+`lkatledge`'s `road_extent` takes the runs past the patch edge) and the whole of `constraints/pad_ramp.py` (it had no other user: a fixed pad's road is held by §2.3 and
+13e, `pad_road_reach.pad_grade_release`, which now runs between the stages). The late stage keeps the ramp-foot run-outs (#669) and the car lots.
+
 ### 2.7 Stubs (12-12h)
 On the ramp's own mapped-road graph (`airport/road_ramp._graph:537`), the STUB PART of a way is the maximal chain from a FREE END (a node of degree 1 that is not on the
 coverage join and not at a pad, airside mouth, deck end or tunnel mouth) inward to, excluding, the first node of degree 3 or more. HECA: 4,095 of 40,457 road-ribbon
 vertices.
-1. A stub part keeps today's rows (terrain target, caps). It takes no pull: a contact row between a stub vertex and a piece or a free pad is ONE-WAY, the stub leads
-   (`Linear.follows`; one head added to `[design] one_way_rulings`, `emit.toml:1199`). The leader does not depend on the follower, so it settles in one lag round.
+1. AS BUILT (af6190822; accepted by the master 2026-12-12): a stub part keeps its terrain target and takes its ramp ceiling's row as a FLOOR too: +-0.5 m round the
+   target (`road_ramp.raise_targets(stubs=)`), in the roads' tier. A contact between a stub vertex and a piece stays TWO-WAY, in the sheet's tier, so the piece follows. No
+   window and no lift reaches a stub through a piece, a contact or a hold: only its own road's rows move it, under that road's own caps. The one-way contact first
+   specified here was removed: at HECA 139 of 139 such rows led from a road vertex the follower itself moved, and the lag ran away (21 m a round). Measured (HECA, 4,095
+   stub vertices): 111 stand over 0.5 m off their terrain because their own road was raised, 8 by their own road's cross-section rows. LISTED EXCEPTION: small_roads:-18779
+   at 30.109930, 31.393039 stands 0.77 m off the control; it carries no terrain target, so it has no floor.
 2. A chain whose end ENTERS a fixed pad is a pad road, not a stub: it welds and ramps (12-12k (2)).
 3. Strong tunnel evidence (the way's `tunnel` / `covered` / `layer<0`, or a tunnel-mouth record at its end): it ramps to its end. None on any forced way at HECA (round 1:
    17 tunnel ways in the area).
-4. A follower that cannot both follow its stub and meet its other holder relaxes THERE: FLAG "stub", never a pass.
+4. A piece that cannot meet both its stub and its other holder relaxes THERE (the contact yields first): FLAG "stub", never a pass.
 
 Measured (`E/stub_parts.py`): under §2.3 none of the 102 forced road vertices is on a stub part (with every adjoining contact welded it was 47 of 190, all through free
 pad building146). Stubs as CONSTANTS are not the rule: that model gives 1,757 to 1,833 stub|stub empty-window vertices (a stub's own profile exceeds the caps).

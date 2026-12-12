@@ -107,7 +107,8 @@ def assemble(planar: PlanarMap, cs: ConstraintSet, law: Law,
              drop: _t.AbstractSet[int] | None = None,
              fixed: _t.Mapping[int, float] | None = None,
              stage_roles: _t.AbstractSet[str] | None = None,
-             lot_datum: bool = False) -> Base:
+             lot_datum: bool = False,
+             follow: _t.AbstractSet[int] = frozenset()) -> Base:
     """Sections 1-9 of the module docstring: the sheets and their
     triangulation, the zone ramp, the reduction, and every always-on row
     (bending, road chains, the chord, the zone DEM fit, the law's equalities,
@@ -349,8 +350,9 @@ def assemble(planar: PlanarMap, cs: ConstraintSet, law: Law,
     pf_heads, fr_heads = pad_flat_rulings(law), foot_row_rulings(law)
     pl_heads = pad_level_rulings(law)
     #: the pad vertices a LEVEL row governs (owner RULINGS 2026-09-10l):
-    #: they follow the pavement they front and carry no DEM datum (§9b)
-    pad_follow: set[int] = set()
+    #: they follow the pavement they front and carry no DEM datum (§9b);
+    #: ``follow``: the free pads pavement touches (``constraints/free_pads``)
+    pad_follow: set[int] = set(follow)
     hard: list[int] = []
     pad_flat_i: list[int] = []
     foot_i: list[int] = []   # the FOOT ROWS at ``pad_flat`` (11ab)

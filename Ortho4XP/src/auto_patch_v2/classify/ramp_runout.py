@@ -14,19 +14,17 @@ comes down northward to its zero at 35.2223739, -80.9423249; the pack
 pavement under it (``gap:0``) stood at 222.2 m to the patch edge 8 m on,
 and the raw DEM beyond stood at 218.1 m — a 4 m cliff.
 
-THE RUN-OUT, minted in the LAST STAGE beside the pad-road exits
-(``classify/pad_road_exit``), where the level of the ground at the foot is
+THE RUN-OUT, minted in the LAST STAGE, where the level of the ground at the foot is
 a solved constant: for each foot (``airport/ramp_feet``) the patch must
 hold the ground under the ramp's last ``FOOT_SPAN_M`` (else nothing graded
 the ground to it); a strip of the ramp's width leaves the lip along the
 direction of travel over the ground no cell holds.  It starts where the
 patch ends, at the level the map solved there (``z0``), and runs for the
 foot's OFFSET at the design grade, ``|z0 - DEM| / ramp_grade`` (the ramp
-closes the offset; the terrain's own slope beyond is the terrain's —
-``pad_road_exit``'s round 5), or until a standing face stops it (then the
-road's own cap steepens it).  The strip is a
-ROAD (``service_road``, the road law's caps) and a PAD ROAD (a follower of
-the last stage, junior to every pavement it meets); its profile rows are
+closes the offset; the terrain's own slope beyond is the terrain's), or until a
+standing face stops it (then the road's own cap steepens it).  The strip is a
+ROAD (``service_road``, the road law's caps) and a follower of the last stage,
+junior to every pavement it meets; its profile rows are
 ``constraints/ramp_runout``'s.  A foot whose ground already stands within
 ``[cockpit] visual_m`` of the DEM where the patch ends asks nothing.
 
@@ -69,7 +67,7 @@ __all__ = ["mint_ramp_runouts", "runout_of", "RUNOUT_PREFIX", "MAX_RUN_M", "BANK
 #: the run-out cell's ref: ``runout:<k>``
 RUNOUT_PREFIX = "runout"
 
-#: the run's bound (``pad_road_exit.MAX_REACH_M``'s order: a ramp the DEM
+#: the run's bound (a ramp the DEM
 #: never meets inside it is not a ramp foot's)
 MAX_RUN_M = 400.0
 
@@ -332,11 +330,8 @@ def _landing_faces(pm):
 
 def mint_ramp_runouts(cl, airport, law: Law, rules: Rules, pm_base, z_base
                       ) -> tuple[_t.Any, dict]:
-    """``cl`` with every graded road run on from the patch's edge to its
-    ground (``pad_road_exit.extend_graded_roads``: the same law where a mapped
-    road continues) and a run-out strip minted off every object ramp's graded
+    """``cl`` with a run-out strip minted off every object ramp's graded
     foot (module docstring); ``(cl, report)``."""
-    from .pad_road_exit import extend_graded_roads
     from ..airport.ramp_feet import ramp_feet
     from ..geom.ramp_profile import axis_ground, lead_section, strip_level
     from ..law.tables import role_side
@@ -351,12 +346,7 @@ def mint_ramp_runouts(cl, airport, law: Law, rules: Rules, pm_base, z_base
     frame = getattr(airport, "frame", None)
     if dem is None or frame is None or pm_base is None or z_base is None:
         return cl, rep
-    cl, rep["graded_roads"] = extend_graded_roads(cl, airport, law, rules, pm_base, z_base)
     to_ll = frame.transformers()[1]
-    for x, y, level, ground in rep["graded_roads"].pop("list"):
-        lat, lon = to_ll(x, y)
-        rep["list"].append(f"a graded road leaves the patch at {lat:.6f},{lon:.6f}: "
-                           f"{level:.2f} over ground at {ground:.2f}")
     feet = ramp_feet(airport, law, frame.entry())
     rep["feet"] = len(feet)
     if not feet:
@@ -372,10 +362,9 @@ def mint_ramp_runouts(cl, airport, law: Law, rules: Rules, pm_base, z_base
     zz = np.array([float(z_base[v]) for v in ids], dtype=float)
     landings = _landing_faces(pm_base)
     # the mapped roads a strip may ride (``geom/ramp_profile.strip_level``)
-    pads_b = frozenset(getattr(pm_base, "pad_roads", None) or ())
     runs_b = frozenset(getattr(pm_base, "ramp_runouts", None) or ())
     lead_v = sorted({v for f in (getattr(pm_base, "faces", None) or {}).values()
-                     if is_lead_face(f, pads_b, runs_b) for v in pm_base.ring_vertices(f.ring)})
+                     if is_lead_face(f, runs_b) for v in pm_base.ring_vertices(f.ring)})
     lead_xy = np.array([pm_base.vertices[v].xy for v in lead_v], dtype=float).reshape(-1, 2)
     lead_z = np.array([float(z_base[v]) for v in lead_v], dtype=float)
     occupied = unary_union([Polygon(c.ring, c.holes) for c in cl.cells] + [landings])
@@ -423,7 +412,7 @@ def mint_ramp_runouts(cl, airport, law: Law, rules: Rules, pm_base, z_base
         if abs(z0 - dem0) <= band:
             rep["at_grade"] += 1
             continue
-        # THE RUN IS THE FOOT'S OFFSET (``pad_road_exit``'s round 5): the
+        # THE RUN IS THE FOOT'S OFFSET: the
         # ramp closes the ground's offset at the foot, the terrain's own
         # slope beyond is the terrain's
         run = min(MAX_RUN_M, abs(z0 - dem0) / g)

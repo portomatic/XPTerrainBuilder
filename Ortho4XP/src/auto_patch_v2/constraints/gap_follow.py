@@ -1,61 +1,44 @@
-"""A GAP PIECE FOLLOWS ITS STANDING NEIGHBOURS ACROSS THE STAND-OFF (spec
-§53 (13); owner RULINGS 2026-10-04o, master 2026-10-04) — the LAST STAGE's
-own generator.
+"""CONNECTED GROUNDSIDE PAVEMENT IS ONE SURFACE (owner RULINGS 2026-12-12c /
+12f / 12i-12n; spec ``groundside-all-pavement-one-solve-spec-20261212.md``
+2.3-2.7).
 
-A §53 gap piece stands off every standing cell but the apron it welds to and
-the ribbons solved with it (``classify/gap_mint``), so no generator that
-reads a shared rim ties it to the pad, road, lot or band beside it: alone it
-follows the terrain and the stand-off becomes a step.  This is §28's
-relation read for a gap piece: every piece vertex within reach of a FIXED
-standing ring is bound to that ring's level at its nearest point,
+A pack pavement piece (``classify/gap_mint``, ref ``gap:<k>``) and a lot stand
+OFF every other cell by the mint's stand-off, so no generator that reads a
+shared rim ties them to the pad, road, lot or piece beside them: alone they
+follow the terrain and the stand-off becomes a step.  They are unknowns of
+stage 2 with the roads, and every contact across the stand-off takes one row
+here, the one generator of that relation:
 
-    |z_piece - z_ring| <= cap x distance,
+* A FIXED HOLDER -- a ring edge with a solved end (stage 1) or a pad of record
+  at its level: ``|z_v - z_ring| <= cap x d``, one term, ``cap`` the tighter of
+  the two faces' own and ``d`` counted from the set-back beside a pad (the
+  piece meets the pad AT the pad's level).  Where two holders a vertex reaches
+  disagree by more than it can span, each keeps its own row and the conflict
+  is named: the surface cannot join them there.
+* A PAD ONLY WHERE IT IS TOUCHED (12j, 12n): by the road that serves the
+  pavement at that contact entering THAT pad (``airport/pad_exits.
+  road_touch``), or by pavement no road touches.  Otherwise the pavement runs
+  ALONGSIDE: no row, the difference at the rim is ground (the podium edge),
+  listed.
+* A FREE PAD touched the same way (``constraints/free_pads``, 12k): the same
+  bound against the pad's rim, both unknown, TWO-WAY -- the pad follows.  A
+  road that enters it and shares no rim vertex with it takes the one row at
+  its nearest point.
+* ROAD, LOT OR PIECE AGAINST THE OTHER, both unknown: the same bound between
+  the vertex and the other ring's nearest point, TWO-WAY -- the surfaces meet.
+  Beside a DEAD-END STUB (12h) too: the stub's own floor and ceiling at its
+  terrain (``road_ramp.raise_targets``) outrank the contact, so the pavement
+  follows.  Never a one-way row: the stub hangs on the road network the
+  pavement hangs on too, its leader depends on its follower and the lag runs
+  away (HECA: 139 rows, 21 m a round).
 
-``cap`` the tighter of the two faces' own longitudinal caps.  Beside a PAD
-the piece meets the pad AT the pad's level: the distance is counted from the
-pad's set-back (the facade strip's rule), so at the stand-off the allowance
-is one identity cell of grade.  The ring's level is a CONSTANT of the
-earlier stages, so the row is a one-term ``Linear`` on the follower's vertex
-(a ``Band`` is the adjacent ground's soft window in the design solve —
-MEASURED: 168 of 1,511 follow rows stated as ``Band`` were missed by up to
-5.22 m with the hard set reported settled) — between an unknown and a
-constant only, and nothing standing can move for it.  The followers are the
-pieces alone: a mapped road is standing ground and the piece beside it meets
-it at its level (owner RULINGS 2026-12-12a: the roads lead the pack pavement).
+Never a contact: across a declared wall's line (``road_terrace['wall']``) or
+the ring's DROP edge (``model/planar.drop_edges``); the cells BEHIND a declared
+step -- a structure's floor and ramp cells and its wall void
+(:class:`BehindStep`); what binds there is the structure's RIM at ground.
 
-WHERE TWO FIXED NEIGHBOURS DISAGREE by more than the piece can span, no
-level satisfies both: the vertex is bound BETWEEN them (the interval from
-the lower neighbour's ceiling to the upper neighbour's floor) and the pair
-is REPORTED with both levels — a conflict of the standing ground that the
-piece exposes, never one it settles by moving a neighbour.
-
-THE LOT (spec §55 (3) 4; owner RULINGS 2026-10-06d).  A part of a cut piece
-whose kind is ``lot`` (``model.planar.gap_part_kind``) holds the level of
-the ROAD beside it flat across: every unknown vertex of the lot, however far
-from the road, is bound to the nearest standing road's level within the
-piece role's TRANSVERSE cap times its distance to that road — the road law's
-own lateral window — and that level is its published target
-(``report["lot_targets"]``, which the stage puts on ``preferred_z``).
-WHICH LOTS (§55 (14) Q-G): only a lot part whose own stations are ROADS and
-APRONS alone — a lot that also meets a pad, a standing lot, a band or a
-structure takes no lot row and no target (its pads stand ``cap x d + floor``
-away while the row would hold it within 2 % of the road).
-
-A PART BESIDE A BELOW-GRADE STRUCTURE FOLLOWS ITS RIM, NEVER ITS FLOOR
-(spec §60 (9) R1).  The cells BEHIND a declared step — a structure's floor
-and ramp cells and its wall void (:class:`BehindStep`, the caller's: the two
-sets live above this layer) — are never follow neighbours of a piece: the step is the
-structure's own and no neighbour inherits a level across it.  What binds is
-the structure's RIM at ground — an edge of the wall void whose other side is
-none of those cells (the foot of the wall, shared with the floor, and the
-seam between two wall parts are not rim).
-
-A PART FOLLOWS ITS OWN GROUP (§55 (2) 5, §55 (14) Q-E).  The cut hands each
-part its stations (:class:`PartStations`); a part vertex is bounded only by
-a ring at whose nearest point the nearest station OF THAT RING is one of the
-part's own level group.  A rim vertex beside a knife's end is within reach
-of the other group's ring too — that step is the knife's, never the follow
-row's; each bound so refused is reported (``report["declared"]``)."""
+The car lots' stage (``constraints/car_lot_follow``) reads the same rings,
+bounds and one-term row."""
 from __future__ import annotations
 
 import typing as _t
@@ -68,33 +51,24 @@ from ..law.tables import (gap_standoff_m, is_rigid_role, role_cap,
                           snap_margin_m)
 from ..model.constraints import Linear, Source
 from ..model.planar import (PlanarMap, face_edge_ids as _edges,
-                            face_vertex_set as _vertices,
-                            gap_part_kind, is_gap_ref)
+                            face_vertex_set as _vertices, is_bank_ref, is_gap_ref,
+                            is_group_pad_ref, pad_block)
 
-__all__ = ["GEN", "RULING", "LOT_RULING", "PartStations", "BehindStep",
-           "standing_rings", "bound_row", "gap_follow_rows", "reach_m"]
+__all__ = ["GEN", "RULING", "MEETS_RULING", "BehindStep", "Contact",
+           "standing_rings", "bound_row", "reach_m", "connected_pavement",
+           "contact_rows"]
 
 GEN = "gap_follow"
 RULING = "gap_piece follows its standing neighbour across the stand-off (owner 2026-10-04o)"
-LOT_RULING = "gap lot terrace holds the road's level across (owner 2026-10-06d)"
+MEETS_RULING = "connected pavement meets across the stand-off (owner 2026-12-12c)"
 #: a ring nearer than this is the piece's OWN rim (the apron it welds to)
 _OWN_RIM_M = 0.3
-
-
-class PartStations(_t.NamedTuple):
-    """THE CUT'S STATIONS AS ONE PART READS THEM (``classify/gap_terrace``:
-    ``Part.stations`` and the level groups), keyed by the part's ref — the
-    caller's (``pipeline/late_stage``), which knows the station classes."""
-
-    stations: _t.Sequence[_t.Any]   #: the PIECE's stations (``.xy .ring``)
-    own: frozenset[int]             #: the stations nearest this part that are in its own group
-    lot_rows: bool                  #: Q-G: every station nearest the part is a road's or an apron's
 
 
 class BehindStep(_t.NamedTuple):
     """THE ROLES BEHIND A DECLARED STEP (module docstring, R1) as the caller
     reads them from their owners — ``emit/graded.FLOOR_ROLES`` and the wall
-    void's ``planar/basins.WALL_ROLE`` (``pipeline/late_stage.BEHIND_STEP``)."""
+    void's ``planar/basins.WALL_ROLE`` (``pipeline/connected_pavement.BEHIND_STEP``)."""
 
     floors: frozenset[str]   #: a structure's floor and ramp roles
     void: str                #: the wall void's role
@@ -113,35 +87,6 @@ class BehindStep(_t.NamedTuple):
                 out |= own & seen
                 seen |= own
         return out
-
-
-class _OwnRings:
-    """Q-E's one question: is the station of ``ring`` nearest ``xy`` one of
-    the part's own?  (A ring with no station of the piece binds no part.)"""
-
-    def __init__(self) -> None:
-        self._trees: dict[tuple[int, str], tuple[list[int], STRtree | None]] = {}
-
-    def allows(self, ps: PartStations, ring: str, xy) -> bool:
-        key = (id(ps.stations), ring)
-        if key not in self._trees:
-            idx = [i for i, s in enumerate(ps.stations) if s.ring == ring]
-            self._trees[key] = (idx, STRtree(shapely.points(
-                [ps.stations[i].xy for i in idx])) if idx else None)
-        idx, tree = self._trees[key]
-        return tree is not None and idx[int(tree.nearest(shapely.Point(xy)))] in ps.own
-
-
-def _part_of_vertex(planar: PlanarMap, gap) -> dict[int, str]:
-    """A gap vertex's part ref (a breakline vertex is its lot's and its
-    ramp's — one step part, one group, the same stations: the first by ref)."""
-    out: dict[int, str] = {}
-    for f in gap:
-        ref = str(f.ref).split("#")[0]
-        for v in _vertices(planar, f):
-            if v not in out or ref < out[v]:
-                out[v] = ref
-    return out
 
 
 def reach_m(law: Law, pad: bool = False) -> float:
@@ -257,72 +202,279 @@ def standing_rings(planar: PlanarMap, law: Law, fixed: _t.Mapping[int, float],
                          drop_names, knife)
 
 
-def gap_follow_rows(planar: PlanarMap, law: Law, fixed: _t.Mapping[int, float],
-                    part_stations: _t.Mapping[str, PartStations] | None = None,
-                    behind_step: BehindStep | None = None
-                    ) -> tuple[list[Linear], dict]:
-    """The follow rows of every gap-piece vertex that is an UNKNOWN (not in
-    ``fixed``), and the report: rows, vertices bound, conflicts (each with
-    both neighbours and their levels).  ``part_stations`` (the cut's, by
-    part ref) narrows a part's bounds to its own group's rings and the lot
-    rows to road+apron parts (module docstring); ``declared`` in the report
-    lists every bound so refused.  ``behind_step``: the roles no follower
-    follows across (R1) — floor cells bind nothing, a wall void its rim."""
-    faces = planar.faces
-    gap = [f for f in faces.values() if is_gap_ref(f.ref)]
-    rep: dict = {"rows": 0, "conflicts": [], "declared": []}
-    if not gap:
-        return [], rep
-    part_of = _part_of_vertex(planar, gap) if part_stations else {}
-    own_rings = _OwnRings()
-    piece_cap = role_cap(law, gap[0].role)
-    cap_p = float(piece_cap.longitudinal) if piece_cap else 0.0
-    reach, reach_pad = reach_m(law), reach_m(law, pad=True)
-    V = planar.vertices
-    # owner RULINGS 2026-10-20d (round 3 D4 (b)): a piece never follows a
-    # road's DROP edge (``model/planar.drop_edges``), nor does a
-    # lot take its level across one — the low side keeps its own ground
-    rings = standing_rings(planar, law, fixed, cap_p,
-                           lambda f: is_gap_ref(f.ref), behind_step)
-    if rings is None:
-        return [], rep
-    tree = STRtree(rings.lines)
-    drop_tree = STRtree(rings.drops) if rings.drops is not None else None
-    rows: list[Linear] = []
-    todo = sorted({v for f in gap for v in _vertices(planar, f)}
-                  - set(fixed))
-    pts = shapely.points([V[v].xy for v in todo])
-    near = 0
-    for i, v in enumerate(todo):
-        best = rings.bounds(pts[i], reach, reach_pad, tree, drop_tree)
-        near += bool(best) or _in_reach(tree, pts[i], reach, reach_pad, rings)
-        ps = part_stations.get(part_of.get(v, "")) if part_stations else None
-        if ps is not None:
-            for name in sorted(best):
-                if not own_rings.allows(ps, name, best[name][3]):
-                    rep["declared"].append({"v": v, "ring": name,
-                                            "z": round(best.pop(name)[1], 3)})
-        if not best:
+class Contact(_t.NamedTuple):
+    """ONE CONTACT ACROSS THE STAND-OFF: vertex ``v`` of pavement face
+    ``face`` against face ``other``'s nearest point, ``t`` along its edge
+    ``(a, b)``, bound within ``cap x d`` (``d`` from the set-back beside a pad)."""
+
+    v: int
+    face: int
+    other: int
+    a: int
+    b: int
+    t: float
+    d: float
+    cap: float
+
+
+def connected_pavement(planar: PlanarMap, law: Law) -> tuple[list, list, list]:
+    """``(the pack pieces, the lots, the roads)`` of the map: the groundside
+    pavement stage 2 solves as one surface (a later stage's own cells --
+    a ramp foot's run-out, a car lot -- are none)."""
+    from ..model.planar import is_car_lot_ref, runout_faces
+    from .groundside import groundside_face_roles
+    from .roads import road_family_roles
+    later = {f.id for f in runout_faces(planar)}
+    roads_r, side = frozenset(road_family_roles(law)), frozenset(groundside_face_roles(law))
+    pieces, lots, roads = [], [], []
+    for f in sorted(planar.faces.values(), key=lambda q: q.id):
+        if f.id in later or is_car_lot_ref(f.ref) or is_bank_ref(f.ref):
             continue
-        rows.append(bound_row(v, V[v].xy, best, rep["conflicts"], GEN, RULING))
+        if is_gap_ref(f.ref):
+            pieces.append(f)
+        elif f.role in roads_r:
+            roads.append(f)
+        elif f.role in side and not is_rigid_role(law, f.role):
+            lots.append(f)
+    return pieces, lots, roads
+
+
+def _wall_tree(planar: PlanarMap) -> STRtree:
+    """The declared walls' lines (``road_terrace['wall']``)."""
+    walls = (getattr(planar, "road_terrace", None) or {}).get("wall") or {}
+    return STRtree([shapely.make_valid(shapely.Polygon(r["line"]))
+                    for _k, r in sorted(walls.items()) if len(r.get("line") or ()) >= 4])
+
+
+class _Rims:
+    """The ring edges of ``faces``, asked for the contacts of a vertex: the
+    nearest edge per ``key(face)`` within ``reach``, never a drop edge, never
+    across a wall and never across a ``through`` pavement carrying both: a road's
+    far kerb is the road's own surface, bound by the road's own rows, and the
+    lot beyond it is met through the road."""
+
+    def __init__(self, planar: PlanarMap, law: Law, faces, walls: STRtree,
+                 reach: float, setback: float, key, through=()) -> None:
+        from ..model.planar import drop_edges
+        self.V, self.reach, self.setback, self.walls = planar.vertices, reach, setback, walls
+        self.cap = {f.id: cap_of(law, f.role) for f in faces}
+        self.key = {f.id: key(f) for f in faces}
+        self.drops = drop_edges(planar)
+        self.own, self.ends = [], []
+        for f in faces:
+            for e in sorted(_edges(f)):
+                self.own.append(f.id)
+                self.ends.append((planar.edges[e].a, planar.edges[e].b))
+        self.lines = shapely.linestrings(
+            [[self.V[a].xy, self.V[b].xy] for a, b in self.ends]) if self.ends else []
+        self.tree = STRtree(self.lines)
+        self.through = frozenset(through)
+
+    def _one_sheet(self, v: int, at: _t.Iterable[int]) -> bool:
+        """Does one pavement carry the vertex and the ends ``at`` it meets?"""
+        near = self.through.intersection(self.V[v].incident_faces)
+        for q in at:
+            near = near.intersection(self.V[q].incident_faces) if near else near
+        return bool(near)
+
+    def contacts(self, todo: _t.Sequence[tuple[int, int]], caps: _t.Mapping[int, float],
+                 of: _t.Mapping[int, _t.AbstractSet]) -> _t.Iterator[Contact]:
+        """The contacts of every ``(vertex, its face)`` of ``todo`` with the
+        rings whose key is not in ``of[vertex]`` (the faces carrying it)."""
+        if not todo or not self.ends:
+            return
+        pts = shapely.points([self.V[v].xy for v, _f in todo])
+        pi, li = self.tree.query(pts, predicate="dwithin", distance=self.reach)
+        dist = shapely.distance(pts[pi], [self.lines[k] for k in li.tolist()])
+        along = shapely.line_locate_point([self.lines[k] for k in li.tolist()], pts[pi],
+                                          normalized=True)
+        best: dict[tuple[int, _t.Any], tuple[float, int]] = {}
+        for i, k, d, t in zip(pi.tolist(), li.tolist(), dist.tolist(), along.tolist()):
+            a, b = self.ends[k]
+            if self.through and self._one_sheet(
+                    todo[i][0], ([a] if t < 1.0 else []) + ([b] if t > 0.0 else [])):
+                continue
+            at = (i, self.key[self.own[k]])
+            if at[1] not in of[todo[i][0]] and (at not in best or (d, k) < best[at]):
+                best[at] = (d, k)
+        for (i, _key), (d, k) in sorted(best.items(), key=lambda q: (q[0][0], q[1][1])):
+            (v, face), (a, b) = todo[i], self.ends[k]
+            if frozenset((a, b)) in self.drops or (d > 0.0 and len(self.walls.query(
+                    shapely.shortest_line(pts[i], self.lines[k]), predicate="intersects"))):
+                continue
+            t = float(shapely.line_locate_point(self.lines[k], pts[i], normalized=True))
+            cap = self.cap[self.own[k]] or caps[face]
+            yield Contact(v, face, self.own[k], a, b, t, max(0.0, d - self.setback),
+                          min(caps[face], cap))
+
+
+def cap_of(law: Law, role: str) -> float:
+    """The role's own longitudinal cap, 0 without one (a pad)."""
+    c = role_cap(law, role)
+    return float(c.longitudinal) if c and c.longitudinal else 0.0
+
+
+class SideRoad:
+    """THE ROAD THAT SERVES A PIECE OR A LOT AT ONE CONTACT: the nearest road
+    ribbon among those the face touches (a shared rim, or across the stand-off)."""
+
+    def __init__(self, planar: PlanarMap, roads) -> None:
+        self.V, self.pm = planar.vertices, planar
+        self.road = {f.id: f for f in roads}
+        self.touched: dict[int, set[int]] = {}
+        self._plan: dict[int, _t.Any] = {}
+
+    def at(self, v: int, face: int):
+        """The road face serving ``face`` at ``v``, ``None`` where no road touches it."""
+        pt = shapely.Point(self.V[v].xy)
+        got = min(sorted(self.touched.get(face) or ()), default=None,
+                  key=lambda j: float(shapely.distance(self._of(j), pt)))
+        return None if got is None else self.road[got]
+
+    def _of(self, j: int):
+        if j not in self._plan:
+            f = self.road[j]
+            self._plan[j] = shapely.make_valid(shapely.Polygon(
+                [self.V[u].xy for u in self.pm.ring_vertices(f.ring)],
+                [[self.V[u].xy for u in self.pm.ring_vertices(h)] for h in f.holes]))
+        return self._plan[j]
+
+
+def contact_rows(planar: PlanarMap, law: Law, fixed: _t.Mapping[int, float],
+                 enters: _t.Callable[[_t.Any, str], bool],
+                 behind_step: BehindStep | None = None,
+                 free: _t.Container[str] = ()) -> tuple[list[Linear], dict]:
+    """THE ROWS OF THE CONNECTED PAVEMENT (module docstring) and the report:
+    ``meets`` the pavement|pavement :class:`Contact`s, ``holds`` ``(vertex,
+    level, allowance, holder)`` per fixed holder touched, ``touches`` /
+    ``alongside`` the :class:`Contact`s with a pad it touches or passes,
+    ``welds`` those of ``touches`` with a pad block of ``free``.
+    ``fixed``: the levels of stage 1 and of the pads of record;
+    ``enters(road face, pad block)``: the touch reader's answer
+    (``airport/pad_exits.road_touch``).  A contact with a
+    pad neither in ``fixed`` nor ``free`` takes no row."""
+    pieces, lots, roads = connected_pavement(planar, law)
+    sheet, net = [*pieces, *lots], [*pieces, *lots, *roads]
+    rep: dict = {"meets": [], "holds": [], "touches": [], "alongside": [], "welds": []}
+    if not net:
+        return [], rep
+    F, walls = planar.faces, _wall_tree(planar)
+    caps = {f.id: cap_of(law, f.role) for f in net}
+    pads = [f for f in F.values() if is_rigid_role(law, f.role)
+            and not (is_bank_ref(f.ref) or is_group_pad_ref(f.ref))]
+    of: dict[int, set] = {}
+    for f in net:
+        for v in _vertices(planar, f):
+            of.setdefault(v, set()).add(f.id)
+    for f in pads:
+        for v in _vertices(planar, f):
+            of.setdefault(v, set()).add(pad_block(f.ref))
+    road_ids = {f.id for f in roads}
+    knife = float(law.tables.structures.building_pad.groundside_cutback_m) + snap_margin_m(law)
+    on_sheet = sorted({(v, f.id) for f in sheet for v in _vertices(planar, f)})
+    # the pavement with itself: from the sheet's vertices against every ring,
+    # from the roads' against the sheet's
+    pave = _Rims(planar, law, net, walls, reach_m(law), 0.0, lambda f: f.id, caps)
+    side = _Rims(planar, law, sheet, walls, reach_m(law), 0.0, lambda f: f.id, caps)
+    meets = [*pave.contacts(on_sheet, caps, of),
+             *side.contacts(sorted({(v, f.id) for f in roads for v in _vertices(planar, f)}),
+                            caps, of)]
+    serve = SideRoad(planar, roads)
+    for v, f in on_sheet:
+        serve.touched.setdefault(f, set()).update(road_ids.intersection(
+            q for q in of[v] if isinstance(q, int)))
+    for c in meets:
+        for f, j in ((c.face, c.other), (c.other, c.face)):
+            if j in road_ids and f not in road_ids:
+                serve.touched.setdefault(f, set()).add(j)
+    rows: list[Linear] = []
+    seen: set[tuple] = set()
+    for c in meets:
+        terms = _meeting_terms(c)
+        if all(v in fixed for v, _w in terms) or (c.v, c.a, c.b) in seen:
+            continue
+        seen.add((c.v, c.a, c.b))
+        src = (f"face:{c.face}", str(F[c.face].ref), str(F[c.other].ref))
+        allow = c.cap * c.d
+        rows.append(Linear(terms, -allow, allow, Source(GEN, MEETS_RULING, src)))
+        rep["meets"].append(c)
+    holds: dict[int, dict[str, tuple]] = {}
+    rims = _Rims(planar, law, pads, walls, reach_m(law, pad=True), knife,
+                 lambda f: pad_block(f.ref))
+    for c in rims.contacts(on_sheet, caps, of):
+        road = serve.at(c.v, c.face)
+        ref = str(F[c.other].ref)
+        touch = road is None or enters(road, pad_block(ref))
+        rep["touches" if touch else "alongside"].append(c)
+        if touch and pad_block(ref) in free:
+            rep["welds"].append(c)
+        elif touch and c.a in fixed and c.b in fixed and c.v not in fixed:
+            holds.setdefault(c.v, {})[f"{F[c.other].role}:{ref.split('#')[0]}"] = (
+                c.d, (1.0 - c.t) * fixed[c.a] + c.t * fixed[c.b], c.cap * c.d, None)
+    rep["welds"] += _road_ends(rims, roads, planar, caps, of, enters, free, fixed)
+    for c in rep["welds"]:
+        allow = c.cap * c.d
+        rows.append(Linear(_meeting_terms(c), -allow, allow, Source(
+            GEN, MEETS_RULING, (f"face:{c.face}", str(F[c.face].ref), str(F[c.other].ref)))))
+    _standing_holds(planar, law, fixed, on_sheet, caps, {f.id for f in (*net, *pads)},
+                    behind_step, holds)
+    for v, best in sorted(holds.items()):
+        rep["holds"] += [(v, z, allow, name) for name, (_d, z, allow, _at) in sorted(best.items())]
+        lo, hi = (max(z - a for _d, z, a, _p in best.values()),
+                  min(z + a for _d, z, a, _p in best.values()))
+        # two holders the stand-off cannot join keep a row each: the conflict
+        # is named by the feasibility check, never split between them
+        for part in ([best] if lo <= hi else [{n: b} for n, b in sorted(best.items())]):
+            rows.append(bound_row(v, planar.vertices[v].xy, part, [], GEN, RULING))
     rep["rows"] = len(rows)
-    rep["vertices_in_reach"] = near
-    lot_rows, rep["lot_targets"] = _lot_rows(
-        planar, [f for f in gap if _takes_lot_rows(f, part_stations)], fixed,
-        rings.lines, rings.meta, rings.road_i,
-        float(piece_cap.transverse) if piece_cap else 0.0, rings.drops)
-    rep["lot_rows"] = len(lot_rows)
-    return [*rows, *lot_rows], rep
+    return rows, rep
 
 
-def _in_reach(tree: STRtree, pt, reach: float, reach_pad: float,
-              rings: _StandingRings) -> bool:
-    """Whether any ring line stands within its reach of ``pt`` (the
-    report's ``vertices_in_reach``, the own rim included)."""
-    for k in tree.query(pt, predicate="dwithin", distance=max(reach, reach_pad)).tolist():
-        if rings.meta[k][4] or float(shapely.distance(rings.lines[k], pt)) <= reach:
-            return True
-    return False
+def _road_ends(rims: _Rims, roads, planar: PlanarMap, caps, of, enters,
+               free: _t.Container[str], fixed: _t.Container[int]) -> list[Contact]:
+    """The nearest contact of every road with each ``free`` pad block it
+    enters and shares no rim vertex with."""
+    on = {f.id: _vertices(planar, f) for f in roads}
+    best: dict[tuple[int, str], Contact] = {}
+    for c in rims.contacts(sorted((v, i) for i, vs in on.items() for v in vs), caps, of):
+        block = pad_block(planar.faces[c.other].ref)
+        if block not in free or c.v in fixed or not enters(planar.faces[c.face], block) \
+                or any(block in of[v] for v in on[c.face]):
+            continue
+        at = (c.face, block)
+        if at not in best or (c.d, c.v) < (best[at].d, best[at].v):
+            best[at] = c
+    return [c for _at, c in sorted(best.items())]
+
+
+def _meeting_terms(c: Contact) -> tuple[tuple[int, float], ...]:
+    """``z_v`` less the other ring's level at the foot."""
+    return ((c.v, 1.0), *((u, -w) for u, w in ((c.a, 1.0 - c.t), (c.b, c.t)) if w > 1e-9))
+
+
+def _standing_holds(planar: PlanarMap, law: Law, fixed, on_sheet, caps, skip,
+                    behind_step, holds: dict) -> None:
+    """The bounds of every other fixed ring -- airside pavement and ground, a
+    structure's rim -- on the sheet's unknowns, into ``holds``."""
+    from ..model.planar import is_car_lot_ref, runout_faces
+    later = {f.id for f in runout_faces(planar)}
+    by_cap: dict[float, list[int]] = {}
+    for v, f in on_sheet:
+        if v not in fixed:
+            by_cap.setdefault(caps[f], []).append(v)
+    reach, reach_pad = reach_m(law), reach_m(law, pad=True)
+    for cap, vs in sorted(by_cap.items(), reverse=True):      # the stricter cap last
+        rings = standing_rings(planar, law, fixed, cap, lambda f: f.id in skip or f.id in later
+                               or is_car_lot_ref(f.ref) or is_group_pad_ref(f.ref), behind_step)
+        if rings is None:
+            continue
+        tree = STRtree(rings.lines)
+        drops = STRtree(rings.drops) if rings.drops is not None else None
+        for v in sorted(set(vs)):
+            got = rings.bounds(shapely.Point(planar.vertices[v].xy), reach, reach_pad,
+                               tree, drops)
+            if got:
+                holds.setdefault(v, {}).update(got)
 
 
 def bound_row(v: int, xy, best: _t.Mapping[str, tuple], conflicts: list,
@@ -341,57 +493,3 @@ def bound_row(v: int, xy, best: _t.Mapping[str, tuple], conflicts: list,
             "lower": hi_n, "lower_m": round(best[hi_n][1], 3)})
         lo, hi = hi, lo
     return Linear(((v, 1.0),), lo, hi, Source(gen, ruling, (lo_n, hi_n)))
-
-
-def _takes_lot_rows(face, part_stations) -> bool:
-    """A ``lot`` part — with the cut's stations in hand, one that meets
-    roads and aprons alone (Q-G)."""
-    if gap_part_kind(face.ref) != "lot":
-        return False
-    if part_stations is None:
-        return True
-    ps = part_stations.get(str(face.ref).split("#")[0])
-    return ps is not None and ps.lot_rows
-
-
-def _lot_rows(planar: PlanarMap, lots, fixed, lines, meta, road_i: list[int],
-              c_t: float, drops=None) -> tuple[list[Linear], dict[int, float]]:
-    """THE LOT'S ROWS (module docstring): ``|z_v - L(v)| <= cT x d_R(v)`` on
-    every unknown vertex of the ``lots`` (the lot parts that take them), ``L`` the level of the nearest
-    standing road at its nearest point and ``d_R`` the distance to it.
-    ``(rows, {vertex: L})``.  A vertex whose nearest road edge is a DROP
-    (``drops``, owner RULINGS 2026-10-20d round 3 D4) takes none: the lot
-    below the drop keeps its own ground, and never the level of the next
-    road edge along (MEASURED HECA lane l1088c: lot vertices 1.6 m off the
-    drop stood 1.5 m over their DEM, held to the road's level beyond it)."""
-    if not lots or not road_i:
-        return [], {}
-    V = planar.vertices
-    todo = sorted({v for f in lots for v in _vertices(planar, f)} - set(fixed))
-    if not todo:
-        return [], {}
-    roads = lines[road_i]
-    pts = shapely.points([V[v].xy for v in todo])
-    pi, ri = STRtree(roads).query_nearest(pts, all_matches=False)
-    d_drop: dict[int, float] = {}
-    if drops is not None and len(drops):
-        di, dk = STRtree(drops).query_nearest(pts, all_matches=False)
-        d_drop = {int(i): float(shapely.distance(drops[k], pts[i]))
-                  for i, k in zip(di.tolist(), dk.tolist(), strict=True)}
-    rows: list[Linear] = []
-    target: dict[int, float] = {}
-    for i, k in sorted(zip(pi.tolist(), ri.tolist())):
-        name, za, zb, _cap, _pad = meta[road_i[k]]
-        line = roads[k]
-        length = float(shapely.length(line))
-        t = float(shapely.line_locate_point(line, pts[i])) / length if length else 0.0
-        level = (1.0 - t) * za + t * zb
-        d_r = float(shapely.distance(line, pts[i]))
-        allow = c_t * d_r
-        v = todo[i]
-        if v in target or d_drop.get(i, float("inf")) < d_r:
-            continue
-        target[v] = level
-        rows.append(Linear(((v, 1.0),), level - allow, level + allow,
-                           Source(GEN, LOT_RULING, (name,))))
-    return rows, target

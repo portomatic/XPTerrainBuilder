@@ -508,12 +508,9 @@ SIDECAR_EVIDENCE_KEYS: Tuple[str, ...] = (
     # here so "did this patch ship with vertices outside their band?" is
     # answerable from the artifacts instead of only from a pytest run.
     "band_excess",
-    # spec §55 (4) THE GAP PIECES' PARTS (owner RULINGS 2026-10-04u / 06d,
-    # ``pipeline/publication.gap_pieces``): per part of a cut gap piece its
-    # ref, kind, area, level groups, stations by class and the stations the
-    # floors merged.  EVIDENCE: the census judges the emitted parts by the
-    # ordinary families; a part-aware reader names a merged-sliver step
-    # from this record instead of re-deriving the cut.
+    # the pack pavement pieces (``pipeline/publication.gap_pieces``): per piece
+    # its ref, class and area.  EVIDENCE: the census judges the pieces by the
+    # ordinary families.
     "gap_pieces",
     # spec §63 (3) Rule T (owner RULINGS 2026-10-09j, sidecar ``pad_touch``,
     # ``pipeline/publication.pad_touch``): per pad the groundside cells

@@ -98,12 +98,10 @@ def test_a_road_meeting_a_lot_end_on_or_crossing_open_ground_stays_road():
 
 
 def test_the_lot_strip_stands_in_the_first_stage(law):
-    """A lot is solved with the lots (stage 1), never as a last-stage pad
-    road: ``gap_free`` keeps the strip and drops the pad roads."""
+    """A lot's strip is solved with the lots, as every road of a pad is: no
+    cell of them waits for the last stage."""
     mine = _mint(law, _way(WAY), [PAD], [LOT])
     cells = tuple(Cell(i, role, ref, tuple(p.exterior.coords)[:-1], (), None, None,
                        "groundside", role, ev) for i, (role, ref, p, ev) in enumerate(mine))
-    base = gap_free(Classification(cells, (), {}, ()))
-    kept = {c.ref for c in base.cells}
-    assert "lot0#road0" in kept
-    assert not any(c.evidence.get("pad_road") for c in base.cells)
+    assert "lot0#road0" in {c.ref for c in cells}
+    assert gap_free(Classification(cells, (), {}, ())) is None

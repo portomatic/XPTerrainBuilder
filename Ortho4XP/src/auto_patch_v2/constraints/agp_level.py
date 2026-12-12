@@ -28,7 +28,7 @@ from ..law import Law
 from ..model.agp_group import AgpGroup, group_of_input
 from ..model.planar import PlanarMap
 
-__all__ = ["REPORT_KEY", "datum_rewrite", "final_zero", "published_groups",
+__all__ = ["REPORT_KEY", "datum_rewrite", "final_zero", "pad_deltas", "published_groups",
            "stack_zero"]
 
 #: the stage-2 report's key (``DesignReport.reach_seed[REPORT_KEY]``)
@@ -65,7 +65,7 @@ def datum_rewrite(planar: PlanarMap, law: Law, cs: _t.Any,
     "moved": n}}}``."""
     groups = [g for g in getattr(planar, "agp_groups", ()) or () if g.governor]
     rep: dict[str, dict] = {}
-    delta: dict[str, float] = _pad_deltas(planar, law, levels, rep)
+    delta: dict[str, float] = pad_deltas(planar, law, levels, rep)
     if not groups:
         linears, bands = _ramp_rewrite(planar, law, cs.linears, cs.bands, delta, rep)
         if not any(v.get("ramp_moved") for v in rep.values()):
@@ -110,7 +110,7 @@ def datum_rewrite(planar: PlanarMap, law: Law, cs: _t.Any,
     return _dc.replace(cs, bands=bands, pins=pins, linears=linears), {"groups": rep}
 
 
-def _pad_deltas(planar, law, levels: _t.Mapping[int, float], rep: dict) -> dict[str, float]:
+def pad_deltas(planar, law, levels: _t.Mapping[int, float], rep: dict) -> dict[str, float]:
     """RULINGS 2026-12-11c (1): ``{pad seed id: delta}`` of every pad of
     record's block (``model/level_pads``) -- its stage-1 level at its datum
     column less its ``datum_pred`` (the level its exits' ramps were seeded

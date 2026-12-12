@@ -24,10 +24,12 @@ from ..law.tables import family, role_cap, role_side
 from ..model.airport import Airport
 from ..model.constraints import Diff, Row, Source
 from ..model.planar import PlanarMap
-from .geometry import chords_outside, long_axis, pair_is_transverse
+from .geometry import chords_outside, face_cover, long_axis, pair_is_transverse, pairs_outside
 from .precedence import view
+from .road_kerb import kerb_pairs, road_edges
 
 __all__ = ["road_within_shape", "road_family_roles", "road_law_caps", "lot_chords_outside",
+           "cross_sections_outside",
            "hole_pairs", "ring_pairs",
            "road_pair_reading", "one_ribbon_m", "RIBBON_RULING",
            "NOT_A_PAIR", "NO_FRAME", "road_pair_side", "stage_one_vertices",
@@ -299,7 +301,7 @@ def road_within_shape(planar: PlanarMap, law: Law, airport: Airport
                               "ring_edge": 0, "ribbon_follower": 0,
                               "ribbon_airside_pair": 0,
                               "airside_pair": 0, "weld_follower": 0,
-                              "hole_pair": 0, "outside_face": 0})
+                              "hole_pair": 0, "outside_face": 0, "road_kerb": 0})
     for k in stats:
         stats[k] = 0
     min_deg = law.tables.common.road_transverse_axis_min_deg
@@ -323,6 +325,8 @@ def road_within_shape(planar: PlanarMap, law: Law, airport: Airport
     # groundside classes without a cross-section axis: all pairs at the
     # role's longitudinal cap (parking_lot: owner 2026-09-04j, 5 %)
     roles = tuple(roads) + ("groundside_pavement", "parking_lot")
+    kerbs = road_edges((f.ref, cyc) for f in vw.faces_of_role(tuple(roads))
+                       for cyc in (vw.rings[f.id], *vw.holes[f.id]))
     for f in vw.faces_of_role(roles):
         cap = role_cap(law, f.role)
         if cap is None:
@@ -352,7 +356,12 @@ def road_within_shape(planar: PlanarMap, law: Law, airport: Airport
             pairs, n_out = ring_pairs([vw.xy[v] for v in cyc], min_d,
                                       outside if cyc is ring else ())
             stats["outside_face"] += n_out
+            led = kerb_pairs(cyc, kerbs) if f.role not in roads else ()
+            across: list[tuple[int, int, int]] = []     # (row, i, j)
             for i, j, d in pairs:
+                if (i, j) in led:           # the road's own kerb
+                    stats["road_kerb"] += 1
+                    continue
                 a, b = cyc[i], cyc[j]
                 # §37 (7): the ROUTE reading where the map carries the
                 # road's own frame; the chord law where it does not
@@ -403,10 +412,14 @@ def road_within_shape(planar: PlanarMap, law: Law, airport: Airport
                             continue
                         if air_a or air_b:
                             stats["ribbon_follower"] += 1
+                            if transverse:
+                                across.append((len(rows), i, j))
                             rows.append(Diff(a, b, bound / d, d,
                                              src_ribbon,
                                              follows=(b if air_a else a,)))
                             continue
+                    if transverse:
+                        across.append((len(rows), i, j))
                     _mint(a, b, bound / d, d,
                           src_t if transverse else src_l)
                     continue
@@ -414,9 +427,20 @@ def road_within_shape(planar: PlanarMap, law: Law, airport: Airport
                 (ax_, ay_), (bx_, by_) = vw.xy[a], vw.xy[b]
                 if axis is not None and pair_is_transverse(
                         axis, bx_ - ax_, by_ - ay_, min_deg):
+                    across.append((len(rows), i, j))
                     _mint(a, b, cap_t, d, src_t)
                 else:
                     _mint(a, b, cap_l, d, src_l)
+            if cyc is ring:
+                off = cross_sections_outside(
+                    [vw.xy[v] for v in cyc], [[vw.xy[v] for v in h] for h in vw.holes[f.id]],
+                    [(i, j) for _k, i, j in across
+                     if not (cyc[i] in air and cyc[j] in air)], law)   # stage 1's own pair stands
+                gone = {k for k, i, j in across if (i, j) in off}
+                if gone:
+                    k0 = min(gone)
+                    stats["outside_face"] += len(gone)
+                    rows[k0:] = [r for k, r in enumerate(rows[k0:], k0) if k not in gone]
         if f.role not in roads:
             for a, b, d in hole_pairs(vw.xy, ring, vw.holes[f.id], min_d):
                 stats["hole_pair"] += 1
@@ -469,6 +493,27 @@ def lot_chords_outside(role: str, xy: _t.Sequence[tuple[float, float]],
         return set()
     return set(chords_outside(xy, holes, snap_margin_m(law),
                               float(law.tables.emit.identity.min_distinct_spacing_m)))
+
+
+def cross_sections_outside(xy: _t.Sequence[tuple[float, float]],
+                           holes: _t.Sequence[_t.Sequence[tuple[float, float]]],
+                           pairs: _t.Iterable[tuple[int, int]], law: Law
+                           ) -> set[tuple[int, int]]:
+    """THE ROAD'S CROSS-SECTIONS THAT LEAVE ITS FACE (the lots' rule above,
+    on the road family): of the index ``pairs`` of the outer ring ``xy`` a
+    reader took as CROSS-SECTIONS, the non-adjacent ones whose chord crosses
+    a hole or the exterior.  A road's section runs across its own pavement;
+    a chord from one arm of a forked pack page to the other does not, and at
+    2 % it holds the two arms level.  ONE predicate for the generator, the
+    verify stage and the census.  MEASURED (HECA, pack pages): 1,960 such
+    rows over 25 m, the longest 355 m."""
+    from ..law.tables import snap_margin_m
+    n = len(xy)
+    far = [(i, j) for i, j in pairs if abs(i - j) not in (1, n - 1)]
+    cover = face_cover(xy, holes, snap_margin_m(law)) if far else None
+    if cover is None:
+        return set()
+    return set(pairs_outside(cover, xy, [i for i, _j in far], [j for _i, j in far]))
 
 
 def hole_pairs(xy: _t.Mapping[int, tuple[float, float]],

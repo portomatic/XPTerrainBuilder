@@ -4,6 +4,8 @@ planar consumer that must not see it (the zone claim: "with the runway held
 at zero")."""
 from __future__ import annotations
 
+import dataclasses as dc
+
 from shapely.geometry import box
 
 from auto_patch_v2.classify.roles import Cell, is_late_cell
@@ -30,7 +32,6 @@ def test_a_gap_apron_ref_is_no_gap_piece_and_is_not_late():
     assert not mp.is_gap_ref(ref) and not mp.is_late_ref(ref)
     assert not mp.is_gap_apron_ref("gap:3") and not mp.is_gap_apron_ref("pav3")
     assert not mp.is_gap_apron_ref(None)
-    assert mp.gap_part_kind(ref) is None and not mp.gap_step_part(ref)
     # a stage-1 cell: never dropped from the ribbon-free / gap-free maps
     assert not is_late_cell(_cell(0, "apron", ref, box(0, 0, 1, 1)))
 
@@ -389,19 +390,17 @@ def test_the_class_table_read_on_a_real_map():
 
 # ── S5: the sidecar's ``gap_pieces`` carries both kinds (§59 (4) row 17) ──
 
-def test_gap_pieces_publishes_the_apron_parts_beside_the_cut_parts():
+def test_gap_pieces_publishes_the_apron_parts_beside_the_pieces():
     from auto_patch_v2.pipeline.publication import gap_pieces
     out, _s, _n = _mint([box(0, 50, 12, 150)], [_cell(0, "apron", "pav1", APRON)])
     cells = [_cell(0, "apron", "pav1", APRON),
              Cell(1, out[0][0], out[0][1], _ring(out[0][2]), (), None, None,
                   "airside", out[0][3], out[0][4])]
-    cut = {"pieces": [{"ref": "gap:1", "groups": 1, "knives": 0, "stations": {"road": 2},
-                       "conflicts_merged": [],
-                       "parts": [{"ref": "gap:1/lot", "kind": "lot", "m2": 310.0}]}]}
-    got = gap_pieces(cut, cells)
-    assert [(r["ref"], r["kind"]) for r in got] == [("gap:1/lot", "lot"), ("gapapron:0", "apron")]
-    assert got[1] == {"ref": "gapapron:0", "kind": "apron", "m2": 1200.0, "gap_ref": "gap:0",
+    cells.append(dc.replace(cells[1], id=2, role="parking_lot", ref="gap:1",
+                            evidence={"area_m2": 310.0}))
+    got = gap_pieces(cells)
+    assert got[1] == {"ref": "gap:1", "kind": "lot", "m2": 310.0}
+    assert got[0] == {"ref": "gapapron:0", "kind": "apron", "m2": 1200.0, "gap_ref": "gap:0",
                       "apron_shared_m": 14.0, "airside_edge_m": 14.0, "road_evidence": False}
-    # no last stage ran (every touching piece is apron): the apron records alone
-    assert gap_pieces(None, cells) == got[1:]
-    assert gap_pieces(cut) == got[:1] and gap_pieces(None, cells[:1]) == []
+    assert gap_pieces([dc.replace(cells[2], role="groundside_pavement")])[0]["kind"] == "road"
+    assert gap_pieces(cells[:1]) == []
