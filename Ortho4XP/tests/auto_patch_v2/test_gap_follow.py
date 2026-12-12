@@ -2,7 +2,7 @@
 12h / 12j / 12n): a pavement vertex within reach of a FIXED holder is bound to
 its level at the tighter cap, from the set-back beside a pad; a pad binds only
 the pavement a road enters it through or no road touches; two pavements meet
-two-way across the stand-off, a dead-end stub leads one-way; two holders that
+two-way across the stand-off; two holders that
 disagree keep a row each; a declared step's far side binds nothing."""
 from __future__ import annotations
 
@@ -26,9 +26,9 @@ def _none(_road, _block) -> bool:
     return False
 
 
-def _rows(pm, fixed, enters=_all, stubs=frozenset(), **kw):
+def _rows(pm, fixed, enters=_all, **kw):
     """``contact_rows`` and, by vertex, its one-term rows."""
-    rows, rep = gf.contact_rows(pm, LAW, fixed, enters, stubs, **kw)
+    rows, rep = gf.contact_rows(pm, LAW, fixed, enters, **kw)
     one: dict = {}
     for r in rows:
         if len(r.terms) == 1:
@@ -128,16 +128,6 @@ def test_two_lots_meet_through_the_narrow_road_between_them_never_across_it():
     east = ("parking_lot", "dsf:pol1", (1, 4, 5, 2))
     west = ("groundside_pavement", "gap:7", (6, 0, 3, 7))
     assert _rows(_pm(coords, [road, east, west]), {})[1]["meets"] == []
-
-
-def test_a_dead_end_stub_leads_the_pavement_beside_it():
-    """12h: the stub keeps its terrain; the row is the pavement's alone."""
-    from auto_patch_v2.law.tables import design
-    pm = _pm(COORDS, [("service_road", "small_roads:-7", (0, 1, 2, 3)), PIECE])
-    rows, _rep, _one = _rows(pm, {}, stubs=frozenset(range(4)))
-    assert rows and all(r.source.ruling == gf.STUB_RULING for r in rows)
-    assert all(set(r.follows) <= {4, 5, 6, 7} and r.follows for r in rows)
-    assert ruling_head(rows[0]) in design(LAW).one_way_rulings
 
 
 # a pad (0..3), the piece (4..7) 2 m east of it, a road (5, 8, 9, 6) beyond,

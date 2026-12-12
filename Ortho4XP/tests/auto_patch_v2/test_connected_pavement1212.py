@@ -11,12 +11,15 @@ from auto_patch_v2.airport.pad_exits import road_touch
 from auto_patch_v2.classify.roles import Classification
 from auto_patch_v2.constraints import generate
 from auto_patch_v2.constraints.gap_follow import MEETS_RULING, RULING, reach_m
-from auto_patch_v2.constraints.road_ramp import RULING as RAMP
+from auto_patch_v2.constraints.pad_road_reach import pavement_windows
+from auto_patch_v2.constraints.road_ramp import RULING as RAMP, RULING_CEILING
 from auto_patch_v2.law import Law
 from auto_patch_v2.model.airport import OsmWay
 from auto_patch_v2.model.constraints import ConstraintSet
 from auto_patch_v2.pipeline import connected_pavement as CP
 from auto_patch_v2.planar.build import build
+from auto_patch_v2.solve.design import solve_design
+from auto_patch_v2.solve.design_roles import airside_stage_vertices, one_way_rulings
 from shapely.geometry import box
 from tests.auto_patch_v2.test_one_solve_closing1212 import GROUND, _cell, _Dem, _ramped
 from tests.auto_patch_v2.test_v2roadramp import _airport, _cells
@@ -29,9 +32,11 @@ def law():
     return Law.for_airport("ZZZZ")
 
 
-def _world(law, cells, ways):
-    airport, r = _airport(law, _Dem())
-    airport = _dc.replace(airport, osm_ways=tuple(
+def _world(law, cells, ways, dem=None):
+    airport, r = _airport(law, dem or _Dem())
+    (rw,) = airport.runways
+    airport = _dc.replace(airport, runways=(_dc.replace(rw, ends=tuple(
+        _dc.replace(e, threshold_elev_m=GROUND) for e in rw.ends)),), osm_ways=tuple(
         OsmWay(-k, "airport_small_roads", tuple(pts), False, {"highway": "service"})
         for k, pts in ways.items()))
     pm, _st = build(airport, Classification((_cells(r)[0], *(
@@ -47,6 +52,7 @@ def _of(pm, ref):
 
 def _join(law, airport, pm, levels):
     cs = generate(pm, law, airport)[0]
+    levels = {**{v: pm.vertices[v].dem_z for v in airside_stage_vertices(pm, law)}, **levels}
     got, _lots, rep = CP.join_pavement(pm, law, airport, cs, levels)
     return got, rep, {r.terms[0][0]: r.hi for r in got.linears
                       if r.source.ruling == RAMP and len(r.terms) == 1}
@@ -110,23 +116,102 @@ def test_two_levels_the_run_cannot_join_are_named_and_none_is_split(law, dz, joi
         assert r["grade"] > law.tables.common.road_max_grade and 0.0 < r["short_m"] < dz
 
 
-def test_a_dead_end_stub_is_read_off_its_free_end_and_leads_the_piece_beside_it(law):
-    """12h: way 3 leaves the through road and ends free; the piece beside it
-    stands off it.  Its ribbon is the stub's, the through road's is not, and
-    every row of their contact is the piece's alone."""
-    ways = {1: ((110.0, 240.0), (110.0, 500.0), (110.0, 620.0)), 3: ((110.0, 500.0), (200.0, 500.0))}
-    airport, pm = _world(law, [("service_road", "small_roads:-1", box(106, 240, 114, 620)),
-                               ("service_road", "small_roads:-3", box(114, 496, 200, 504)),
-                               ("groundside_pavement", "gap:0", box(140, 505.5, 180, 540))], ways)
+def _tied_one_way(law, cs, fixed):
+    """The lagged one-way rows whose leader a chain of two-way hard rows ties
+    back to their follower: the lag of such a row never settles."""
+    from auto_patch_v2.pipeline.stage_one_map import row_vertices
+    from auto_patch_v2.solve.design_roles import hard_rulings, one_way_rulings, ruling_head
+    heads, lagged, up = hard_rulings(law), one_way_rulings(law), {}
+
+    def root(v):
+        while up.setdefault(v, v) != v:
+            v = up[v]
+        return v
+    one = []
+    for r in (*cs.diffs, *cs.linears):
+        head, vs = ruling_head(r), [v for v in row_vertices(r) if v not in fixed]
+        if r.follows is not None and head in lagged:
+            one.append((r, vs))
+        elif head in heads and r.follows is None:
+            for a, b in zip(vs, vs[1:]):
+                up[root(a)] = root(b)
+    out = []
+    for r, vs in one:
+        led = {r.follows} if isinstance(r.follows, int) else set(r.follows)
+        if {root(v) for v in vs if v not in led} & {root(v) for v in vs if v in led}:
+            out.append(r)
+    return out
+
+
+STUB_WAYS = {1: ((110.0, 240.0), (110.0, 500.0), (110.0, 620.0)), 3: ((110.0, 500.0), (200.0, 500.0))}
+
+
+def _stub(law, dem=None):
+    """Way 3 leaves the through road and ends free; a piece shares its far
+    rim, so the two hang on one network."""
+    return _world(law, [("service_road", "small_roads:-1", box(106, 240, 114, 620)),
+                        ("service_road", "small_roads:-3", box(114, 496, 200, 504)),
+                        ("groundside_pavement", "gap:0", box(114, 505.5, 180, 540))], STUB_WAYS, dem)
+
+
+def test_a_dead_end_stub_stands_at_its_terrain_and_no_row_lags_on_it(law):
+    """12h: the stub's vertices, not the through road's, take their ceiling as
+    a floor too, 0.5 m either side of the terrain target; the contact is the
+    two-way one and no lagged row is tied back to its own leader."""
+    airport, pm = _stub(law)
     touch = road_touch(pm, law, airport, reach_m(law, pad=True))
     assert touch.enters == {} and touch.mapped == {-1, -3}
     beside = {v for v in _of(pm, "small_roads:-3") if 130.0 < pm.vertices[v].xy[0] < 190.0}
     assert beside and beside <= touch.stubs
-    got, rep, _target = _join(law, airport, pm, {})
+    got, rep, target = _join(law, airport, pm, {})
     side = [r for r in got.linears if r.source.generator == "gap_follow"]
-    assert side and not [r for r in side if r.source.ruling == MEETS_RULING]
-    assert all(set(r.follows) <= _of(pm, "gap:0") for r in side)
-    assert rep["lifted"] == {}
+    assert side and all(r.source.ruling == MEETS_RULING and r.follows is None for r in side)
+    bands = {r.v: r for r in got.bands if r.source.ruling == RULING_CEILING}
+    assert beside <= set(bands)
+    for v, r in bands.items():
+        assert r.hi == pytest.approx(target[v] + 0.5)
+        assert r.lo == (pytest.approx(target[v] - 0.5) if v in touch.stubs else None)
+    assert rep["lifted"] == {} and _tied_one_way(law, got, rep["fixed"]) == []
+
+
+def test_the_lag_twin_fails_on_a_leader_that_depends_on_its_follower(law):
+    """The row the stubs had: follower the piece, leader the stub, and the
+    road and the piece's other contacts tie the two (HECA: 139 of 139)."""
+    airport, pm = _stub(law)
+    got, rep, _target = _join(law, airport, pm, {})
+    stubs = road_touch(pm, law, airport, reach_m(law, pad=True)).stubs
+    (head, *_rest) = sorted(one_way_rulings(law))
+    lag = [_dc.replace(r, source=_dc.replace(r.source, ruling=head),
+                       follows=tuple(v for v, _w in r.terms if v not in stubs))
+           for r in got.linears if r.source.ruling == MEETS_RULING
+           and 0 < sum(v in stubs for v, _w in r.terms) < len(r.terms)]
+    assert lag
+    assert _tied_one_way(law, ConstraintSet.from_rows([*got.rows(), *lag]), rep["fixed"]) == lag
+
+
+def test_a_level_reaches_a_stub_by_its_road_alone(law):
+    """The piece beside the stub held 4 m up: without the stubs named its level
+    reaches every vertex beside the piece, with them none."""
+    airport, pm = _stub(law)
+    _got, rep, _target = _join(law, airport, pm, {})
+    v = max(_of(pm, "gap:0"), key=lambda q: pm.vertices[q].xy)
+    held = {"meets": rep["meets"], "holds": [(v, GROUND + 4.0, 0.1, "x")]}
+    beside = {u for u in rep["stubs"] if 130.0 < pm.vertices[u].xy[0] < 180.0 and pm.vertices[u].xy[1] > 500.0}
+    through, alone = (pavement_windows(pm, law, {}, held, stubs=q)
+                      for q in (frozenset(), rep["stubs"]))
+    assert beside and beside <= set(through) and not beside & set(alone)
+
+
+def test_roads_and_pieces_on_sloping_ground_stay_on_it(law):
+    """No pad: the through road, the stub and the piece, on a 4 % slope across
+    them, solved as one network stand on their terrain."""
+    airport, pm = _stub(law, dem=_Dem(grade=0.04))
+    cs = generate(pm, law, airport)[0]
+    sol, _rep = solve_design(pm, cs, law, stage2_rewrite=lambda lv: (
+        CP.join_pavement(pm, law, airport, cs, lv)[0], {}))
+    off = {v: float(sol.z[v]) - pm.vertices[v].dem_z
+           for ref in ("small_roads:-1", "small_roads:-3", "gap:0") for v in _of(pm, ref)}
+    assert off and max(map(abs, off.values())) <= 0.2
 
 
 def test_the_road_that_enters_a_pad_is_no_stub_whatever_its_other_end(law):

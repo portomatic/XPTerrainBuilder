@@ -793,6 +793,7 @@ _SHARED: tuple[str, ...] = (
     "auto_patch_v2.constraints.resa_cross_fall",
     "auto_patch_v2.constraints.riser",
     "auto_patch_v2.constraints.road_bridge_ceiling",
+    "auto_patch_v2.constraints.road_kerb",
     "auto_patch_v2.constraints.road_ramp",
     "auto_patch_v2.constraints.roads",
     "auto_patch_v2.constraints.route_work",

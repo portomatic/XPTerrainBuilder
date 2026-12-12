@@ -26,6 +26,7 @@ from ..model.constraints import Diff, Row, Source
 from ..model.planar import PlanarMap
 from .geometry import chords_outside, long_axis, pair_is_transverse
 from .precedence import view
+from .road_kerb import kerb_pairs, road_edges
 
 __all__ = ["road_within_shape", "road_family_roles", "road_law_caps", "lot_chords_outside",
            "hole_pairs", "ring_pairs",
@@ -299,7 +300,7 @@ def road_within_shape(planar: PlanarMap, law: Law, airport: Airport
                               "ring_edge": 0, "ribbon_follower": 0,
                               "ribbon_airside_pair": 0,
                               "airside_pair": 0, "weld_follower": 0,
-                              "hole_pair": 0, "outside_face": 0})
+                              "hole_pair": 0, "outside_face": 0, "road_kerb": 0})
     for k in stats:
         stats[k] = 0
     min_deg = law.tables.common.road_transverse_axis_min_deg
@@ -323,6 +324,8 @@ def road_within_shape(planar: PlanarMap, law: Law, airport: Airport
     # groundside classes without a cross-section axis: all pairs at the
     # role's longitudinal cap (parking_lot: owner 2026-09-04j, 5 %)
     roles = tuple(roads) + ("groundside_pavement", "parking_lot")
+    kerbs = road_edges((f.ref, cyc) for f in vw.faces_of_role(tuple(roads))
+                       for cyc in (vw.rings[f.id], *vw.holes[f.id]))
     for f in vw.faces_of_role(roles):
         cap = role_cap(law, f.role)
         if cap is None:
@@ -352,7 +355,11 @@ def road_within_shape(planar: PlanarMap, law: Law, airport: Airport
             pairs, n_out = ring_pairs([vw.xy[v] for v in cyc], min_d,
                                       outside if cyc is ring else ())
             stats["outside_face"] += n_out
+            led = kerb_pairs(cyc, kerbs) if f.role not in roads else ()
             for i, j, d in pairs:
+                if (i, j) in led:           # the road's own kerb
+                    stats["road_kerb"] += 1
+                    continue
                 a, b = cyc[i], cyc[j]
                 # §37 (7): the ROUTE reading where the map carries the
                 # road's own frame; the chord law where it does not

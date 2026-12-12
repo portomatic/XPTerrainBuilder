@@ -22,8 +22,11 @@ here, the one generator of that relation:
   listed.
 * ROAD, LOT OR PIECE AGAINST THE OTHER, both unknown: the same bound between
   the vertex and the other ring's nearest point, TWO-WAY -- the surfaces meet.
-  Against a DEAD-END STUB (12h) it is one-way: the stub keeps its terrain and
-  the pavement beside it follows.
+  Beside a DEAD-END STUB (12h) too: the stub's own floor and ceiling at its
+  terrain (``road_ramp.raise_targets``) outrank the contact, so the pavement
+  follows.  Never a one-way row: the stub hangs on the road network the
+  pavement hangs on too, its leader depends on its follower and the lag runs
+  away (HECA: 139 rows, 21 m a round).
 
 Never a contact: across a declared wall's line (``road_terrace['wall']``) or
 the ring's DROP edge (``model/planar.drop_edges``); the cells BEHIND a declared
@@ -47,14 +50,13 @@ from ..model.planar import (PlanarMap, face_edge_ids as _edges,
                             face_vertex_set as _vertices, is_bank_ref, is_gap_ref,
                             is_group_pad_ref, pad_block)
 
-__all__ = ["GEN", "RULING", "MEETS_RULING", "STUB_RULING", "BehindStep", "Contact",
+__all__ = ["GEN", "RULING", "MEETS_RULING", "BehindStep", "Contact",
            "standing_rings", "bound_row", "reach_m", "connected_pavement",
            "contact_rows"]
 
 GEN = "gap_follow"
 RULING = "gap_piece follows its standing neighbour across the stand-off (owner 2026-10-04o)"
 MEETS_RULING = "connected pavement meets across the stand-off (owner 2026-12-12c)"
-STUB_RULING = "connected pavement follows a dead-end stub (owner 2026-12-12h)"
 #: a ring nearer than this is the piece's OWN rim (the apron it welds to)
 _OWN_RIM_M = 0.3
 
@@ -336,7 +338,6 @@ class SideRoad:
 
 def contact_rows(planar: PlanarMap, law: Law, fixed: _t.Mapping[int, float],
                  enters: _t.Callable[[_t.Any, str], bool],
-                 stubs: _t.AbstractSet[int] = frozenset(),
                  behind_step: BehindStep | None = None) -> tuple[list[Linear], dict]:
     """THE ROWS OF THE CONNECTED PAVEMENT (module docstring) and the report:
     ``meets`` the pavement|pavement :class:`Contact`s, ``holds`` ``(vertex,
@@ -344,8 +345,7 @@ def contact_rows(planar: PlanarMap, law: Law, fixed: _t.Mapping[int, float],
     ``alongside`` the :class:`Contact`s with a pad it touches or passes.
     ``fixed``: the levels of stage 1 and of the pads of record;
     ``enters(road face, pad block)``: the touch reader's answer
-    (``airport/pad_exits.road_touch``); ``stubs``: the dead-end stubs'
-    ribbon vertices.  A contact with a pad not in ``fixed`` takes no row."""
+    (``airport/pad_exits.road_touch``).  A contact with a pad not in ``fixed`` takes no row."""
     pieces, lots, roads = connected_pavement(planar, law)
     sheet, net = [*pieces, *lots], [*pieces, *lots, *roads]
     rep: dict = {"meets": [], "holds": [], "touches": [], "alongside": []}
@@ -388,14 +388,9 @@ def contact_rows(planar: PlanarMap, law: Law, fixed: _t.Mapping[int, float],
         if not free or (c.v, c.a, c.b) in seen:
             continue
         seen.add((c.v, c.a, c.b))
-        lead = [v for v in free if v in stubs]
         src = (f"face:{c.face}", str(F[c.face].ref), str(F[c.other].ref))
         allow = c.cap * c.d
-        if lead and len(lead) < len(free):
-            rows.append(Linear(terms, -allow, allow, Source(GEN, STUB_RULING, src),
-                               follows=tuple(v for v in free if v not in stubs)))
-        elif not lead:
-            rows.append(Linear(terms, -allow, allow, Source(GEN, MEETS_RULING, src)))
+        rows.append(Linear(terms, -allow, allow, Source(GEN, MEETS_RULING, src)))
         rep["meets"].append(c)
     holds: dict[int, dict[str, tuple]] = {}
     rims = _Rims(planar, law, pads, walls, reach_m(law, pad=True), knife,

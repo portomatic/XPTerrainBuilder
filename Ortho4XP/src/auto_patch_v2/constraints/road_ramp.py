@@ -1387,13 +1387,18 @@ def row_vertex(src: Source) -> int | None:
     return int(tag[7:]) if tag.startswith("vertex:") else None
 
 
-def raise_targets(cs: ConstraintSet, lift: _t.Mapping[int, float], visual_m: float
+def raise_targets(cs: ConstraintSet, lift: _t.Mapping[int, float], visual_m: float,
+                  stubs: _t.AbstractSet[int] = frozenset()
                   ) -> tuple[ConstraintSet, dict[str, _t.Any]]:
     """``cs`` with each vertex of ``lift`` standing at least that high: its
     §37 (6) design target raised to it and its hard ceiling to ``visual_m``
-    over it, where they stand lower.  ``(set, {raised, max_raise_m, worst})``."""
+    over it, where they stand lower.  A vertex of ``stubs`` takes the ceiling's
+    row as a floor too, ``visual_m`` under its target (owner RULINGS 2026-12-12h:
+    a dead-end stub stays with the terrain): it ranks over the sheet beside it
+    and under the roads' own caps, so only the stub's road moves it further.
+    ``(set, {raised, max_raise_m, worst})``."""
     rep: dict[str, _t.Any] = {"raised": 0, "max_raise_m": 0.0, "worst": None}
-    if not lift:
+    if not lift and not stubs:
         return cs, rep
     linears = []
     for r in cs.linears:
@@ -1413,6 +1418,8 @@ def raise_targets(cs: ConstraintSet, lift: _t.Mapping[int, float], visual_m: flo
             v = row_vertex(r.source)
             if v in lift and r.hi is not None and lift[v] + visual_m > float(r.hi):
                 r = _dc.replace(r, hi=lift[v] + visual_m)
+            if v in stubs and r.hi is not None:
+                r = _dc.replace(r, lo=float(r.hi) - 2.0 * visual_m)
         bands.append(r)
     rep["max_raise_m"] = round(rep["max_raise_m"], 4)
     return _dc.replace(cs, linears=tuple(linears), bands=tuple(bands)), rep

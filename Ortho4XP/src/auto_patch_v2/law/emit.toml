@@ -969,7 +969,6 @@ hard_rulings = [
   "tunnel.mouth_depth_m",                                 # §33 (5) (Fable 2026-09-15; RULINGS 2026-09-15h): the mouth's floor is `rim - mouth_depth_m` HOWEVER its station was taken.  MEASURED soft at LEMD tunnel:-15327@0 (owner 15e item 5, "doesn't seem to be providing the right depth"): the datum equality LOST 2.17 m - floor 599.25 against its own 597.08, under a rim solving 602.16 = the DEM it is pinned at - and the census named it 32 times (`tunnel_mouth_canonical`).  A weight contest is not a law
   "gap_piece follows its standing neighbour across the stand-off",   # spec §53 (13): a Band on a piece vertex against a CONSTANT of the earlier stages (last stage only)
   "connected pavement meets across the stand-off",                    # owner RULINGS 2026-12-12c: a piece, a lot and a road beside each other are one surface, two-way (constraints/gap_follow)
-  "connected pavement follows a dead-end stub",                       # owner RULINGS 2026-12-12h: the stub keeps its terrain, the pavement beside it follows
   "rulesets.common.pavement_max_grade ceiling, connected pavement",   # a piece's own grade cap (pipeline/connected_pavement): a cut that must be falls in the piece
   "rulesets.common.road_max_grade pavement fallback, connected pavement",
   "rulesets.common.pavement_max_grade ceiling, last stage",          # spec §55 (5): the ceiling between two LAST-STAGE unknowns, widened by the terrace floor over its chord by `pipeline/stage_one_map.late_constraints` (§55 (14) Q-F: `cap + pad_terrace_floor_m / d`, the cut's own pair test; the law is the head above)
@@ -1037,7 +1036,6 @@ hard_conflict_ranks = [
    "roads.ramp_runout landing run-out at road grade",                 # #711: groundside, with the road ramp ceiling
    "gap_piece follows its standing neighbour across the stand-off",    # §53 (13): groundside, the last stage's own
    "connected pavement meets across the stand-off",                    # 12-12c: yields first (below)
-   "connected pavement follows a dead-end stub",                       # 12-12h
    "rulesets.common.pavement_max_grade ceiling, connected pavement",
    "rulesets.common.road_max_grade pavement fallback, connected pavement",
    "rulesets.common.pavement_max_grade ceiling, last stage",           # §55 (5): below the follow and lot rows — bounded by the terrace floor the cut welds
@@ -1066,7 +1064,6 @@ hard_conflict_yield_first = [
   "rulesets.taxi.longitudinal centreline",
   "gap_piece follows its standing neighbour across the stand-off",
   "connected pavement meets across the stand-off",
-  "connected pavement follows a dead-end stub",
   "rulesets.common.pavement_max_grade ceiling, connected pavement",
   "rulesets.common.road_max_grade pavement fallback, connected pavement",
 ]
@@ -1210,7 +1207,6 @@ seal_max_m      = 0.05    # THE WELD PROJECTION'S BOUND (spec §57 (3) (ii-c); s
 # outer-round value.  Two-way, the corridor rows dragged the taxiway down
 # to the ground they were meant to shape (the owner's undulation read).
 one_way_rulings = [
-  "connected pavement follows a dead-end stub",             # owner RULINGS 2026-12-12h: a dead-end road stays with the terrain, the pavement beside it follows
   "structures.building_pad storey shell datum",          # #2062 R3b A: a floor-led shell's block FOLLOWS its floor's mouth datum, never pulls it
   "structures.wing_cut floor",                            # #2099 R2: the ground beside a grouped mouth's wings FOLLOWS the mouth's seat, never pulls the deck
   "roads.groundside_road ramp from the pad",                # owner RULINGS 2026-10-13a (1) (#609): a ribbon welded to a building pad FOLLOWS the pad's rim at the design grade; the rim leads, the road never pulls it (`constraints/pad_ramp.pad_ramp_rewrite`)

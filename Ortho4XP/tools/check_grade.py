@@ -2419,6 +2419,7 @@ def iter_shape_grade_constraints(
         if _pk not in _pair_cap_map or _pcap < _pair_cap_map[_pk]:
             _pair_cap_map[_pk] = _pcap
     _SOFT_ROLES = _GG.SOFT_VISIBILITY_ROLES
+    _kerbs = _road_kerb_edges(ways, nodes)
     for w in ways:
         # DECLARED TERRAIN PLATES (spec docs/specs/
         # tunnel-trench-law-and-basin-floor-spec.md §1.2): a basin/tunnel
@@ -2787,7 +2788,8 @@ def iter_shape_grade_constraints(
         # #2099 G4 C: a LOT's chord that leaves its face is not a pair --
         # the generator's own predicate (``constraints/roads.lot_chords_outside``)
         _outside = _lot_chords_outside(
-            role0, gs.ring, (face_holes_m or {}).get(str(w.tags.get("shapeID"))) or [])
+            role0, gs.ring, (face_holes_m or {}).get(str(w.tags.get("shapeID"))) or []
+            ) | _lot_kerb_pairs(role0, pnids, _kerbs)
         for (ka, kb, capp) in sc.edges:
             ia = idx.get(ka)
             ib = idx.get(kb)
@@ -3400,6 +3402,29 @@ def groundside_cutback_frame() -> Tuple[float, float]:
                + law.tables.emit.identity.weld_spacing_m
                + _T.snap_margin_m(law))
     return horizon, _T.groundside_ramp_max(law)
+
+
+def _road_kerb_edges(ways: List[Way], nodes) -> dict:
+    """``constraints/road_kerb.road_edges`` over the patch's road rings; empty
+    with no engine (the bare-patch CLI)."""
+    try:
+        from auto_patch_v2.constraints.road_kerb import road_edges
+    except ImportError:                                 # pragma: no cover
+        return {}
+    return road_edges(
+        (w.ref, [q for q, e in zip(w.nids[:-1], w.elevs) if q in nodes and e is not None])
+        for w in ways if law_role(w) in _ROAD_FAMILY_ROLES
+        and len(w.nids) > 1 and w.nids[0] == w.nids[-1])
+
+
+def _lot_kerb_pairs(role: str, nids, kerbs: dict) -> set:
+    """``constraints/road_kerb.kerb_pairs`` of a lot's ring: the pairs along a
+    road's kerb, which are the road's own (empty for any other role)."""
+    if not kerbs:
+        return set()
+    from auto_patch_v2.constraints.road_kerb import kerb_pairs
+    from auto_patch_v2.law.tables import LOT_ROLES
+    return kerb_pairs(nids, kerbs) if role in LOT_ROLES else set()
 
 
 def _lot_chords_outside(role: str, ring, holes) -> set:

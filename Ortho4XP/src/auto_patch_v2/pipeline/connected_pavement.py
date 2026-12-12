@@ -172,7 +172,7 @@ def join_pavement(pm, law: Law, airport, cs: ConstraintSet,
     touch = road_touch(pm, law, airport, reach_m(law, pad=True))
     enters = _entering(pm, touch)
     fixed = {**_pad_levels(pm, law, levels), **{int(v): float(z) for v, z in levels.items()}}
-    rows, rep = contact_rows(pm, law, fixed, enters, touch.stubs, BEHIND_STEP)
+    rows, rep = contact_rows(pm, law, fixed, enters, BEHIND_STEP)
     cs, rep["passing_rows_dropped"] = _drop_passing(pm, law, cs, enters)
     cs, rep["caps_under_roads"] = _ranked_under_roads(pm, cs)
     # step 4: what the pavement's contacts add to the network the base map joins
@@ -180,9 +180,9 @@ def join_pavement(pm, law: Law, airport, cs: ConstraintSet,
     heads = hard_rulings(law)
     chords = [(r.a, r.b, r.d, r.cap) for r in cs.diffs
               if r.source.generator != GEN_GS and ruling_head(r) in heads]
-    alone = pavement_windows(pm, law, fixed, None, chords)
-    whole = pavement_windows(pm, law, fixed, rep, chords)
-    built = pavement_windows(pm, law, fixed, rep, chords, road_cap=grade)
+    alone = pavement_windows(pm, law, fixed, None, chords, stubs=touch.stubs)
+    whole = pavement_windows(pm, law, fixed, rep, chords, stubs=touch.stubs)
+    built = pavement_windows(pm, law, fixed, rep, chords, grade, touch.stubs)
     visual = float(law.tables.emit.cockpit.visual_m)
     target = {next(iter(r.terms))[0]: float(r.hi) for r in cs.linears
               if r.source.ruling == RULING and len(r.terms) == 1}
@@ -195,7 +195,7 @@ def join_pavement(pm, law: Law, airport, cs: ConstraintSet,
         z = min(built[v].lo, w.hi) if w.lo > before + visual else w.lo - visual
         if z > t:
             lift[v] = z
-    cs, rep["raised"] = raise_targets(cs, lift, visual)
+    cs, rep["raised"] = raise_targets(cs, lift, visual, touch.stubs)
     target.update(lift)
     rep["lifted"] = {v: (lift[v], whole[v].lo_at) for v in lift}
     rep["windows"], rep["stubs"], rep["fixed"] = whole, touch.stubs, fixed

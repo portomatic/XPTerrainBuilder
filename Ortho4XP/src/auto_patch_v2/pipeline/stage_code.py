@@ -4508,6 +4508,17 @@ for _stage in ("late_cut", "late_solve"):
 # lallpave (RULINGS 2026-12-12a-n: the connected pavement is joined
 # between the two stages; the gap terrace, its slab weld and its stage are gone)
 for _stages, _names in (
+        ("shapes constraints.road_within_shape constraints.road_ramp "
+         "constraints.road_contact constraints.edge_deck constraints.road_coverage_join "
+         "constraints.wall_terrace constraints.transverse "
+         "constraints.junction_raw_transverse constraints.no_step_pairs "
+         "constraints.no_step_rate constraints.cross_shape_pairs "
+         "constraints.airside_sliver_pairs constraints.reach_bands constraints.zone_bands "
+         "constraints.strip_transverse constraints.landing_runout "
+         "constraints.kerb_frontage_level constraints.fill_toe_pins constraints.deck_stack "
+         "constraints.agp_plate constraints.assembly jetway_strip solve late_cut "
+         "late_solve emit verify",
+         "constraints.road_kerb"),
         ("constraints.fill_toe_pins",
          "constraints.groundside"),
         ("solve",

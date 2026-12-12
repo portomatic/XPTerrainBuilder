@@ -110,7 +110,8 @@ def network_windows(adj: Adjacency, fixed: _t.Mapping[int, float]) -> dict[int, 
 def pavement_windows(planar: PlanarMap, law: Law, fixed: _t.Mapping[int, float],
                      contacts: _t.Mapping[str, _t.Any] | None,
                      chords: _t.Iterable[tuple[int, int, float, float]] = (),
-                     road_cap: float | None = None) -> dict[int, Window]:
+                     road_cap: float | None = None,
+                     stubs: _t.AbstractSet[int] = frozenset()) -> dict[int, Window]:
     """:func:`network_windows` over THE CONNECTED GROUNDSIDE PAVEMENT (spec
     ``groundside-all-pavement-one-solve-spec-20261212.md`` 3.3): the rings of
     the roads, the lots and the pack pieces at their own cap, joined across
@@ -120,7 +121,8 @@ def pavement_windows(planar: PlanarMap, law: Law, fixed: _t.Mapping[int, float],
     roads and lots alone, as the base map joins them.  ``chords``: the hard
     grade pairs ``(a, b, d, cap)`` the solve binds, so a section's two kerbs
     and a sheet's two sides are one surface here as there.  ``road_cap``
-    bounds a road's own cap (the grade its ramps are built at)."""
+    bounds a road's own cap (the grade its ramps are built at).  ``stubs``: the
+    dead-end stubs' vertices, which only their road's own rows bind (12h)."""
     from ..model.planar import face_vertex_set
     from .gap_follow import cap_of, connected_pavement
     pieces, lots, roads = connected_pavement(planar, law)
@@ -130,6 +132,7 @@ def pavement_windows(planar: PlanarMap, law: Law, fixed: _t.Mapping[int, float],
     adj: dict[int, list[tuple[int, float, float]]] = {}
     held: dict[int, float] = {}
     on: dict[int, bool] = {}                # the network's vertices: on a road?
+    kerb = {e for f in roads for e in face_edge_ids(f)}  # the road's own (``road_kerb``)
 
     def join(a: int, b: int, d: float, cap: float) -> None:
         adj.setdefault(a, []).append((b, d, cap))
@@ -139,22 +142,29 @@ def pavement_windows(planar: PlanarMap, law: Law, fixed: _t.Mapping[int, float],
         if road_cap is not None and f.id in road_ids:
             cap = min(cap, road_cap)
         for e in face_edge_ids(f):
+            if e in kerb and f.id not in road_ids:
+                continue
             a, b = E[e].a, E[e].b
-            join(a, b, exact.dist(V[a].xy, V[b].xy), cap)
+            if f.id in road_ids or stubs.isdisjoint((a, b)):
+                join(a, b, exact.dist(V[a].xy, V[b].xy), cap)
         on.update(dict.fromkeys(face_vertex_set(planar, f), False))
     for f in roads:
         on.update(dict.fromkeys(face_vertex_set(planar, f), True))
     held.update({v: fixed[v] for v in on if v in fixed})
     for a, b, d, cap in chords:
-        if a in on and b in on:
+        if a in on and b in on and (stubs.isdisjoint((a, b)) or not road_ids.isdisjoint(
+                set(V[a].incident_faces).intersection(V[b].incident_faces))):
             join(a, b, d, min(cap, road_cap) if road_cap is not None and on[a] and on[b] else cap)
     for c in (contacts or {}).get("meets", ()):
+        if not stubs.isdisjoint((c.v, c.a, c.b)):
+            continue
         run = exact.dist(V[c.a].xy, V[c.b].xy)
         join(c.v, c.a, c.d + c.t * run, c.cap)
         join(c.v, c.b, c.d + (1.0 - c.t) * run, c.cap)
     for k, (v, z, allow, _name) in enumerate((contacts or {}).get("holds", ())):
         held[-1 - k] = float(z)
-        join(v, -1 - k, allow, 1.0)
+        if v not in stubs:
+            join(v, -1 - k, allow, 1.0)
     return network_windows(adj, held)
 
 
