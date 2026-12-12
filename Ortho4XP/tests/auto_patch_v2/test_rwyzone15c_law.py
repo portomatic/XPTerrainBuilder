@@ -283,3 +283,29 @@ def test_a_hill_ends_a_code_1_end_area_at_its_foot_on_credible_ground(icao):
     # ground rising gently (inside the climb surface's reach) keeps it too
     assert end_area_length(_Profile(20.0, -0.04), (1000.0, 0.0), (1.0, 0.0), icao, 1, "A",
                            rises=True) == pytest.approx(rsa1)
+
+
+def test_the_end_area_starts_at_a_displaced_threshold_where_the_ground_falls(faa, monkeypatch):
+    """Owner RULINGS 2026-12-12u (KBTV 19, 152 m displaced, a 91.4 m RSA):
+    ground past the end falling faster than the profile, on credible lidar,
+    measures the end area from the displaced threshold; ground inside the
+    profile, an undisplaced end and a coarse DEM keep it."""
+    from types import SimpleNamespace as NS
+    from auto_patch_v2.law.tables import runway_safety_area_length_m
+    from auto_patch_v2.model import end_area
+
+    def lens(grade, displaced, lidar=True):
+        rw = NS(id="01/19", code_number=3, code_letter="B",
+                ends=(NS(xy=(0.0, 0.0), displaced_m=0.0, approach="visual"),
+                      NS(xy=(1000.0, 0.0), displaced_m=displaced, approach="visual")))
+        monkeypatch.setattr(end_area, "lidar_credible", lambda *_a: lidar)
+        monkeypatch.setattr(end_area, "runway_status", lambda _rw: 0)
+        return end_area.end_area_lengths(NS(runways=(rw,), dem=_Profile(0.0, grade)), faa)["01/19"]
+
+    rsa = runway_safety_area_length_m(faa, 3, "B", 0)
+    assert rsa == pytest.approx(91.4)
+    assert lens(0.08, 152.0) == pytest.approx((rsa, 0.0))
+    assert lens(0.08, 60.0) == pytest.approx((rsa, rsa - 60.0))
+    assert lens(0.08, 0.0) == pytest.approx((rsa, rsa))
+    assert lens(0.02, 152.0) == pytest.approx((rsa, rsa))
+    assert lens(0.08, 152.0, lidar=False) == pytest.approx((rsa, rsa))

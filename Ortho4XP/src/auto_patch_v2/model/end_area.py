@@ -38,6 +38,15 @@ named here.  Measured (lane rwyzone15c, 2026-10-15): CYXY 14R/32L and
 14L/32R stop at 155-195 m on the escarpment; KBJC (steepest end ground
 10.5 %, no 2 m deficit) and KDEN keep their 304.8 m.
 
+FROM A DISPLACED THRESHOLD (owner RULINGS 2026-12-12u): pavement behind a
+displaced threshold may count as no stopping distance for the other
+direction, so the RSA starts at the threshold (the FAA's declared distances;
+KBTV 19: 152 m displaced, a 91.4 m RSA).  The scenery data states the
+displacement, not the declared distance, so the GROUND is the witness: on
+credible lidar, where the ground past such an end falls faster than the end
+profile allows, the RSA length is measured from the threshold
+(:func:`_falls_past_profile`); ground inside the profile keeps it.
+
 AND AT A WALLED PLATE (owner RULINGS 2026-10-27t, #1201): an end capped by a
 recognised runway-end walled plate (``Airport.walled_plates``) ends at the
 plate's inner edge — KSEA 16R / 16C / 16L at 302.8 / 298.6 / 296.3 m."""
@@ -173,6 +182,21 @@ def _inner_s_on_line(plate, origin, unit) -> float | None:
     return float(plate.inner_s)                          # pragma: no cover
 
 
+def _falls_past_profile(dem, end_xy, unit, law: Law, cn, cl, status: int,
+                        length: float) -> bool:
+    """Whether the ground on the extended centreline, within ``length`` of
+    the end, stands more than the ground visibility bar
+    (``zones.adjacent_ground.fall_skirt_min_drop_m``) below the end profile's
+    steepest lawful fall."""
+    step = float(law.tables.emit.design.edge_grid_m)
+    bar = float(law.tables.zones.adjacent_ground.fall_skirt_min_drop_m)
+    prof = runway_end_profile(law, cn, cl, status)
+    z0 = float(dem.z(*end_xy))
+    return any(z0 - prof.fall_m(i * step)
+               - float(dem.z(end_xy[0] + unit[0] * i * step, end_xy[1] + unit[1] * i * step)) > bar
+               for i in range(1, int(length // step) + 1))
+
+
 def end_area_lengths(airport: Airport, law: Law) -> dict[str, tuple[float, float]]:
     """``{runway id: (past ends[0], past ends[1])}`` — each end area's
     length from the runway END (module docstring)."""
@@ -181,7 +205,7 @@ def end_area_lengths(airport: Airport, law: Law) -> dict[str, tuple[float, float
     plates = tuple(getattr(airport, "walled_plates", ()) or ())
     # a RISE is read only on credible fine ground (2026-11-25b (1), #2276):
     # a coarse DEM's hill beyond an end is not evidence enough to keep it
-    rises = lidar_credible(airport, law)
+    lidar = lidar_credible(airport, law)
     for rw in airport.runways:
         a, b = rw.ends[0].xy, rw.ends[1].xy
         L = math.hypot(b[0] - a[0], b[1] - a[1])
@@ -190,8 +214,17 @@ def end_area_lengths(airport: Airport, law: Law) -> dict[str, tuple[float, float
         ux, uy = (b[0] - a[0]) / L, (b[1] - a[1]) / L
         cn, cl, ins = rw.code_number, rw.code_letter, runway_status(rw)
         cap = {p.end: p for p in plates if p.runway == rw.id}
-        out[rw.id] = (_end_length(dem, a, (-ux, -uy), law, cn, cl, ins, cap.get(0), rises),
-                      _end_length(dem, b, (ux, uy), law, cn, cl, ins, cap.get(1), rises))
+        rsa = runway_safety_area_length_m(law, cn, cl, ins)
+        lens = []
+        for k, (xy, unit) in enumerate(((a, (-ux, -uy)), (b, (ux, uy)))):
+            n = _end_length(dem, xy, unit, law, cn, cl, ins, cap.get(k), lidar)
+            # RULINGS 2026-12-12u: measured from a displaced threshold
+            disp = float(rw.ends[k].displaced_m or 0.0)
+            if disp > 0.0 and lidar and dem is not None \
+                    and _falls_past_profile(dem, xy, unit, law, cn, cl, ins, n):
+                n = min(n, max(0.0, rsa - disp))
+            lens.append(n)
+        out[rw.id] = (lens[0], lens[1])
     # owner RULINGS 2026-10-27t (#1201): A RUNWAY SAFETY AREA ENDS AT A
     # RECOGNISED WALLED PLATE'S INNER EDGE (``airport/walled_plate``)
     for p in plates:
