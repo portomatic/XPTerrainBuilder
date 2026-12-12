@@ -241,30 +241,36 @@ def extend_graded_roads(cl, airport, law: Law, rules: Rules, pm, z) -> tuple[_t.
     return out
 
 
-def _run_over(line, s0: float, s1: float, forward: bool, d: float, level: float, dem,
+#: A road ramps from each of these: ``(metres come, the level it left)``.
+Runs = tuple[tuple[float, float], ...]
+
+
+def _run_over(line, s0: float, s1: float, forward: bool, runs: Runs, dem,
               grade: float, step: float, beside: _t.Callable[[Point], tuple[float, float] | None]
-              ) -> tuple[tuple[float, float] | None, float, float]:
-    """A run that has come ``d`` metres from where it stood at ``level``,
-    walked over the piece ``[s0, s1]`` of ``line`` (from ``s0`` if
-    ``forward``), read every ``step``: ``(the part it needs until its ramp at
-    ``grade`` meets the ground, metres, level)`` -- ``None`` for the part when
-    it crosses the whole piece unmet.  ``beside(point)`` is ``(metres, level)``
-    of the solved surface the road passes there (a pad, another road): where
-    that is nearer than what the run came from, the road ramps from it
-    (``constraints/pad_ramp``: the nearest standing vertex leads)."""
+              ) -> tuple[tuple[float, float] | None, Runs]:
+    """A road walked over the piece ``[s0, s1]`` of ``line`` (from ``s0`` if
+    ``forward``) with its ``runs`` -- the exit it left, then the last solved
+    surface it passed -- read every ``step``: ``(the part it needs until a ramp
+    at ``grade`` from EACH meets the ground, the runs there)``; ``None`` for
+    the part when it crosses the whole piece unmet.  ``beside(point)`` is
+    ``(metres, level)`` of the solved surface the road passes there (a pad,
+    another road): the road ramps from it too (``constraints/pad_ramp``: the
+    nearest standing vertex leads).  It never ENDS the exit's own run (MEASURED
+    KPHX ``-5150``: 2 m up, passing a road on its ground 6 m short of it)."""
     n = max(1, math.ceil((s1 - s0) / step))
     at = 0.0
     for k in range(1, n + 1):
         t = min(s1 - s0, k * step)
         s = s0 + t if forward else s1 - t
-        d, at = d + (t - at), t
+        runs, at = tuple((d + (t - at), z) for d, z in runs), t
         p = line.interpolate(s)
         near = beside(p)
-        if near is not None and near[0] < d:
-            d, level = near
-        if abs(float(dem.z(p.x, p.y)) - level) <= grade * d:
-            return ((s0, s) if forward else (s, s1)), d, level
-    return None, d, level
+        if near is not None and near[0] < runs[-1][0]:
+            runs = (runs[0], near)
+        ground = float(dem.z(p.x, p.y))
+        if all(abs(ground - z) <= grade * d for d, z in runs):
+            return ((s0, s) if forward else (s, s1)), runs
+    return None, runs
 
 
 def _report() -> dict:
@@ -322,7 +328,7 @@ def _run_on(cl, airport, law: Law, rules: Rules, rep: dict,
     best: dict[tuple, float] = {}
     best_key: dict[tuple, tuple[float, float]] = {}
     ends_ok: set[tuple] = set()
-    stands: dict[tuple, float] = {}          # the level a node's run came from
+    stands: dict[tuple, Runs] = {}           # what the road at a node ramps from
     for n in sorted(adj):
         zs = road_levels(Point(n))
         if not zs:
@@ -336,7 +342,7 @@ def _run_on(cl, airport, law: Law, rules: Rules, rep: dict,
         best_key[n] = (0.0, -off / g)
         heap.append((0.0, n, off / g))       # the run this exit's ramp needs
         ends_ok.add(n)
-        stands[n] = max(zs, key=lambda z: abs(ground - z))
+        stands[n] = ((0.0, max(zs, key=lambda z: abs(ground - z))),)
     rep["exits"] = len(heap)
     seeds = {n for _d, n, _need in heap}
     heapq.heapify(heap)
@@ -370,18 +376,18 @@ def _run_on(cl, airport, law: Law, rules: Rules, rep: dict,
             if passes is not None and (i, s0, s1, *sorted((n, m))) in pieces:
                 continue                     # the way it came
             if passes is not None:
-                met, nd, level = _run_over(
+                met, runs = _run_over(
                     ways[i][1], s0, s1, _key(*ways[i][1].interpolate(s0).coords[0]) == n,
-                    d, stands[n], dem, g, hw, passes)
+                    stands[n], dem, g, hw, passes)
                 if met is not None:
                     rep["run_complete"] += 1
                     far = (i, *met)
                     ends_ok.add(far)
                     pieces.add((i, *met, n, far))
                     continue
-                need_m, zs = float("inf"), []
+                nd, need_m, zs = runs[0][0], float("inf"), []
             else:
-                nd, need_m, level = d + (s1 - s0), need, stands[n]
+                nd, need_m, runs = d + (s1 - s0), need, stands[n]
                 zs = pads_beside(i, s0, s1)
             if zs:       # welded to that pad: the run starts again from it
                 ground = float(dem.z(*m))
@@ -396,7 +402,7 @@ def _run_on(cl, airport, law: Law, rules: Rules, rep: dict,
             if (nd, -need_m) < best_key.get(m, (float("inf"), 0.0)):
                 best_key[m] = (nd, -need_m)
                 best[m] = nd
-                stands[m] = level
+                stands[m] = runs
                 heapq.heappush(heap, (nd, m, need_m))
     kept = _prune_dead_ends(pieces, ends_ok)
     rep["dead_end_pieces"] = len(pieces) - len(kept)

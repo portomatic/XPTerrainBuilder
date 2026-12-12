@@ -137,3 +137,19 @@ def test_the_run_starts_again_from_a_pad_it_passes(law):
     new = [c for c in out.cells if c.evidence.get("pad_exit")]
     assert rep["run_complete"] == 1
     assert 368.0 <= max(x for c in new for x, _y in c.ring) <= 382.0
+
+
+def test_passing_a_road_on_its_ground_does_not_end_the_run(law):
+    """KPHX ``-5150``: 2 m up, the run passes beside a road that stands on its
+    ground; it still has to come down to it, so it is walked on."""
+    airport, cl, _pm = _base(law, [THROUGH])
+    low = Cell(2, "service_road", "small_roads:-3", _rect(308.0, 101.0, 316.0, 140.0), (), None,
+               None, "groundside", "service_road", {"osm_ribbon": 1.0})
+    cl = dc.replace(cl, cells=(*cl.cells, low))
+    pm = build(airport, cl, law)[0]
+    up = {v for f in pm.faces.values() if f.ref == "small_roads:-1" for v in pm.ring_vertices(f.ring)}
+    z = {v: 702.0 if v in up else 700.0 for v in pm.vertices}
+    out, rep = extend_graded_roads(cl, airport, law, load_rules(), pm, z)
+    new = [c for c in out.cells if c.evidence.get("pad_exit")]
+    assert rep["run_complete"] == 1
+    assert max(x for c in new for x, _y in c.ring) >= 338.0
