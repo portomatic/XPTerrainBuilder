@@ -45,8 +45,66 @@ RELEASE_SLACK = 1e-3
 #: the ruling head of the cross-fall rows, which the release never touches
 _TRANSVERSE = "road_cross_section"
 
-__all__ = ["pad_road_reach", "pad_grade_release", "RELEASE_SLACK",
-           "free_standing_pads", "pad_shifts", "shift_pads"]
+__all__ = ["pad_road_reach", "pad_grade_release", "RELEASE_SLACK", "Adjacency", "Window",
+           "free_standing_pads", "network_windows", "pad_shifts", "shift_pads"]
+
+#: ``vertex -> [(neighbour, length m, cap)]``: a network's own edges
+Adjacency = _t.Mapping[int, _t.Sequence[tuple[int, float, float]]]
+
+
+class Window(_t.NamedTuple):
+    """The levels one vertex of a capped network may take between the fixed
+    levels around it: ``lo`` from ``lo_at`` (the holder vertex that raises
+    it most, ``lo_run`` metres along the network), ``hi`` from ``hi_at``.
+    ``lo > hi`` is THE PROOF that no surface inside the caps joins the two
+    holders (spec ``groundside-all-pavement-one-solve-spec-20261212.md``
+    3.3)."""
+
+    lo: float
+    hi: float
+    lo_at: int
+    hi_at: int
+    lo_run: float
+    hi_run: float
+
+    @property
+    def short_m(self) -> float:
+        """By how much the two holders miss each other (<= 0: they join)."""
+        return self.lo - self.hi
+
+
+def _walk(adj: Adjacency, start: _t.Mapping[int, float], ends: _t.Container[int]
+          ) -> dict[int, tuple[float, int, float]]:
+    """``{vertex: (cost, its source, metres walked)}``: the cheapest way
+    from the ``start`` vertices (each at its own cost) along ``adj``, an
+    edge costing cap x length; nothing is walked THROUGH one of ``ends``."""
+    best = {v: (float(c), v, 0.0) for v, c in start.items()}
+    heap = [(float(c), v) for v, c in start.items()]
+    heapq.heapify(heap)
+    while heap:
+        c, v = heapq.heappop(heap)
+        if c > best[v][0] or (v in ends and v not in start):
+            continue
+        _c, src, run = best[v]
+        for w, d, cap in adj.get(v, ()):
+            nc = c + cap * d
+            if w not in best or nc < best[w][0]:
+                best[w] = (nc, src, run + d)
+                heapq.heappush(heap, (nc, w))
+    return best
+
+
+def network_windows(adj: Adjacency, fixed: _t.Mapping[int, float]) -> dict[int, Window]:
+    """THE WINDOW OF EVERY FREE VERTEX of the capped network ``adj`` between
+    the ``fixed`` levels: ``[max(z_f - reach), min(z_f + reach)]``, the reach
+    the cap-weighted shortest way to each holder.  Two walks, one from the
+    holders' levels up, one down.  A vertex no holder reaches has none."""
+    held = {v: float(z) for v, z in fixed.items() if v in adj}
+    free = {v: [e for e in es if e[0] not in held] for v, es in adj.items()}
+    up = _walk(free, held, ())
+    down = _walk(free, {v: -z for v, z in held.items()}, ())
+    return {v: Window(-down[v][0], up[v][0], down[v][1], up[v][1], down[v][2], up[v][2])
+            for v in up if v not in held}
 
 
 def _components(faces, verts: dict[int, set[int]]) -> list[list]:
@@ -112,14 +170,14 @@ def pad_road_reach(planar: PlanarMap, law: Law, fixed: _t.Mapping[int, float]
 
     out: list[dict] = []
     for comp in _components(roads, verts):
-        adj: dict[int, list[tuple[int, float]]] = {}
+        adj: dict[int, list[tuple[int, float, float]]] = {}
         for f in comp:
             for e in face_edge_ids(f):
                 a, b = E[e].a, E[e].b
                 (ax, ay), (bx, by) = V[a].xy, V[b].xy
                 d = exact.hypot(ax - bx, ay - by)
-                adj.setdefault(a, []).append((b, d))
-                adj.setdefault(b, []).append((a, d))
+                adj.setdefault(a, []).append((b, d, 1.0))
+                adj.setdefault(b, []).append((a, d, 1.0))
         ends = {v: owner(v) for v in adj if v in fixed}
         pads: dict[str, list[int]] = {}
         for v, (pad, _n) in ends.items():
@@ -127,23 +185,10 @@ def pad_road_reach(planar: PlanarMap, law: Law, fixed: _t.Mapping[int, float]
                 pads.setdefault(pad, []).append(v)
         refs = sorted({str(f.ref) for f in comp})
         for pad, rim in sorted(pads.items()):
-            dist = {v: 0.0 for v in rim}
-            src = {v: v for v in rim}
-            heap = [(0.0, v) for v in rim]
-            heapq.heapify(heap)
-            while heap:
-                d, v = heapq.heappop(heap)
-                if d > dist[v]:
-                    continue
-                for w, dw in adj[v]:
-                    # a standing vertex ends the road: the run to it counts,
-                    # nothing is walked THROUGH it
-                    if v in ends and v not in rim:
-                        break
-                    nd = d + dw
-                    if nd < dist.get(w, float("inf")):
-                        dist[w], src[w] = nd, src[v]
-                        heapq.heappush(heap, (nd, w))
+            # a standing vertex ends the road: the run to it counts, nothing
+            # is walked THROUGH it
+            way = _walk(adj, dict.fromkeys(rim, 0.0), ends)
+            dist = {v: c for v, (c, _s, _r) in way.items()}
             worst = None
             for q, (qpad, name) in ends.items():
                 # an end nearer than the road is WIDE stands BESIDE the pad
@@ -153,7 +198,7 @@ def pad_road_reach(planar: PlanarMap, law: Law, fixed: _t.Mapping[int, float]
                 # away through the road between them, read as 161 %)
                 if qpad == pad or q not in dist or dist[q] <= wide:
                     continue
-                rise = float(fixed[q]) - float(fixed[src[q]])
+                rise = float(fixed[q]) - float(fixed[way[q][1]])
                 rem = max(0.0, abs(rise) - cap * dist[q])
                 rec = {"pad": pad, "road": refs, "far": name, "far_v": int(q),
                        "faces": sorted(int(f.id) for f in comp),
