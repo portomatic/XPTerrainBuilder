@@ -102,15 +102,47 @@ def test_the_taxi_letter_by_width_reads_the_authority_s_table(laws):
 def test_an_unlettered_chain_takes_its_pavement_s_width(laws):
     from shapely.geometry import LineString, box
     from auto_patch_v2.classify.evidence import Chain
-    from auto_patch_v2.classify.taxi_letter import letter_chains_by_width
+    from auto_patch_v2.classify.taxi_letter import letter_chains
     pave = box(0.0, -7.5, 300.0, 7.5)                   # a 15 m taxiway
     apron = box(0.0, 100.0, 300.0, 250.0)               # an apron, 150 m deep
     chains = [Chain(0, LineString([(10, 0), (290, 0)]), (None,), frozenset(), (False, False), False),
-              Chain(1, LineString([(10, 0), (290, 0)]), ("E",), frozenset(), (False, False), False),
+              Chain(1, LineString([(10, 900), (290, 900)]), ("E",), frozenset(), (False, False), False),
               Chain(2, LineString([(10, 175), (290, 175)]), (None,), frozenset(), (False, False), False)]
-    out, counts = letter_chains_by_width(chains, pave.union(apron), laws["icao"])
+    out, counts = letter_chains(chains, pave.union(apron), laws["icao"], join_m=9.0)
     assert [c.letter for c in out] == ["C", "E", None]
-    assert counts == {"1202": 1, "width": 1, "default": 1}
+    assert counts == {"1202": 1, "continued": 0, "width": 1, "default": 1}
+
+
+def _chain(i, pts, letter=None):
+    from shapely.geometry import LineString
+    from auto_patch_v2.classify.evidence import Chain
+    return Chain(i, LineString(pts), (letter,), frozenset(), (False, False), False)
+
+
+def test_an_unlettered_taxiway_continues_the_one_it_connects_to(laws):
+    """Owner RULINGS 2026-12-12s; KBTV osm:-91: a 33 m OSM piece 8 m off a
+    class-B route read its 80 m of pavement as F.  The size runs on through a
+    second unlettered piece; a third, joined to nothing, reads its width and
+    stays at the airport's largest runway letter (12r)."""
+    from shapely.geometry import box
+    from auto_patch_v2.classify.taxi_letter import letter_chains
+    chains = [_chain(0, [(0, 0), (300, 0)], "B"), _chain(1, [(150, 8), (150, 41)]),
+              _chain(2, [(150, 41), (150, 80)]), _chain(3, [(150, 300), (150, 340)])]
+    out, counts = letter_chains(chains, box(0, -40, 300, 400).intersection(
+        box(110, -40, 155, 400)), laws["faa"], join_m=9.0, largest="E")
+    assert [c.letter for c in out] == ["B", "B", "B", "E"]
+    assert counts == {"1202": 1, "continued": 2, "width": 1, "default": 0}
+
+
+def test_a_stated_letter_wins_over_a_continued_and_a_guessed_one():
+    import dataclasses as dc
+    from auto_patch_v2.classify.taxi_letter import strongest_letter
+    b, c, f = (_chain(i, [(0, 0), (9, 0)], x) for i, x in enumerate("BCF"))
+    c, f = dc.replace(c, letter_source="continued"), dc.replace(f, letter_source="width")
+    assert strongest_letter([b, c, f]) == "B"
+    assert strongest_letter([c, f]) == "C"
+    assert strongest_letter([b, _chain(9, [(0, 0), (9, 0)], "D")]) == "D"
+    assert strongest_letter([_chain(9, [(0, 0), (9, 0)])]) is None
 
 
 def test_an_unlettered_junction_takes_the_letter_of_the_taxiways_it_joins():

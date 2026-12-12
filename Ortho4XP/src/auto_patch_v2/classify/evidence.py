@@ -58,6 +58,10 @@ class Chain:
     #: An OSM ``service=parking_aisle`` way: LOT evidence, never a road
     #: a strip is read from (owner 2026-09-04j).
     aisle: bool = False
+    #: Where ``letters`` come from (``classify/taxi_letter``): ``"1202"`` the
+    #: route's own width class, ``"continued"`` a connected taxiway's,
+    #: ``"width"`` guessed from the pavement.
+    letter_source: str = "1202"
 
     @property
     def letter(self) -> str | None:
@@ -359,11 +363,14 @@ def build_evidence(airport: Airport, rules: Rules,
         for c in taxi_chains]
     taxi_chains += _osm_taxiways(airport, taxi_chains, pavement_union,
                                  runway_union, rules, len(taxi_chains) + len(truck_chains))
-    # a chain whose 1202 route states no width class is lettered by its
-    # pavement's own width (master 2026-10-16, regL3 round 2)
-    from .taxi_letter import letter_chains_by_width
-    taxi_chains, letter_counts = letter_chains_by_width(taxi_chains, pavement_union,
-                                                        law, runway_union)
+    # a chain whose 1202 route states no width class continues the taxiway it
+    # connects to, else is lettered by its pavement's own width, never above
+    # the airport's largest runway (owner RULINGS 2026-12-12r/s)
+    from .taxi_letter import letter_chains
+    taxi_chains, letter_counts = letter_chains(
+        taxi_chains, pavement_union, law, runway_union,
+        join_m=rules.osm_taxiways.dedup_m + rules.cells.on_tol_m,
+        largest=max((rw.code_letter for rw in airport.runways if rw.code_letter), default=None))
     road_chains = _osm_roads(airport, truck_chains, pavement_union, rules,
                              len(taxi_chains) + len(truck_chains))
     parking = parking_polys(airport)

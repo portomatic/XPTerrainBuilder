@@ -124,6 +124,7 @@ from .pad_touch import (EVIDENCE_KEY, HELD_KEY, STRIP_KEY, WELD_KEY, dem_step_m,
                         is_held_step, is_touching, part_evidence,
                         touch_distances)
 from .rules import Rules, load_rules
+from .taxi_letter import letter_faces_by_neighbour, strongest_letter
 from .throat import split_throats
 from .sources import (SourceRecord, apron_union, classify_sources, network_ways,
                       object_body_cuts)
@@ -679,8 +680,7 @@ def _classify(airport: Airport, law: Law, rules: Rules, cache,
             stats["arm_roads"] = stats.get("arm_roads", 0) + 1
         letter = None
         if role in TAXI_FAMILY:
-            ls = [c.letter for c in taxi if c.letter]
-            letter = max(ls, key=_LETTERS.find) if ls else None
+            letter = strongest_letter(taxi)
         named_src = src_of.get(ref)
         if role in ("apron", "service_junction") and not taxi and named_src is not None \
                 and named_src.taxi_name and not _holds_startup(face, start_tree):
@@ -970,10 +970,9 @@ def _classify(airport: Airport, law: Law, rules: Rules, cache,
                                     letters=[c.code_letter for c in cells
                                              if c.role in TAXI_FAMILY]))
     # ── the taxiway letter where the 1202 route states none: the chains
-    # were lettered by their pavement width (``build_evidence``); a face no
+    # were lettered by ``build_evidence``; a face no
     # lettered chain reaches takes its lettered neighbours' (master
     # 2026-10-16, regL3 round 2)
-    from .taxi_letter import letter_faces_by_neighbour
     stats.update({f"taxi_chains_{k}": v for k, v in ev.taxi_letter_sources.items()})
     stats.update({f"taxi_faces_{k}": v for k, v in
                   letter_faces_by_neighbour(final, TAXI_FAMILY).items()})
@@ -1788,8 +1787,7 @@ def _junction_letter(part: Polygon, touching: list[Chain], through: list[Chain],
         if c.line.intersection(near).length >= rules.cells.min_shared_m:
             crossing[c.id] = c
     if crossing:
-        ls = [c.letter for c in crossing.values() if c.letter]
-        return (max(ls, key=_LETTERS.find) if ls else None), len(crossing)
+        return strongest_letter(crossing.values()), len(crossing)
     best: tuple[float, Chain] | None = None
     for c in through:
         d = c.line.distance(part)
