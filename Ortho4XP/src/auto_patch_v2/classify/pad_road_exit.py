@@ -227,8 +227,10 @@ def extend_graded_roads(cl, airport, law: Law, rules: Rules, pm, z) -> tuple[_t.
 
     def beside(p: Point) -> tuple[float, float] | None:
         """The solved surface whose edge the road's ribbon at ``p`` touches,
-        the metres off the ribbon's own edge."""
-        got = nearest(to_all, p, hw + weld_m)
+        the metres off the ribbon's own edge.  Read out to the ribbon's
+        CORNER, where the road turns (MEASURED LGAV ``-987``: its bend
+        welded to a road 2 m lower, 5.3 m off the axis)."""
+        got = nearest(to_all, p, math.sqrt(2.0) * hw + weld_m)
         return None if got is None else (max(0.0, got[0] - hw), got[1])
     out = _run_on(cl, airport, law, rules, rep, road_levels,
                   unary_union([cover, *(Polygon(c.ring, c.holes) for c in cl.cells)]),
