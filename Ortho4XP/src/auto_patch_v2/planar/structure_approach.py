@@ -702,6 +702,10 @@ class FieldRegion:
         self._corridor_tree = (STRtree([Polygon(r) for r in rings])
                                if rings else None)
         self.band = band
+        self.neighbours = [(code, Polygon(r)) for code, rings in
+                           getattr(airport, "neighbours", ()) or () for r in rings]
+        self._own = [Polygon(b.outer) for b in getattr(airport, "boundaries", ()) or ()
+                     if len(b.outer) >= 3] if self.neighbours else []
         brings = list(band.rings()) if band is not None else []
         self._band_tree = (STRtree([Polygon(r) for r in brings])
                            if brings else None)
@@ -712,6 +716,15 @@ class FieldRegion:
         runway inside §29 (7)'s lateral band."""
         return self.on_cover(geom) or self.in_corridor(geom) or \
             self.in_band(geom)
+
+    def foreign(self, pt) -> str | None:
+        """The airport whose ground the mouth ``pt`` stands in: off this
+        airport's cover and outside its boundary, inside the other's
+        (``airport/neighbour_ground``; RULINGS 2026-12-12v)."""
+        code = next((c for c, p in self.neighbours if p.covers(pt)), None)
+        if code is None or self.on_cover(pt) or any(p.covers(pt) for p in self._own):
+            return None
+        return code
 
     def in_band(self, geom) -> bool:
         """§29 (7) THE RUNWAY LATERAL BAND alone (Fable 2026-09-13; owner
@@ -895,6 +908,15 @@ def mouths(bores: list[Bore], osm: list[OsmWay], law: Law, reach_m: float,
                 cand.append((m, True, 0.0))
                 continue
             pt = Point(end)
+            other = on_field.foreign(pt)
+            if other is not None:
+                # that airport digs it or leaves it; not ours to judge
+                why = (f"bore {'+'.join(str(i) for i in wids)}: its end at {end[0]:.0f},"
+                       f"{end[1]:.0f} stands on {other}'s ground, off this airport's cover "
+                       f"— {other}'s tunnel, never dug here (RULINGS 2026-12-12v)")
+                no_portal.append(why)
+                unopened[id(b), k] = (OFF_FIELD, None, why)
+                continue
             reach = LineString(path) if len(path) >= 2 else pt
             held = on_field.holds(pt) or on_field.holds(reach)
             cand.append((m, held, min(on_field.distance_m(pt),

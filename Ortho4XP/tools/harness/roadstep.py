@@ -29,10 +29,15 @@ meet (owner 2026-12-12: "we want to solve all the groundside pavement").
 "where needed to bring roads smoothly to the base terrain with no steps")
 lists every place a mapped road LEAVES the patch more than the bar off the
 base terrain UNDER THAT POINT (:func:`edge_rows`) -- never the ground's own
-fall over the sample step, and never only the worst of a road."""
+fall over the sample step, and never only the worst of a road.
+
+A patch that lies in a tile's folder is read WITH the other airports'
+patches there (:func:`tile_patches`): the mesh takes the nodes of them all.
+A replay's ``--emit`` folder holds one, so it says nothing of a neighbour."""
 from __future__ import annotations
 
 import argparse
+import glob
 import json
 import os
 import sys
@@ -87,6 +92,27 @@ def ramp_rings(pf) -> list:
     return out
 
 
+def tile_patches(patch: str) -> list[str]:
+    """The OTHER airports' patches of the tile ``patch`` is laid on (its
+    folder's ``*_auto.patch.osm``): the mesh takes the nodes of them all
+    (RULINGS 2026-12-12v site 5: HEAZ's patch dug two 7-9 m pits in HECA's
+    pad, and HECA's patch alone read no step there)."""
+    me = os.path.realpath(patch)
+    return sorted(p for p in glob.glob(os.path.join(os.path.dirname(me), "*_auto.patch.osm"))
+                  if os.path.realpath(p) != me)
+
+
+def _on_the_tile(z, lat: float, lon: float, others):
+    """The height the tile draws where this patch reads ``z``: another
+    patch's face there that says otherwise by a step wins -- its nodes are
+    in the mesh too."""
+    for pf in others:
+        got = pf.at(lat, lon)
+        if got is not None and (z is None or abs(got[0] - z) > DR.ROAD_STEP_M):
+            return got[0]
+    return z
+
+
 def site_row(patch: str, site, osm_root: str, side: dict, decks=(), dem=None) -> dict:
     """The road layer's row for one ``(name, lat, lon, r)`` site on the
     patch surface; ``decks`` the deck plates' rings never read
@@ -94,12 +120,14 @@ def site_row(patch: str, site, osm_root: str, side: dict, decks=(), dem=None) ->
     ``(lat, lon) -> z`` (default ``patch_faces.fallback_dem``)."""
     _name, lat, lon, r = site
     pf = PatchFaces(patch, (lat, lon), r + _MARGIN_M, dem=dem, standoff=_STANDOFF_M)
+    others = [f for f in (PatchFaces(p, (lat, lon), r + _MARGIN_M, dem=pf.dem)
+                          for p in tile_patches(patch)) if f.faces]
 
     seq: list = []          # (lat, lon, read the DEM) per sample, in order
 
     def sample(x, y):
         n = len(pf.uncovered)
-        z = pf.elevation_at_or_none(y, x)
+        z = _on_the_tile(pf.elevation_at_or_none(y, x), y, x, others)
         seq.append((round(y, 6), round(x, 6), len(pf.uncovered) > n))
         return float("nan") if z is None else float(z)
     rep = DR.road_layer([site], sample, osm_root, mouths=DR.claimed_mouths(side),

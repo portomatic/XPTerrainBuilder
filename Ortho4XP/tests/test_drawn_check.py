@@ -864,3 +864,25 @@ def test_a_tunnel_way_going_under_its_ramps_end_cap_is_no_step(tmp_path, monkeyp
     assert row(False)["verdict"] == "FAIL" and row(False)["max_step_m"] == pytest.approx(7.0)
     got = row(True)
     assert got["verdict"] == "PASS" and [f["step_m"] for f in got["mouth_faces"]] == [7.0]
+
+
+def test_roadstep_reads_the_neighbour_airports_patch_of_the_tile(tmp_path, monkeypatch):
+    """HECA site 5 (RULINGS 2026-12-12v): HEAZ's patch dug a pit in HECA's
+    level pad, and HECA's patch alone read no step."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools" / "harness"))
+    import drawn_roads as DR
+    import roadstep
+    patch = _face_patch(tmp_path / "AAAA_auto.patch.osm")
+    road = ("w", "tertiary", [_ll(-140.0, 0.0), _ll(90.0, 0.0)], False)
+    monkeypatch.setattr(DR, "road_lines", lambda *_a, **_k: [road])
+    site = ("s", LAT, LON, 80.0)
+
+    def worst():
+        return roadstep.site_row(str(patch), site, "", {}, dem=lambda _la, _lo: 100.0
+                                 ).get("max_step_m", 0.0)
+    assert worst() == pytest.approx(0.0)
+    pit = _face_patch(tmp_path / "BBBB_auto.patch.osm", z=92.0).read_text(encoding="utf-8")
+    import re as _re
+    moved = _re.sub(r"lon='([0-9.]+)'", lambda m: f"lon='{float(m.group(1)) - 0.0015:.9f}'", pit)
+    (tmp_path / "BBBB_auto.patch.osm").write_text(moved, encoding="utf-8", newline="\n")
+    assert worst() == pytest.approx(8.0)
