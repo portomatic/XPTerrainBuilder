@@ -277,7 +277,11 @@ def wide_place_reach(planar: PlanarMap, law: Law, fixed: _t.Mapping[int, float],
     that joins them, never over ``role_cap(service_road)``; what that cannot
     join is the empty windows' report.  An empty window only narrows as the
     cap rises, and ever slower (the way is the shortest of several), so the
-    line between the two caps' readings never understates the grade.
+    line between the two caps' readings never understates the grade.  ONLY
+    WHERE NEEDED (12-12o (6)): where even the road cap leaves the window empty,
+    the place is raised only by the share of its shortfall the release closes
+    (none: no record) -- a sheet the way between its holders mostly misses
+    keeps its own cap, and the window stays listed.
     ``chords``: the pairs the windows walk, the places' own among them."""
     if not bodies:
         return []
@@ -312,7 +316,10 @@ def wide_place_reach(planar: PlanarMap, law: Law, fixed: _t.Mapping[int, float],
             s0 = own[v].short_m if v in own else 0.0
             if s0 > tol:
                 s1 = most[v].short_m if v in most else 0.0
-                need = max(need, top if s1 >= 0.0 else cap + (top - cap) * s0 / (s0 - s1))
+                gain = s0 / (s0 - s1) if s1 < 0.0 else max(0.0, s0 - s1) / s0
+                need = max(need, cap + (top - cap) * gain)
+        if need <= cap * (1.0 + RELEASE_SLACK):
+            continue
         w = own[worst[k]]
         (low, z0), (high, z1) = holder(w.hi_at), holder(w.lo_at)
         out.append({"pad": low, "road": ["wide place"], "far": high, "far_v": int(worst[k]),

@@ -966,6 +966,10 @@ def _build(icao: str, inputs: Inputs, out_dir: str | Path, config: Config | None
     for _line in door_line_failures(hard_conflict, float(
             law.tables.structures.placement.door_airside_give_m)):
         _say(f"[{icao}] {_line}", out)
+    # 12-12o (7): a sheet's shortfall a pad seat holds, named with both holders
+    from .wide_place import pad_held_lines
+    for _line in pad_held_lines(hard_conflict):
+        _say(f"[{icao}] {_line}", out)
     pm = with_released_roads(pm, (design_rep.reach_seed or {}).get(_CP) or {})
     _late_report: dict | None = None
     # THE LAST STAGE: the full map through THIS build's own prefix, the followers solved

@@ -43,7 +43,7 @@ from ..model.planar import PlanarMap, face_vertex_set, is_gap_ref
 from .lot_neck import _polygon
 from .stage_one_map import PAVEMENT_SUFFIX, stage_head
 
-__all__ = ["GEN", "RULING", "sheet_grades", "wide_bodies", "wide_rows"]
+__all__ = ["GEN", "RULING", "pad_held_lines", "sheet_grades", "wide_bodies", "wide_rows"]
 
 GEN = "wide_place"
 #: under the connected pavement's head: hard, ranked below the roads' rows
@@ -118,10 +118,12 @@ def wide_rows(pm: PlanarMap, law: Law, cs: ConstraintSet, fixed: _t.Container[in
               stubs: _t.Container[int] = (), hand: _t.Container[str] = ()
               ) -> tuple[ConstraintSet, dict]:
     """``(cs with every wide place one sheet, the report)`` (module
-    docstring).  One fixed foot: the row is one-way on the other.  Two, or a
-    dead-end stub's vertex (12h): no row, what stands there stays.  A pair
-    across a declared wall is the wall's step (``road_ramp.wall_release``).
-    The report: ``bodies``, ``cap``, and the counts of the pairs left out."""
+    docstring).  One fixed foot: the row is one-way on the other.  Two: no
+    row, what stands there stays.  A dead-end stub's vertex (12h) inside the
+    place is the sheet's, where the stub joins it (12-12o (5)): its pairs take
+    the row like any other.  A pair across a declared wall is the wall's step
+    (``road_ramp.wall_release``).  The report: ``bodies``, ``cap``, the pairs
+    left out, and ``stub`` the sheet pairs on a stub's vertex."""
     bodies, cap = wide_bodies(pm, law, hand), cap_of(law, LOT_DATUM_ROLE)
     rep: dict = {"bodies": bodies, "cap": cap, "pairs": 0, "two_fixed": 0, "stub": 0, "walls": 0}
     new: list[Diff] = []
@@ -129,12 +131,11 @@ def wide_rows(pm: PlanarMap, law: Law, cs: ConstraintSet, fixed: _t.Container[in
     for k, body in enumerate(bodies):
         for a, b, d in _inside_pairs(pm, law, body):
             free = tuple(v for v in (a, b) if v not in fixed)
-            if a in stubs or b in stubs:
-                rep["stub"] += 1
-            elif not free:
+            if not free:
                 rep["two_fixed"] += 1
             elif (a, b) not in seen:
                 seen.add((a, b))
+                rep["stub"] += a in stubs or b in stubs
                 new.append(Diff(a, b, cap, d, Source(GEN, RULING, (f"wide:{k}",)),
                                 follows=free if len(free) == 1 else None))
     if not new:
@@ -154,3 +155,30 @@ def wide_rows(pm: PlanarMap, law: Law, cs: ConstraintSet, fixed: _t.Container[in
 def sheet_grades(cs: ConstraintSet) -> list[list]:
     """``[a, b, grade]`` of every sheet pair of ``cs``, as released."""
     return [[r.a, r.b, r.cap] for r in cs.diffs if r.source.generator == GEN]
+
+
+def pad_held_lines(conflicts: _t.Iterable[_t.Mapping]) -> list[str]:
+    """THE SHEET'S SHORTFALL WHERE A PAD SEAT HOLDS IT (12-12o (7)): one line
+    per conflict (``hard_conflict``, the sidecar's records) in which a sheet
+    row was relaxed and a pad of record stands among the holders -- the
+    windows read no pad seat, so the empty-window list cannot name it.  Both
+    holders: the pads, and the conflict's other relaxed rows."""
+    by: dict[tuple, list] = {}
+    for c in conflicts:
+        by.setdefault((c.get("stage"), c.get("component", -1)), []).append(c)
+    out = []
+    for (stage, comp), cs in by.items():
+        sheet = [c for c in cs if str((c.get("inputs") or [""])[0]).startswith("wide:")]
+        pads = sorted({p for c in cs for p in c.get("pads") or ()})
+        if comp == -1 or not sheet or not pads:
+            continue
+        w = max(sheet, key=lambda c: float(c.get("s_m", 0.0)))
+        site = w.get("site") or [float("nan"), float("nan")]
+        other = sorted((c for c in cs if c not in sheet), key=lambda c: -float(c.get("s_m", 0.0)))
+        against = "; ".join(f"{c['row']} {' '.join(c.get('inputs') or ())} {float(c['s_m']):.2f} m"
+                            for c in other[:3]) or ", ".join(w.get("against") or ())
+        out.append(f"WIDE PLACE held by a pad seat (12-12o (7)): {len(sheet)} sheet row(s) of "
+                   f"{w['inputs'][0]} relaxed, worst {float(w['s_m']):.2f} m at "
+                   f"{float(site[0]):.6f},{float(site[1]):.6f} (stage {stage}); pads "
+                   f"{', '.join(pads)} | against {against}")
+    return out
