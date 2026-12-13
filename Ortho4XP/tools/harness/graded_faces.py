@@ -2,12 +2,13 @@
 read by FACE CLASS (``tools/harness/roadstep.py --graded``; promoted from the
 one-miss review of 2026-12-12 and lane lgfr8).
 
-Three reads over a site: the classes of the faces at a point (a road step is
-attributed to what it crosses), the metres of mapped road per class, and the
-steps of the GROUNDSIDE PAVEMENT off the roads (two faces' rims within
-``REACH_M`` whose levels differ by more than the bar) by the pair of classes
-that meet there.  Classes: ``airside``, ``pad``, ``ribbon`` (a mapped road of
-the base map), ``late road`` (one the last stage solves: the sidecar's
+Four reads over a site: the classes of the faces at a point (a road step is
+attributed to what it crosses), the metres of mapped road per class and on each
+pad BANK (a mapped road on one is held by no road row), and the steps of the
+GROUNDSIDE PAVEMENT off the roads (two faces' rims within ``REACH_M`` whose
+levels differ by more than the bar) by the pair of classes that meet there.
+Classes: ``airside``, ``pad``, ``ribbon`` (a mapped road of the base map),
+``late road`` (one the last stage solves: the sidecar's
 ``late_stage.followers``), ``gap`` (a §53 pack-pavement piece), ``lot``,
 ``ground`` (zone bands, structures, the rest)."""
 from __future__ import annotations
@@ -19,7 +20,7 @@ import numpy as np
 from shapely.geometry import LineString, Point, Polygon
 from shapely.strtree import STRtree
 
-from auto_patch_v2.model.planar import is_car_lot_ref, is_gap_ref, is_osm_ribbon_ref
+from auto_patch_v2.model.planar import is_bank_ref, is_car_lot_ref, is_gap_ref, is_osm_ribbon_ref
 
 __all__ = ["GradedFaces", "REACH_M", "OFF_ROAD"]
 
@@ -80,17 +81,37 @@ class GradedFaces:
             out.setdefault(self.cls[j], set()).add(str(self.faces[j]["ref"]))
         return {k: sorted(v) for k, v in sorted(out.items())}
 
+    def _roads(self, sites, osm_root: str, tunnels: bool = True):
+        """``(way number, its line inside the sites' circles)``, each way once."""
+        from drawn_roads import _way_number, road_lines
+        from shapely.ops import unary_union
+        zone = unary_union([Point(self.local(la, lo)).buffer(r) for _n, la, lo, r in sites])
+        ways = {w: pts for _n, la, lo, r in sites for w, _h, pts, t in
+                road_lines(osm_root, la, lo, r) if tunnels or not t}
+        for w, pts in ways.items():
+            yield _way_number(w), LineString([self.local(*p) for p in pts]).intersection(zone)
+
+    def roads_on_banks(self, sites, osm_root: str) -> dict[str, dict[int, float]]:
+        """``{bank ref: {way: metres}}`` of mapped at-grade road whose line lies
+        on a BANK face (``model.planar.is_bank_ref``), worst bank first.  A
+        bank is graded to its own platform: a road on it is held by no road
+        row.  The map alone answers it, whatever its levels."""
+        out: dict[str, dict[int, float]] = {}
+        banks = [j for j, f in enumerate(self.faces) if is_bank_ref(f["ref"])]
+        tree = STRtree([self.polys[j] for j in banks])
+        for w, ln in self._roads(sites, osm_root, tunnels=False):
+            for k in tree.query(ln, predicate="intersects").tolist():
+                m = ln.intersection(self.polys[banks[k]]).length
+                if m > 0.5:
+                    on = out.setdefault(str(self.faces[banks[k]]["ref"]), {})
+                    on[w] = round(on.get(w, 0.0) + m, 1)
+        return dict(sorted(out.items(), key=lambda kv: -sum(kv[1].values())))
+
     def road_metres(self, sites, osm_root: str) -> dict[str, float]:
         """Metres of mapped road inside the sites' circles (each once) by the
         class of the face under it; ``none`` where no face stands."""
-        from drawn_roads import road_lines
-        from shapely.ops import unary_union
-        zone = unary_union([Point(self.local(la, lo)).buffer(r) for _n, la, lo, r in sites])
-        ways = {w: pts for _n, la, lo, r in sites for w, _h, pts, _t in
-                road_lines(osm_root, la, lo, r)}
         out: dict[str, float] = {}
-        for pts in ways.values():
-            ln = LineString([self.local(*p) for p in pts]).intersection(zone)
+        for _w, ln in self._roads(sites, osm_root):
             for seg in getattr(ln, "geoms", [ln]):
                 n = max(1, round(seg.length))
                 for k in range(n):

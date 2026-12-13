@@ -843,3 +843,44 @@ def test_edges_list_a_road_that_leaves_the_patch_off_the_ground(tmp_path, monkey
     rows = roadstep.edge_rows(str(patch), site, "", {}, dem=lambda _la, _lo: 97.0)
     assert [(r["way"], r["off_m"], r["ref"]) for r in rows] == [("w", 3.0, "pav1")]
     assert roadstep.edge_rows(str(patch), site, "", {}, dem=lambda _la, _lo: 99.8) == []
+
+
+def test_roadstep_reads_a_roads_grade_over_ten_metres(tmp_path, monkeypatch):
+    """A 20 % dip in steps under the step bar: no step, and no road."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools" / "harness"))
+    import drawn_roads as DR
+    import roadstep
+    patch = _face_patch(tmp_path / "faces.osm")
+    road = [_ll(200.0, 0.0), _ll(300.0, 0.0)]
+    monkeypatch.setattr(DR, "road_lines", lambda *_a, **_k: [
+        ("t:-1", "service", road, False), ("t:-2", "service", road, True)])
+
+    def dem(_la, lo):
+        x = (lo - LON) / (_ll(1.0, 0.0)[1] - LON)
+        return 90.0 - 0.2 * max(0.0, min(x, 260.0) - 240.0)
+    (row,) = roadstep.grade_rows(str(patch), ("s", LAT, LON, 400.0), str(tmp_path), {}, dem=dem)
+    assert row["way"] == "t:-1"
+    assert row["grade"][10.0][0] == pytest.approx(0.2, abs=0.005)
+    assert _ll(239.0, 0.0)[1] <= row["grade"][10.0][2] <= _ll(261.0, 0.0)[1]
+
+
+def test_the_mapped_road_on_a_bank_is_read_off_the_map(tmp_path, monkeypatch):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools" / "harness"))
+    import json as _json
+
+    import drawn_roads as DR
+    from graded_faces import GradedFaces
+    xy = [(0, 0), (20, 0), (20, 30), (0, 30), (40, 0), (40, 30)]
+    graded = tmp_path / "G.graded.json"
+    graded.write_text(_json.dumps({
+        "vertices": [[i, *_ll(*p), 0.0] for i, p in enumerate(xy)],
+        "faces": [{"ref": "runout:u/landing0#collar", "role": "building",
+                   "ring": [0, 1, 2, 3], "holes": []},
+                  {"ref": "lot", "role": "parking_lot", "ring": [1, 4, 5, 2], "holes": []}]}),
+        encoding="utf-8")
+    monkeypatch.setattr(DR, "road_lines", lambda *_a, **_k: [
+        ("t:-1", "service", [_ll(5.0, 10.0), _ll(35.0, 10.0)], False),
+        ("t:-2", "service", [_ll(5.0, 20.0), _ll(35.0, 20.0)], True)])
+    got = GradedFaces(str(graded)).roads_on_banks([("s", LAT, LON, 400.0)], str(tmp_path))
+    assert list(got) == ["runout:u/landing0#collar"]
+    assert got["runout:u/landing0#collar"] == {-1: pytest.approx(15.0, abs=0.2)}

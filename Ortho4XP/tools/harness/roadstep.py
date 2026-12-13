@@ -21,15 +21,20 @@ Promoted on its second use from a one-miss review's scratch tool
 
 ``--graded`` (``graded_faces.GradedFaces``) says WHAT each step stands on --
 every run over the bar carries ``faces`` ({class: refs} within 3 m) -- and
-adds two reads: the mapped-road metres per class over the sites, and each
-site's steps of groundside pavement that is NO road, by the classes that
-meet (owner 2026-12-12: "we want to solve all the groundside pavement").
+adds three reads: the mapped-road metres per class over the sites, the metres
+of it on each run-out's side BANK (``roads_on_banks``), and each site's steps
+of groundside pavement that is NO road, by the classes that meet (owner
+2026-12-12: "we want to solve all the groundside pavement").
 
 ``--edges`` (owner 2026-12-12T13:41Z: a graded road runs on past the patch
 "where needed to bring roads smoothly to the base terrain with no steps")
 lists every place a mapped road LEAVES the patch more than the bar off the
 base terrain UNDER THAT POINT (:func:`edge_rows`) -- never the ground's own
-fall over the sample step, and never only the worst of a road."""
+fall over the sample step, and never only the worst of a road.
+
+``--grades`` lists every road whose worst grade over 10 m passes the road's cap
+plus its crossfall (:func:`grade_rows`): a dip of a step every metre under the
+bar is no step, and no road."""
 from __future__ import annotations
 
 import argparse
@@ -147,12 +152,65 @@ def edge_rows(patch: str, site, osm_root: str, side: dict, decks=(), dem=None,
     return sorted(out, key=lambda q: (-abs(q["off_m"]), q["way"]))
 
 
+def grade_rows(patch: str, site, osm_root: str, side: dict, decks=(), dem=None,
+               spans: tuple[float, ...] = (10.0, 4.0)) -> list[dict]:
+    """Every mapped at-grade road of ``site`` with its worst grade over each of
+    ``spans`` metres (``{"grade": {span: [grade, lat, lon]}}``), steepest over
+    the first span first (``--grades``)."""
+    import math
+    _name, lat, lon, r = site
+    pf = PatchFaces(patch, (lat, lon), r + _MARGIN_M, dem=dem, standoff=3.0)
+
+    def sample(lo, la):
+        z = pf.elevation_at_or_none(la, lo)
+        return float("nan") if z is None else float(z)
+    bridges: list = []
+    roads = DR.road_lines(osm_root, lat, lon, r, bridges)
+    drawn, _in_wall = DR.masked_sampler(sample, lat, lon, bridges, DR.wall_rings(side), decks)
+    kx = math.cos(math.radians(lat))
+    out: dict = {}
+    for wid, hw, pts, tunnel in roads:
+        if tunnel:
+            continue
+        row = out.setdefault(wid, {"way": wid, "highway": hw, "grade": {}})
+        for run in DR._clip_runs(pts, lat, lon, r, DR.STEP_M):
+            z = [drawn(lo, la) for la, lo in run]
+            s = [0.0]
+            for (la0, lo0), (la1, lo1) in zip(run, run[1:], strict=False):
+                s.append(s[-1] + 111_320.0 * math.hypot(la1 - la0, (lo1 - lo0) * kx))
+            for span in spans:
+                j, best = 0, row["grade"].get(span, [0.0, None, None])
+                for i, (la, lo) in enumerate(run):
+                    while j < len(run) and s[j] - s[i] < span:
+                        j += 1
+                    if j == len(run):
+                        break
+                    g = abs(z[j] - z[i]) / (s[j] - s[i])        # nan never passes
+                    if g > best[0]:
+                        best = [round(g, 4), round(la, 6), round(lo, 6)]
+                row["grade"][span] = best
+    return sorted((q for q in out.values() if q["grade"]),
+                  key=lambda q: -q["grade"][spans[0]][0])
+
+
+def _road_limit() -> float:
+    """The road's cap along its travel plus its crossfall: the steepest a road
+    within the law reads along a line."""
+    from auto_patch_v2.law import Law
+    from auto_patch_v2.law.tables import role_cap
+    rc = role_cap(Law.load(), "service_road")
+    return float(rc.longitudinal) + float(rc.transverse)
+
+
 def _name_faces(rows, sites, graded: str, side: dict, osm_root: str) -> None:
     """``--graded`` (module doc): ``faces`` on every step, ``off_road`` on
     every row, and the mapped-road metres by class printed."""
     from graded_faces import GradedFaces
     gf = GradedFaces(graded, side)
     print(f"mapped road by class (m): {gf.road_metres(sites, osm_root)}")
+    for ref, on in gf.roads_on_banks(sites, osm_root).items():
+        if ref.startswith("runout:"):
+            print(f"mapped road on {ref} (m): {on}")
     for row, site in zip(rows, sites, strict=True):
         for st in row.get("over_bar", ()):
             st["faces"] = gf.at(st["lat"], st["lon"])
@@ -170,6 +228,8 @@ def main(argv=None) -> int:
                     "faces at each step, and read the pavement off the roads too")
     ap.add_argument("--edges", action="store_true", help="list every place a road leaves "
                     "the patch more than the bar off the base terrain")
+    ap.add_argument("--grades", action="store_true", help="list every road steeper over "
+                    "10 m than its cap plus its crossfall")
     ap.add_argument("--dem", default=None, help="GeoTIFF for points no face covers "
                     "(default: the patch ICAO's production tile DEM, else its inset)")
     a = ap.parse_args(argv)
@@ -206,6 +266,16 @@ def main(argv=None) -> int:
             for q in row["edges"]:
                 print(f"   {q['off_m']:+.2f} m way {q['way']} ({q['highway']}) @{q['lat']},"
                       f"{q['lon']} on {q['role']} {q['ref']}")
+    if a.grades:
+        limit = _road_limit()
+        for row, s in zip(rows, sites, strict=True):
+            got = grade_rows(a.patch, s, a.osm_root, side, decks, dem)
+            row["grades"] = [q for q in got if q["grade"][10.0][0] > limit]
+            print(f"{row['site']}: {len(row['grades'])} road(s) over {100 * limit:.0f} % over 10 m")
+            for q in row["grades"]:
+                print(f"   way {q['way']} ({q['highway']}) " + ", ".join(
+                    f"{100 * g:.1f} % over {n:.0f} m @{la},{lo}"
+                    for n, (g, la, lo) in q["grade"].items()))
     if a.json:
         with open(a.json, "w", encoding="utf-8") as fh:
             json.dump(rows, fh, indent=1)
