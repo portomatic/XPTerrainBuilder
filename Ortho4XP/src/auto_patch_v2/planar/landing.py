@@ -461,7 +461,7 @@ def landing_regions(out: list, split_units: _t.Mapping[str, list],
     # PASS 1b (#711, RULINGS 2026-10-14c (5) at a landing): every ramp
     # foot's RUN-OUT ahead of its landing, before any collar — the collar
     # banks the strip's sides, never its course (``planar/landing_runout``)
-    from .landing_runout import landing_runouts
+    from .landing_runout import landing_runouts, lip_carriageways
     runouts.update(landing_runouts(plats[:n_deck], held, airport, law, taken,
                                            reach + grid, grid, counts))
     for rec in runouts.values():
@@ -469,9 +469,16 @@ def landing_regions(out: list, split_units: _t.Mapping[str, list],
     # PASS 2: the collars, over what no platform, pad or airside holds — nor
     # a ROAD STRIP (round 3 D2): no collar goes over or along the road; the
     # kerb is the fill's edge (MEASURED HECA l1088: collars minted over the
-    # strip, plane_gradient 5.76 m at ``building5/landing9#collar``)
+    # strip, plane_gradient 5.76 m at ``building5/landing9#collar``) — nor
+    # the carriageway AHEAD of a ramp foot's lip of a mapped road that
+    # leaves it (RULINGS 2026-10-14i: that road is the run-out; MEASURED
+    # HECA, lrampsarch probeA: with the strip alone gone the landing's bank
+    # took -1149 / -3963 and the road fell 10 m over 15-18 m of it)
+    lips = lip_carriageways(plats[:n_deck], airport, law, reach + grid, collar_m)
+    counts["landing_lip_road_m2"] = round(unary_union(lips).area, 1) if lips else 0.0
     held_c = unary_union([taken, *(r.polygon for r in strips
-                                   if getattr(r, "polygon", None) is not None), *reached])
+                                   if getattr(r, "polygon", None) is not None), *reached,
+                          *lips])
     tmpls: dict[str, _t.Any] = {}
     for ref, Ls, Lu, y_land, key, bref, voters, _unit, tmpl in plats:
         C = Lu.buffer(collar_m, join_style=2)
