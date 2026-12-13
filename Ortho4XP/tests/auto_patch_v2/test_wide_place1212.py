@@ -111,7 +111,7 @@ def test_the_middle_of_four_roads_is_one_sheet_and_the_roads_keep_their_rows(law
     for r in out.diffs:                     # no road row of the page is left on the place
         if (min(r.a, r.b), max(r.a, r.b)) in sheet and r.source.generator in ROADS:
             assert r.source.generator == roads.GEN and r.source.inputs[0] in ribbons
-    was, now = ([r for r in c.rows() if getattr(r, "source").generator == roads.GEN
+    was, now = ([r for r in c.rows() if r.source.generator == roads.GEN
                  and r.source.inputs[0] in ribbons] for c in (cs, out))
     assert was == now and was
 
