@@ -143,11 +143,16 @@ def test_a_ramp_walking_at_a_junction_STOPS_SHORT_of_it(law):
     apron and its ramp then walks east toward code-E junction ``pav5``.
     The corridor is NOT refused: the ramp STOPS SHORT of the pavement
     (the ruling's own words), so ``pav5`` keeps its own surface and no
-    ramp face stands on it."""
-    cl2, tunnels, st = _run(law, ((-80.0, 0.0), (80.0, 0.0)),
-                            (((80.0, 0.0), (400.0, 0.0)),))
-    assert tunnels, st.refused
-    pav5 = next(p for p in (Polygon(_rect(120, -60, 320, 60)),))
+    ramp face stands on it.  The junction stands far enough out here for a
+    ramp within the cap; at VMMC's 40 m there is none, and the tunnel is
+    not dug at all (RULINGS 2026-12-12v (b))."""
+    ring = _rect(200, -60, 320, 60)
+    cells = [_dc.replace(c, ring=ring) if c.ref == "pav5" else c for c in _cells()]
+    bore, road = ((-80.0, 0.0), (80.0, 0.0)), (((80.0, 0.0), (400.0, 0.0)),)
+    assert not _run(law, bore, road)[1]
+    cl2, tunnels, st = _run(law, bore, road, cells)
+    assert len(tunnels) == 2, st.refused
+    pav5 = Polygon(ring)
     ramps = [Polygon(c.ring, c.holes) for c in cl2.cells
              if c.role == "tunnel_ramp"]
     assert ramps, "the corridor is built, not refused"
