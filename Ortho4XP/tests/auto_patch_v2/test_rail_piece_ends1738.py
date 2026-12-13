@@ -41,7 +41,7 @@ def test_r1_a_switch_end_on_an_interior_node_goes_on_underground(law):
     path = approach(end, inward, ways, 400.0, tn.admitted_values, tn.approach_turn_max_deg)
     why = continues_underground(bore, inward, path, tunnel_ends(ways, tn.admitted_values),
                                 law, 400.0)
-    assert why is not None and "-1" in why
+    assert why is not None and "-1" in why[0] and why[1].id == -1
 
 
 def test_r1_the_witness_tool_reads_the_same_switch():

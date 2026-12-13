@@ -88,6 +88,14 @@ def _road(wid=-500, tags=None):
                   dict(tags or {"highway": "motorway", "lanes": "3"}))
 
 
+def _bridges(necks=((-40.0, -10.0), (120.0, 150.0))):
+    """A mapped ``bridge=yes`` taxiway over the road at each neck: the
+    evidence of a cut a neck alone is not (RULINGS 2026-12-12v)."""
+    return [OsmWay(-900 - k, "airports", ((-60.0, (y0 + y1) / 2.0), (60.0, (y0 + y1) / 2.0)),
+                   False, {"aeroway": "taxiway", "bridge": "yes", "layer": "1"})
+            for k, (y0, y1) in enumerate(necks)]
+
+
 def _airport(law, pavements, ways, dem=None, dsf=(), runway_y=1000.0):
     frame = Frame("ZZZZ", origin=(60.5, -135.5), identity_dp=11)
     ends = (RunwayEnd("09", (-600.0, runway_y), (60.5, -135.5), 0.0, 0.0, 100.0, "fixture"),
@@ -129,15 +137,13 @@ def test_a_hole_and_neck_states_one_channel_with_no_mouths(law):
     bank 1:2, NO mouths and no ``tunnel_mouth_canonical`` population."""
     ch = law.tables.structures.channel
     br = law.tables.structures.bridge
-    ap = _airport(law, [_pavement_with_corridor()], [_road()])
+    ap = _airport(law, [_pavement_with_corridor()], [_road(), *_bridges()])
     chans, st = identify_channels(ap, Classification(tuple(_cells()), (), {}, ()), law)
     assert len(chans) == 1, (st.refused, st.notes)
     c = chans[0]
     assert WITNESS_NECK in c.witnesses
     assert c.crest == CREST_DESIGN
     assert c.bank_slope == pytest.approx(ch.bank_slope)
-    # TWO crossings: §45 (12) refuses a neck-only channel with one
-    # (``min_decks_without_depth``) — a single neck is a CROSSING
     assert len(c.decks) == 2 and c.decks[0].datum == CREST_DESIGN
     # §45 (3) (iii) CUT THE ROAD DOWN: the DEM is flat at 100, so the
     # floor under the deck is exactly the clearance below it
@@ -150,7 +156,7 @@ def test_a_hole_and_neck_states_one_channel_with_no_mouths(law):
 
 
 def test_a_the_channel_emits_a_floor_and_a_bank_and_never_the_deck(law):
-    ap = _airport(law, [_pavement_with_corridor()], [_road()])
+    ap = _airport(law, [_pavement_with_corridor()], [_road(), *_bridges()])
     chans, _st = identify_channels(ap, Classification(tuple(_cells()), (), {}, ()), law)
     cells, knives = channel_cells(chans, law)
     roles = {r for r, _ref, _p, _cid in cells}
@@ -176,7 +182,7 @@ def test_b_a_credible_lidar_inset_supplies_the_floor(law, monkeypatch):
     clearance datum — the SAME replay, no code change (§45 (3) (ii))."""
     import auto_patch_v2.planar.channel as chmod
     monkeypatch.setattr(chmod, "_lidar_credible", lambda _a, _l: True)
-    ap = _airport(law, [_pavement_with_corridor()], [_road()], dem=_CutDem())
+    ap = _airport(law, [_pavement_with_corridor()], [_road(), *_bridges()], dem=_CutDem())
     chans, st = identify_channels(ap, Classification(tuple(_cells()), (), {}, ()), law)
     assert len(chans) == 1, (st.refused, st.notes)
     c = chans[0]
@@ -206,36 +212,11 @@ def test_3ii_a_credible_inset_is_no_depth_witness_without_a_cut(law, monkeypatch
     the terrain."""
     import auto_patch_v2.planar.channel as chmod
     monkeypatch.setattr(chmod, "_lidar_credible", lambda _a, _l: True)
-    ap = _airport(law, [_pavement_with_corridor()], [_road()], dem=_SlopeDem())
+    ap = _airport(law, [_pavement_with_corridor()], [_road(), *_bridges()], dem=_SlopeDem())
     chans, st = identify_channels(ap, Classification(tuple(_cells()), (), {}, ()), law)
-    # §45 (21) proposed (#742): with the neck its ONLY witness, the
-    # credible survey that reads no cut REFUTES the channel by name —
-    # never a lidar-floored or lidar-widened one
-    assert chans == [], [(c.id, c.datum_source, c.width_source) for c in chans]
-    assert any("reads NO cut" in r for r in st.refused), st.refused
-
-
-def test_21_a_neck_only_road_at_grade_under_credible_lidar_is_no_channel(law,
-                                                                       monkeypatch):
-    """§45 (21) proposed (lane ``kden``, #742): A SURVEY THAT SEES NO CUT
-    REFUTES A NECK.  KDEN way -3675 crosses two taxiways at grade 920 m
-    apart; the 1 m 3DEP DTM reads the road at the field's own level, yet
-    (3) (iii) built a 950 m trench with 1:2 banks.  The same two-neck
-    fixture on flat ground: under a CREDIBLE lidar inset it is refused by
-    name; under a coarse DEM (§45 (7): the DEM is not a witness against a
-    channel — KPHX's 30 m Copernicus) the neck still states it."""
-    import auto_patch_v2.planar.channel as chmod
-    cls = Classification(tuple(_cells()), (), {}, ())
-    monkeypatch.setattr(chmod, "_lidar_credible", lambda _a, _l: False)
-    chans, st = identify_channels(
-        _airport(law, [_pavement_with_corridor()], [_road()]), cls, law)
-    assert len(chans) == 1 and chans[0].datum_source == DATUM_CLEARANCE, st.refused
-    monkeypatch.setattr(chmod, "_lidar_credible", lambda _a, _l: True)
-    chans, st = identify_channels(
-        _airport(law, [_pavement_with_corridor()], [_road()]), cls, law)
-    assert chans == [], [c.id for c in chans]
-    refusal = [r for r in st.refused if "reads NO cut" in r]
-    assert refusal and "-500" in refusal[0], st.refused
+    # the mapped bridges state the channel: never a lidar-floored one
+    assert [c.datum_source for c in chans] == [DATUM_CLEARANCE], st.refused
+    assert "lidar" not in chans[0].width_source
 
 
 def test_19_the_bank_toe_is_the_first_rise_not_the_cap(law, monkeypatch):
@@ -248,7 +229,7 @@ def test_19_the_bank_toe_is_the_first_rise_not_the_cap(law, monkeypatch):
     import auto_patch_v2.planar.channel as chmod
     ch = law.tables.structures.channel
     monkeypatch.setattr(chmod, "_lidar_credible", lambda _a, _l: True)
-    ap = _airport(law, [_pavement_with_corridor()], [_road()], dem=_CutDem())
+    ap = _airport(law, [_pavement_with_corridor()], [_road(), *_bridges()], dem=_CutDem())
     chans, st = identify_channels(ap, Classification(tuple(_cells()), (), {}, ()), law)
     assert len(chans) == 1, (st.refused, st.notes)
     c = chans[0]
@@ -273,7 +254,7 @@ def test_19_a_flat_field_reaches_the_backstop_and_says_so(law, monkeypatch):
     import auto_patch_v2.planar.channel_geometry as geo
     monkeypatch.setattr(chmod, "_lidar_credible", lambda _a, _l: True)
     monkeypatch.setattr(chmod, "_lidar_cut", lambda *_a, **_k: True)
-    ap = _airport(law, [_pavement_with_corridor()], [_road()])   # flat at 100
+    ap = _airport(law, [_pavement_with_corridor()], [_road(), *_bridges()])   # flat at 100
     chans, st = identify_channels(ap, Classification(tuple(_cells()), (), {}, ()), law)
     assert len(chans) == 1, (st.refused, st.notes)
     assert any("backstop" in n and "never a width" in n for n in st.notes), st.notes
@@ -299,7 +280,7 @@ def test_c_a_pack_wall_object_along_the_axis_is_the_witness_not_a_seed(law):
     and is the channel's witness (1) (c) — never a basin seed, a sunken
     road or a tunnel-object corridor (§45 (7))."""
     obj = _Placed("dsf:obj1", Polygon(_rect(-8.0, -300.0, 8.0, 300.0)), 88.0)
-    ap = _airport(law, [_pavement_with_corridor()], [_road()])
+    ap = _airport(law, [_pavement_with_corridor()], [_road(), *_bridges()])
     chans, st = identify_channels(ap, Classification(tuple(_cells()), (), {}, ()),
                                   law, [obj])
     assert len(chans) == 1, (st.refused, st.notes)
@@ -312,7 +293,7 @@ def test_c_a_pack_wall_object_along_the_axis_is_the_witness_not_a_seed(law):
 
 def test_c_the_object_is_dropped_from_the_basin_seeds(law):
     obj = _Placed("dsf:obj1", Polygon(_rect(-8.0, -300.0, 8.0, 300.0)), 88.0)
-    ap = _airport(law, [_pavement_with_corridor()], [_road()])
+    ap = _airport(law, [_pavement_with_corridor()], [_road(), *_bridges()])
     chans, _st = identify_channels(ap, Classification(tuple(_cells()), (), {}, ()),
                                    law, [obj])
     assert in_any_corridor(chans, obj.below_grade) == chans[0].id
@@ -322,28 +303,6 @@ def test_c_the_object_is_dropped_from_the_basin_seeds(law):
 
 # ── (d) two decks 58 m apart ─────────────────────────────────────────────
 
-def test_22_a_neck_never_infers_a_cut_in_a_runway_strip(law, monkeypatch):
-    """§45 (22) proposed (#2038, KSFO): the same two-neck fixture under a
-    coarse DEM is a channel while the runway stands 1 km away, and is
-    refused BY NAME once the runway's graded strip (``airport/
-    runway_strip.strip_band``) lies across its corridor — "Cut the road
-    down" would dig 5.1 m into a strip that carries no open cut.  KSFO's
-    service roads crossing the four runways at grade were admitted as
-    channels with the runways as decks, and channel:1's floor dragged
-    runway 10L/28R's edge to -0.02 m beside a 3.05 m crest."""
-    import auto_patch_v2.planar.channel as chmod
-    monkeypatch.setattr(chmod, "_lidar_credible", lambda _a, _l: False)
-    cls = Classification(tuple(_cells()), (), {}, ())
-    chans, st = identify_channels(
-        _airport(law, [_pavement_with_corridor()], [_road()]), cls, law)
-    assert len(chans) == 1 and chans[0].datum_source == DATUM_CLEARANCE, st.refused
-    chans, st = identify_channels(
-        _airport(law, [_pavement_with_corridor()], [_road()], runway_y=60.0), cls, law)
-    assert chans == [], [c.id for c in chans]
-    refusal = [r for r in st.refused if "graded strip" in r]
-    assert refusal and "09/27" in refusal[0] and "-500" in refusal[0], st.refused
-
-
 def test_d_two_decks_58_m_apart_keep_the_floor_down_between_them(law):
     """(d) KPHX: two decks closer than ``2 x clearance / ramp_max_grade``
     keep the floor at the datum between them — the road never climbs
@@ -351,7 +310,7 @@ def test_d_two_decks_58_m_apart_keep_the_floor_down_between_them(law):
     br = law.tables.structures.bridge
     tn = law.tables.structures.tunnel
     necks = ((-40.0, -18.0), (40.0, 62.0))       # 58 m of corridor between
-    ap = _airport(law, [_pavement_with_corridor(necks=necks)], [_road()])
+    ap = _airport(law, [_pavement_with_corridor(necks=necks)], [_road(), *_bridges(necks)])
     chans, st = identify_channels(ap, Classification(tuple(_cells()), (), {}, ()), law)
     assert len(chans) == 1, (st.refused, st.notes)
     c = chans[0]
@@ -396,7 +355,7 @@ def test_e_a_way_inside_a_corridor_never_becomes_a_bore(law):
     NAME — this is what removes KPHX's eight "the mouth stands against
     building pad building16" refusals by construction."""
     road = _road(tags={"highway": "motorway", "lanes": "3", "tunnel": "yes"})
-    ap = _airport(law, [_pavement_with_corridor()], [road])
+    ap = _airport(law, [_pavement_with_corridor()], [road, *_bridges()])
     cl = Classification(tuple(_cells()), (), {}, ())
     chans, _st = identify_channels(ap, cl, law)
     assert chans
@@ -411,7 +370,7 @@ def test_f_the_channel_stops_at_its_ends(law):
     """(f) The channel's own faces exist only BETWEEN the ends.  Beyond
     them §37 governs and the floor rejoins the road's own profile: this
     lane emits nothing there."""
-    ap = _airport(law, [_pavement_with_corridor()], [_road()])
+    ap = _airport(law, [_pavement_with_corridor()], [_road(), *_bridges()])
     chans, _st = identify_channels(ap, Classification(tuple(_cells()), (), {}, ()), law)
     c = chans[0]
     s0, s1 = c.ends
@@ -435,7 +394,7 @@ def test_16_the_ends_are_the_outermost_crossings(law):
     field boundary.  Round 7 measured the alternative once (14) admitted
     a notch: KPHX 5,750 m, HECA 14,562 m, CYXY 5,646 m of corridor."""
     necks = ((-40.0, -10.0), (120.0, 150.0))
-    ap = _airport(law, [_pavement_with_corridor(necks=necks)], [_road()])
+    ap = _airport(law, [_pavement_with_corridor(necks=necks)], [_road(), *_bridges(necks)])
     chans, st = identify_channels(ap, Classification(tuple(_cells()), (), {}, ()), law)
     assert len(chans) == 1, (st.refused, st.notes)
     c = chans[0]
@@ -454,7 +413,7 @@ def test_16_a_depth_witness_extends_the_ends(law):
     way, to the end of that witness" — the pack walls of (1) (c)."""
     necks = ((-40.0, -10.0), (120.0, 150.0))
     obj = _Placed("dsf:obj1", Polygon(_rect(-8.0, -300.0, 8.0, 300.0)), 88.0)
-    ap = _airport(law, [_pavement_with_corridor(necks=necks)], [_road()])
+    ap = _airport(law, [_pavement_with_corridor(necks=necks)], [_road(), *_bridges(necks)])
     cl = Classification(tuple(_cells()), (), {}, ())
     bare, _s = identify_channels(ap, cl, law)
     withw, _s2 = identify_channels(ap, cl, law, [obj])
@@ -525,7 +484,7 @@ def test_17_the_band_is_never_thinner_than_a_bores(law):
     wall_band_width_m``, the ``rim_off`` ``planar/structures`` mints its
     ``retaining_wall`` void with."""
     tn = law.tables.structures.tunnel
-    ap = _airport(law, [_pavement_with_corridor()], [_road()])
+    ap = _airport(law, [_pavement_with_corridor()], [_road(), *_bridges()])
     chans, _st = identify_channels(ap, Classification(tuple(_cells()), (), {}, ()), law)
     c = chans[0]
     assert c.wall_band_m >= tn.wall_gap_m + tn.wall_band_width_m - 1e-9
@@ -539,7 +498,7 @@ def test_17_the_floor_never_touches_a_deck(law):
     deck's faces are AIRSIDE and meet the band's CREST, never the floor.
     The KDFW measurement: 378 ``channel_floor_at_declaration`` rows,
     worst 12.626 m, on vertices the floor shared with an airside cell."""
-    ap = _airport(law, [_pavement_with_corridor()], [_road()])
+    ap = _airport(law, [_pavement_with_corridor()], [_road(), *_bridges()])
     chans, _st = identify_channels(ap, Classification(tuple(_cells()), (), {}, ()), law)
     c = chans[0]
     cells, _knives = channel_cells(chans, law)
@@ -586,7 +545,7 @@ def test_g_the_flat_site_region_excludes_the_corridor(law):
     """(g) §45 (8): "a channel is never flattened"."""
     from shapely.ops import unary_union
     from auto_patch_v2.constraints.flat_site import region_geometry
-    ap = _airport(law, [_pavement_with_corridor()], [_road()])
+    ap = _airport(law, [_pavement_with_corridor()], [_road(), *_bridges()])
     chans, _st = identify_channels(ap, Classification(tuple(_cells()), (), {}, ()), law)
     region = region_geometry(((_rect(-450.0, -400.0, 450.0, 400.0), ()),))
     cut = unary_union([Polygon(c.crest_ring or c.region) for c in chans])
@@ -618,22 +577,44 @@ def test_h_law_families_carries_the_two_channel_families():
     assert {"channel_floor_at_declaration", "channel_crest_at_edge"} <= fams
 
 
-# ── §45 (12): a single neck is a CROSSING, not a channel ─────────────────
+# ── §45 (1) (b) / (12) AMENDED: a neck alone never makes a channel ───────
 
-def test_a_neck_only_channel_with_one_crossing_is_refused_by_name(law):
-    """§45 (12), the lane's reading of "name it or refuse it" for LGAV's
-    way −4003: a channel witnessed by a paved neck ALONE, whose floor
-    therefore comes from (3) (iii), needs more than one crossing.  With
-    one anchor "Cut the road down" ramps the floor away at
-    ``ramp_max_grade`` for the whole axis — at LGAV that read 80.24…103.44 m
-    under a 416 m ``highway=service`` road crossing a borrowed Global
-    apron."""
-    ch = law.tables.structures.channel
-    assert ch.min_decks_without_depth >= 2
-    ap = _airport(law, [_pavement_with_corridor(necks=((-40.0, -10.0),))], [_road()])
-    chans, st = identify_channels(ap, Classification(tuple(_cells()), (), {}, ()), law)
-    assert chans == [], [c.id for c in chans]
-    assert any("a single neck is a CROSSING" in r for r in st.refused), st.refused
+@pytest.mark.parametrize("necks", [((-40.0, -10.0),), ((-40.0, -10.0), (120.0, 150.0)),
+                                   ((-240.0, -210.0), (-40.0, -10.0), (120.0, 150.0))])
+def test_a_neck_alone_never_makes_a_channel(law, necks, monkeypatch):
+    """Owner RULINGS 2026-12-12v: a road crossing pavement is no evidence
+    of a cut, at any count, on a coarse DEM and under a credible survey
+    that reads none (HECA way -1700, KDEN -3675, KSFO's service roads).  A
+    mapped bridge over the road, pack walls or a surveyed cut is."""
+    import auto_patch_v2.planar.channel as chmod
+    cls = Classification(tuple(_cells()), (), {}, ())
+    pav = [_pavement_with_corridor(necks=necks)]
+    for credible in (False, True):
+        monkeypatch.setattr(chmod, "_lidar_credible", lambda _a, _l, c=credible: c)
+        chans, st = identify_channels(_airport(law, pav, [_road()]), cls, law)
+        assert chans == [] and st.datum_clearance == 0
+        assert any("paved neck alone" in r and "-500" in r and "2026-12-12v" in r
+                   for r in st.refused), st.refused
+    cut, _st = identify_channels(_airport(law, pav, [_road()], dem=_CutDem()), cls, law)
+    assert [c.datum_source for c in cut] == [DATUM_LIDAR]
+    wall = _Placed("dsf:obj1", Polygon(_rect(-8.0, -300.0, 8.0, 300.0)), 88.0)
+    monkeypatch.setattr(chmod, "_lidar_credible", lambda _a, _l: False)
+    pack, _st = identify_channels(_airport(law, pav, [_road()]), cls, law, [wall])
+    assert [c.datum_source for c in pack] == [DATUM_PACK]
+    deck, _st = identify_channels(_airport(law, pav, [_road(), *_bridges(necks)]), cls, law)
+    assert [c.datum_source for c in deck] == [DATUM_CLEARANCE]
+
+
+def test_a_building_passage_is_no_evidence_of_a_cut(law):
+    """``tunnel=building_passage`` is a road under a building: neither a
+    bore (``[tunnel] admitted_values``) nor a channel's witness."""
+    road = _road(tags={"highway": "service", "tunnel": "building_passage"})
+    cl = Classification(tuple(_cells()), (), {}, ())
+    ap = _airport(law, [_pavement_with_corridor()], [road])
+    chans, _st = identify_channels(ap, cl, law)
+    assert chans == []
+    _cl, tunnels, st = build_structures(ap, cl, law)
+    assert tunnels == () and st.bores == 0
 
 
 def test_a_pack_witness_is_judged_against_its_OWN_local_ground(law):
@@ -679,7 +660,7 @@ def test_13b_a_way_the_engine_already_models_is_never_a_channel_candidate(law):
     corridor claims is excluded from EVERY channel candidate, and a pack
     witness does not override it."""
     obj = _Placed("dsf:obj1", Polygon(_rect(-8.0, -300.0, 8.0, 300.0)), 88.0)
-    ap = _airport(law, [_pavement_with_corridor()], [_road()])
+    ap = _airport(law, [_pavement_with_corridor()], [_road(), *_bridges()])
     # unclaimed: the channel stands
     chans, _st = identify_channels(ap, Classification(tuple(_cells()), (), {}, ()),
                                    law, [obj])
@@ -813,11 +794,11 @@ def test_13d_a_basin_shell_beside_a_neck_is_no_channel_witness(law):
     assert "dsf:obj7" in chans[0].witness_ids
 
     # a pit shell: no (1) (c) witness, and with no depth witness left the
-    # one-neck channel falls to (13) (c)
+    # neck-only channel is refused
     chans2, st2 = identify_channels(ap, cl, law, [shell],
                                     pit_shell_ids={"dsf:obj7"})
     assert chans2 == [], [c.id for c in chans2]
-    assert any("a single neck is a CROSSING" in r for r in st2.refused), st2.refused
+    assert any("paved neck alone" in r for r in st2.refused), st2.refused
     # and the drop NAMES the placement it lost — a refused channel writes
     # no record of its own, so without this line the only way to learn
     # WHICH object the pit test took is a full airport load (the LGAV
@@ -927,14 +908,14 @@ def test_A_a_point_object_beside_the_road_is_no_pack_witness(law):
     off a 7 m service road read 4.28 m below grade (the model's own
     rotunda stub) and witnessed the channel.  Under §45 (1) (c) AMENDED
     they are not a witness at all, the datum falls back to clearance,
-    and the EXISTING (13) (c) guard refuses the one-neck candidate."""
+    and the neck alone is refused."""
     jetway = _Placed("dsf:obj2786", Polygon(_rect(85.0, -10.0, 105.0, 10.0)), 95.72)
     ap = _airport(law, [_pavement_with_corridor(necks=((-40.0, -10.0),))],
                   [_service_road()])
     chans, st = identify_channels(ap, Classification(tuple(_cells()), (), {}, ()),
                                   law, [jetway])
     assert chans == [], [(c.id, c.datum_source, c.witnesses) for c in chans]
-    assert any("a single neck is a CROSSING" in r for r in st.refused), st.refused
+    assert any("paved neck alone" in r for r in st.refused), st.refused
     assert any("not a wall or floor ALONG the corridor" in n
                and "dsf:obj2786" in n for n in st.notes), st.notes
 
@@ -944,7 +925,7 @@ def test_A_a_wall_running_along_the_axis_is_kept(law):
     half-base and running along the axis keeps its (1) (c) witness, the
     pack datum and the pack width."""
     wall = _Placed("dsf:objW", Polygon(_rect(-8.0, -30.0, 8.0, 30.0)), 88.0)
-    ap = _airport(law, [_pavement_with_corridor()], [_road()])
+    ap = _airport(law, [_pavement_with_corridor()], [_road(), *_bridges()])
     chans, st = identify_channels(ap, Classification(tuple(_cells()), (), {}, ()),
                                   law, [wall])
     assert len(chans) == 1, (st.refused, st.notes)
@@ -984,22 +965,9 @@ def test_A_along_and_across_are_the_same_overlap_rule(law):
 def test_B_an_end_clamped_neck_states_no_deck(law):
     """LEMD ``channel:5``: way −5832's neck lies past the end of the
     merged axis, so ``LineString.project`` clamps both ends to station
-    0.0 and the deck reads ZERO length.  It counted toward
-    ``min_decks_without_depth`` 2 and made the channel; it is now dropped
-    by name and the channel falls to the (13) (c) guard."""
+    0.0 and the deck reads ZERO length.  It is dropped by name."""
     grid = law.tables.emit.identity.min_distinct_spacing_m
-    ch = law.tables.structures.channel
-    assert ch.min_decks_without_depth == 2
-
-    # one real neck on the axis, and a second way 500 m NORTH of the
-    # axis's own end carrying a neck of its own (the -5832 loop)
-    pav = _pavement_with_corridor(necks=((-40.0, -10.0),))
-    ap = _airport(law, [pav], [_road()])
-    chans, st = identify_channels(ap, Classification(tuple(_cells()), (), {}, ()), law)
-    assert chans == [], [c.id for c in chans]
-    assert any("a single neck is a CROSSING" in r for r in st.refused), st.refused
-
-    # and the span test itself, at its own site
+    ap = _airport(law, [_pavement_with_corridor()], [_road()])
     from auto_patch_v2.planar.channel import _decks
     from shapely.geometry import LineString as _LS
     axis = _LS([(0.0, -400.0), (0.0, 400.0)])
@@ -1023,7 +991,7 @@ def test_B_a_positive_span_neck_is_still_a_deck(law):
     hole-and-neck fixture keeps its two decks: twin (a) above.)"""
     from auto_patch_v2.planar.channel import _decks
     from shapely.geometry import LineString as _LS
-    ap = _airport(law, [_pavement_with_corridor()], [_road()])
+    ap = _airport(law, [_pavement_with_corridor()], [_road(), *_bridges()])
     axis = _LS([(0.0, -400.0), (0.0, 400.0)])
 
     class _C:
@@ -1047,7 +1015,7 @@ def test_C_the_floor_between_two_far_decks_never_climbs_above_grade(law):
     stands at or under the ground at every station."""
     br = law.tables.structures.bridge
     necks = ((-290.0, -260.0), (260.0, 290.0))       # 535 m between the mids
-    ap = _airport(law, [_pavement_with_corridor(necks=necks)], [_road()])
+    ap = _airport(law, [_pavement_with_corridor(necks=necks)], [_road(), *_bridges(necks)])
     chans, st = identify_channels(ap, Classification(tuple(_cells()), (), {}, ()), law)
     assert len(chans) == 1, (st.refused, st.notes)
     c = chans[0]
@@ -1070,7 +1038,7 @@ def test_C_close_decks_keep_the_floor_down_between_them(law):
     floor stays cut down between the decks."""
     br = law.tables.structures.bridge
     necks = ((-65.0, -35.0), (35.0, 65.0))           # 100 m between the mids
-    ap = _airport(law, [_pavement_with_corridor(necks=necks)], [_road()])
+    ap = _airport(law, [_pavement_with_corridor(necks=necks)], [_road(), *_bridges(necks)])
     chans, st = identify_channels(ap, Classification(tuple(_cells()), (), {}, ()), law)
     assert len(chans) == 1, (st.refused, st.notes)
     c = chans[0]
@@ -1089,7 +1057,7 @@ def test_0911a6_the_channel_stops_where_its_pack_witness_stops(law, monkeypatch)
     witness runs along; the deck outside it leaves the record, named."""
     import auto_patch_v2.planar.channel as chmod
     wall = _Placed("dsf:objP", Polygon(_rect(-8.0, 100.0, 8.0, 200.0)), 88.0)
-    ap = _airport(law, [_pavement_with_corridor()], [_road()])
+    ap = _airport(law, [_pavement_with_corridor()], [_road(), *_bridges()])
     cls = Classification(tuple(_cells()), (), {}, ())
     monkeypatch.setattr(chmod, "_lidar_credible", lambda _a, _l: False)
     coarse, _st = identify_channels(ap, cls, law, [wall])
@@ -1117,7 +1085,7 @@ def test_0911a6_a_stretch_under_corridor_min_length_is_refused(law, monkeypatch)
     short = ch.corridor_min_length_m * 0.6
     wall = _Placed("dsf:objS", Polygon(_rect(-8.0, 100.0, 8.0, 100.0 + short)), 88.0)
     monkeypatch.setattr(chmod, "_lidar_credible", lambda _a, _l: True)
-    ap = _airport(law, [_pavement_with_corridor()], [_road()])
+    ap = _airport(law, [_pavement_with_corridor()], [_road(), *_bridges()])
     chans, st = identify_channels(ap, Classification(tuple(_cells()), (), {}, ()),
                                   law, [wall])
     assert chans == [], [(c.id, c.ends) for c in chans]
@@ -1138,7 +1106,7 @@ def test_0911a6_a_survey_that_reads_the_cut_keeps_the_ends(law, monkeypatch):
 
     wall = _Placed("dsf:objK", Polygon(_rect(-8.0, 100.0, 8.0, 200.0)), 88.0)
     monkeypatch.setattr(chmod, "_lidar_credible", lambda _a, _l: True)
-    ap = _airport(law, [_pavement_with_corridor()], [_road()], dem=_WalledCut())
+    ap = _airport(law, [_pavement_with_corridor()], [_road(), *_bridges()], dem=_WalledCut())
     chans, st = identify_channels(ap, Classification(tuple(_cells()), (), {}, ()),
                                   law, [wall])
     assert len(chans) == 1, (st.refused, st.notes)
@@ -1217,7 +1185,7 @@ def test_24_a_corridor_the_pack_paves_with_its_own_page_is_no_channel(law):
     (``Airport.gap_sheets``) paves it, so the two row-110 necks across it
     are no decks and no channel is minted."""
     import dataclasses as dc
-    ap = _airport(law, [_pavement_with_corridor()], [_road()])
+    ap = _airport(law, [_pavement_with_corridor()], [_road(), *_bridges()])
     cl = Classification(tuple(_cells()), (), {}, ())
     assert len(identify_channels(ap, cl, law)[0]) == 1
     paged = dc.replace(ap, gap_sheets=(_page("dsf:gapsheet0", -30, -360, 30, 360),))
@@ -1229,7 +1197,7 @@ def test_24_a_page_away_from_the_corridor_changes_nothing(law):
     """A pack page that does not cover the corridor's flanks leaves the
     hole-and-neck read exactly as it was."""
     import dataclasses as dc
-    ap = _airport(law, [_pavement_with_corridor()], [_road()])
+    ap = _airport(law, [_pavement_with_corridor()], [_road(), *_bridges()])
     cl = Classification(tuple(_cells()), (), {}, ())
     paged = dc.replace(ap, gap_sheets=(_page("dsf:gapsheet0", 200, -360, 300, 360),))
     a, b = identify_channels(ap, cl, law)[0], identify_channels(paged, cl, law)[0]

@@ -34,10 +34,15 @@ fall over the sample step, and never only the worst of a road.
 
 ``--grades`` lists every road whose worst grade over 10 m passes the road's cap
 plus its crossfall (:func:`grade_rows`): a dip of a step every metre under the
-bar is no step, and no road."""
+bar is no step, and no road.
+
+A patch that lies in a tile's folder is read WITH the other airports'
+patches there (:func:`tile_patches`): the mesh takes the nodes of them all.
+A replay's ``--emit`` folder holds one, so it says nothing of a neighbour."""
 from __future__ import annotations
 
 import argparse
+import glob
 import json
 import os
 import sys
@@ -60,6 +65,8 @@ from patch_faces import PatchFaces  # noqa: E402
 
 #: the faces read around a site reach this far past its radius
 _MARGIN_M = 60.0
+#: a point this near a face reads it (``PatchFaces``' stand-off)
+_STANDOFF_M = 3.0
 
 
 def _sidecar(patch: str) -> dict:
@@ -72,23 +79,65 @@ def _sidecar(patch: str) -> dict:
     return {}
 
 
+def ramp_rings(pf) -> list:
+    """``[[(lat, lon), ...]]``: the outline of every tunnel ramp face of the
+    patch as the sampler reads it (the face and its stand-off).  Where a
+    TUNNEL way leaves one it goes underground through the ramp's end cap: the
+    read jumps from the ramp's floor to the surface over the tunnel, which no
+    driver meets (MEASURED HECA -1206 / -1207: 7.72 / 7.39 m, 3 m inside the
+    tunnel way, the open roads -1205 / -2408 running onto the floor with no
+    step).  Read as ``drawn_roads``' ``floors``: a tunnel way's alone."""
+    out = []
+    for role, _ref, poly in pf.faces:
+        if role == "tunnel_ramp":
+            grown = poly.buffer(pf.standoff)
+            out.extend([(pf.lat0 + y / DR._M_PER_DEG, pf.lon0 + x / pf.kx)
+                        for x, y in g.exterior.coords]
+                       for g in getattr(grown, "geoms", [grown]))
+    return out
+
+
+def tile_patches(patch: str) -> list[str]:
+    """The OTHER airports' patches of the tile ``patch`` is laid on (its
+    folder's ``*_auto.patch.osm``): the mesh takes the nodes of them all
+    (RULINGS 2026-12-12v site 5: HEAZ's patch dug two 7-9 m pits in HECA's
+    pad, and HECA's patch alone read no step there)."""
+    me = os.path.realpath(patch)
+    return sorted(p for p in glob.glob(os.path.join(os.path.dirname(me), "*_auto.patch.osm"))
+                  if os.path.realpath(p) != me)
+
+
+def _on_the_tile(z, lat: float, lon: float, others):
+    """The height the tile draws where this patch reads ``z``: another
+    patch's face there that says otherwise by a step wins -- its nodes are
+    in the mesh too."""
+    for pf in others:
+        got = pf.at(lat, lon)
+        if got is not None and (z is None or abs(got[0] - z) > DR.ROAD_STEP_M):
+            return got[0]
+    return z
+
+
 def site_row(patch: str, site, osm_root: str, side: dict, decks=(), dem=None) -> dict:
     """The road layer's row for one ``(name, lat, lon, r)`` site on the
     patch surface; ``decks`` the deck plates' rings never read
     (``drawn_deck_trench.road_decks``); ``dem`` the uncovered points'
     ``(lat, lon) -> z`` (default ``patch_faces.fallback_dem``)."""
     _name, lat, lon, r = site
-    pf = PatchFaces(patch, (lat, lon), r + _MARGIN_M, dem=dem, standoff=3.0)
+    pf = PatchFaces(patch, (lat, lon), r + _MARGIN_M, dem=dem, standoff=_STANDOFF_M)
+    others = [f for f in (PatchFaces(p, (lat, lon), r + _MARGIN_M, dem=pf.dem)
+                          for p in tile_patches(patch)) if f.faces]
 
     seq: list = []          # (lat, lon, read the DEM) per sample, in order
 
     def sample(x, y):
         n = len(pf.uncovered)
-        z = pf.elevation_at_or_none(y, x)
+        z = _on_the_tile(pf.elevation_at_or_none(y, x), y, x, others)
         seq.append((round(y, 6), round(x, 6), len(pf.uncovered) > n))
         return float("nan") if z is None else float(z)
     rep = DR.road_layer([site], sample, osm_root, mouths=DR.claimed_mouths(side),
-                        floors=DR.floor_rings(side), walls=DR.wall_rings(side), decks=decks)
+                        floors=DR.floor_rings(side) + ramp_rings(pf), walls=DR.wall_rings(side),
+                        decks=decks)
     row = rep["sites"][0]
     _mark_face_edges([row] + row.get("over_bar", []), seq)
     if pf.uncovered:

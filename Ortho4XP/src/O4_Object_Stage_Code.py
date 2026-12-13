@@ -253,6 +253,7 @@ CODE_MODULES: tuple[str, ...] = (
     "auto_patch_v2.airport.line_object",
     "auto_patch_v2.airport.line_solidity",
     "auto_patch_v2.airport.msl_feet",
+    "auto_patch_v2.airport.neighbour_ground",
     "auto_patch_v2.airport.obj8",
     "auto_patch_v2.airport.obj8_band",
     "auto_patch_v2.airport.obj8_clip",

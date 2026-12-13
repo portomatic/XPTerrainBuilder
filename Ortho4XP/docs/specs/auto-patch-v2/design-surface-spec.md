@@ -12606,8 +12606,14 @@ the engine could NOT otherwise model. A pack-wall or lidar witness does not over
 this: at LGAV the trench ways carry no `tunnel` tag and no object corridor, so nothing
 competes.
 
-(c) **A depth witness or two necks.** With (a) and (b), a channel needs a pack or lidar
-witness, or a neck witness with ≥ `min_decks_without_depth` (2) decks (§45 (12) ratified).
+(c) **A depth witness or a mapped bridge** (AMENDED, owner RULINGS 2026-12-12v; it said "or
+two necks", §45 (12)). With (a) and (b), a channel needs a pack or lidar witness, or a
+mapped `bridge=yes` aeroway beside its neck. A paved neck alone never makes one, at any
+count: a road crossing pavement is no evidence of a cut. `min_decks_without_depth` and the
+neck-only refusals it left standing (a credible survey reading no cut #742, a runway strip
+#2038, a building on the floor #2266) are deleted with it. A MAPPED `tunnel=yes` way is a
+bore and is dug only where both ends of the tunnel are lawful mouths
+(`planar/whole_tunnel`, 2026-12-12v (b)).
 
 BAR: the six dry replays byte-identical in `Tunnel` / `Basin` records AND in
 `replaced_ways` (OTHH's provenance field included); LGAV unchanged from round 2 once

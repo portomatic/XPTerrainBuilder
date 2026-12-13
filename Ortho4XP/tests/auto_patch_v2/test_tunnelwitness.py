@@ -89,8 +89,9 @@ def _run(law, extra_cells=()):
     cells = [Cell(0, "runway", "16/34", _rect(-122, -600, -78, 600), (), 4, "E",
                   "airside", "runway", {}),
              # the nearest classified cell stands off the bore, as SPJC's
-             # building5 does (147.8 m there; the mouth gate still admits)
-             Cell(1, "apron", "pav49", _rect(360, -140, 460, -60), (), None, None,
+             # building5 does (147.8 m there; the mouth gate still admits),
+             # north of the east mouth's ramp: both ends come up
+             Cell(1, "apron", "pav49", _rect(360, -60, 460, 20), (), None, None,
                   "airside", "apron", {})]
     cells += list(extra_cells)
     return build_structures(airport, Classification(tuple(cells), (), {}, ()), law)
@@ -117,7 +118,7 @@ def test_the_same_bore_under_a_pack_PAD_is_built(law):
     pad = Cell(2, "building", "building_hotel", _rect(310, -115, 328, -85), (), None,
                None, "groundside", "building", {})
     _cl, tunnels, st = _run(law, (pad,))
-    assert st.tunnels == 1, st.mouths_off_field_nearest
+    assert st.tunnels == 2, st.mouths_off_field_nearest      # both ends
 
 
 # ── #16 [OTHH-5]: the walled cap corner is the MITRE ─────────────────────

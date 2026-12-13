@@ -155,7 +155,7 @@ from .walled_cuts import Near, bore_faces
 from .ramp_carry import DeckReads, carry_of
 from .storey_floor import shell_level_s
 from .structure_stats import StructureStats
-from .short_bore import bore_end, short_bore_refusal
+from .whole_tunnel import bore_end, one_ended_refusals
 from .entrance_skirt import (entrance_skirt, entrance_top, face_front_mouth, is_entrance_face,
                              host_blade,
                              skirt_refs)
@@ -578,8 +578,8 @@ def build_structures(airport: Airport, classification: Classification, law: Law,
 
     seen_ids: dict[str, int] = {}
     group_of: dict[str, Group] = {}      # 2026-11-16h: each built tunnel's group
-    pad_ends: dict[tuple[int, int], str] = {}   # 2026-11-16h: bore ends refused at a pad
-    stop_ends: dict[tuple[int, int], tuple[str, str]] = {}   # 16h: refused by a stop
+    ends_of: dict[str, list[tuple[int, int]]] = {}   # 2026-12-12v (b): the bore ends of each id
+    stated: set[str] = set()    # ...and the mouths a pack object or the survey states
     osm_pts: dict[str, list] | None = None       # #1939 R1: the deck ways, by id
     under_decks: dict[str, tuple[Polygon, Polygon]] = {}   # #1939 R4: (band B, the K ramp)
     lone = lone_decks(groups, deck_of, edge_of)     # #2239 (``planar/deck_lone``)
@@ -592,6 +592,7 @@ def build_structures(airport: Airport, classification: Classification, law: Law,
             base = "+".join(str(i) for m in members for i in m.ways)
             seen_ids[base] = seen_ids.get(base, -1) + 1
             tid = f"tunnel:{base}@{seen_ids[base]}"
+            ends_of[tid] = [bore_end(m) for m in members]
         else:
             tid = g.tid
         rt = runs.get(tid)
@@ -766,6 +767,8 @@ def build_structures(airport: Airport, classification: Classification, law: Law,
         if road_rd is not None and road_rd.verdict == NO_SIGN:
             stats.refused.append(f"{tid}: {survey_mouth_refusal(road_rd)}")
             continue
+        if pin is not None or road_rd is not None:
+            stated.add(tid)
         # #1938 N1 (RULINGS 2026-11-13h): a KEPT mouth is still a mouth --
         # built at the surveyed road (``extra`` 0), nothing cut under it
         road_f = None if road_rd is None else road_rd.floor if k_floor is None else k_floor[0]
@@ -1379,8 +1382,6 @@ def build_structures(airport: Airport, classification: Classification, law: Law,
                 stats.refused.append(
                     f"{tid}: the mouth stands against "
                     f"{'building pad' if hit in pad_refs else 'pavement'} {hit}")
-                if hit in pad_refs:
-                    pad_ends.update({bore_end(m): str(hit) for m in members})
                 geom = None
                 break
             ss = ss[:-1]
@@ -1451,8 +1452,6 @@ def build_structures(airport: Airport, classification: Classification, law: Law,
                 f"{s_top:.0f} m out, and its mapped road runs on past it -- no grade up to the "
                 f"cap {100.0 * cap_g:.0f} % reaches the ground short of the stop (#1028: a "
                 f"ramp never crosses a pavement edge or another road)")
-            stop_ends.update({bore_end(m): ("crossing road" if crossed else "airside pavement",
-                                            str(clipped_by)) for m in members})
             continue
         if c is None and g.climbs and road_end is not None and level_to is None \
                 and dead_cut is None \
@@ -1924,9 +1923,6 @@ def build_structures(airport: Airport, classification: Classification, law: Law,
     # sibling was refused would stand open against the ground there (the
     # measured OTHH tile: a 12.2 m demotion at Qatar_DutyFree_003@1/b)
     built_ids = {t.id for t in tunnels}
-    opened_ends = taken_ends | {bore_end(m) for tid in built_ids
-                                if tid not in overlap_refused
-                                for m in getattr(group_of.get(tid), "members", ())}
     for i, t in enumerate(tunnels):
         if t.id in overlap_refused:
             keep[i] = False
@@ -1938,16 +1934,20 @@ def build_structures(airport: Airport, classification: Classification, law: Law,
             stats.refused.append(f"{t.id}: its sibling half {sib} was refused — a level corridor "
                                  f"is built whole or not at all (Law C)")
             continue
-        # A ONE-MOUTHED SHORT BORE IS NOT BUILT (owner RULINGS 2026-11-16h,
-        # #2079): it cannot climb from its mouth floor to its unopened end
-        # at the cap, and the road leaves that end at grade
-        short = short_bore_refusal(t, group_of.get(t.id), law, airport.osm_ways, opened_ends,
-                                   dropped, getattr(on_field, "no_portal", ()), stats.refused,
-                                   getattr(on_field, "under_ends", ()), pad_ends,
-                                   stop_ends=stop_ends)
-        if short:
-            keep[i] = False
-            stats.refused.append(short)
+
+    def _whole_only() -> None:
+        # A MAPPED TUNNEL IS DUG WHOLE OR NOT AT ALL (2026-12-12v (b))
+        why = {e: line for line in stats.refused
+               for e in ends_of.get(line.split(": ", 1)[0], ())}
+        stands = {t.id: group_of.get(t.id) for t, k in zip(tunnels, keep, strict=True) if k}
+        half = one_ended_refusals(
+            stands, bores, law, taken_ends | {e for i in stands for e in ends_of.get(i, ())},
+            getattr(on_field, "unopened", {}), stated, why)
+        for i, t in enumerate(tunnels):
+            if t.id in half:
+                keep[i] = False
+                stats.refused.append(half[t.id])
+    _whole_only()
     runs_before = dict(runs)
     new_limits, new_cap, released = resolve_overlaps(
         tunnels, footprints, keep, siblings, run_limits, at_cap, overlap_refused, law, gap,
@@ -1971,6 +1971,7 @@ def build_structures(airport: Airport, classification: Classification, law: Law,
                                 object_floors=object_floors, grade_ends=grade_ends,
                                 level_seeds=level_seeds, shells=shells,
                                 survey_deck=survey_deck, cache=cache)
+    _whole_only()
     if not all(keep):
         new_cells = [c for c in new_cells if _owner_kept(c, tunnels, keep)]
         tunnels = [t for t, k in zip(tunnels, keep) if k]

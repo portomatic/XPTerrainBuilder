@@ -895,8 +895,6 @@ CODE_MODULES: dict[str, tuple[str, ...]] = {
         "auto_patch_v2.planar.channel_geometry",
         "auto_patch_v2.planar.channel_ramp",
         "auto_patch_v2.planar.channel_stretch",
-        "auto_patch_v2.planar.channel_strip",
-        "auto_patch_v2.planar.channel_building",
         "auto_patch_v2.planar.channel_witness",
         "auto_patch_v2.planar.chords",
         "auto_patch_v2.planar.covered_bores",
@@ -975,7 +973,6 @@ CODE_MODULES: dict[str, tuple[str, ...]] = {
         "auto_patch_v2.planar.shape_pad_corner",
         "auto_patch_v2.planar.shapes",
         "auto_patch_v2.planar.shore",
-        "auto_patch_v2.planar.short_bore",
         "auto_patch_v2.planar.split_level_pit",
         "auto_patch_v2.planar.stack_ground",
         "auto_patch_v2.planar.storey_floor",
@@ -1003,6 +1000,7 @@ CODE_MODULES: dict[str, tuple[str, ...]] = {
         "auto_patch_v2.planar.wall_corridor_ramps",
         "auto_patch_v2.planar.wall_slope",
         "auto_patch_v2.planar.weld",
+        "auto_patch_v2.planar.whole_tunnel",
         "auto_patch_v2.planar.wing_cut",
         "auto_patch_v2.planar.zone_pass",
         "auto_patch_v2.planar.zones",
@@ -3071,7 +3069,6 @@ CODE_MODULES["solve"] = _mods("""
     planar.build planar.channel
     planar.pinned_span
     planar.channel_claims planar.channel_floor planar.channel_geometry planar.channel_stretch
-    planar.channel_strip planar.channel_building
     planar.bridge_span planar.channel_witness planar.chords planar.covered_bores
     planar.covered_cut planar.covered_ground planar.cut_runout planar.deck_bores
     geom.station_runs airport.bridge_ground airport.road_bridge_ground
@@ -3138,7 +3135,7 @@ CODE_MODULES["solve"] = _mods("""
     planar.mouth_behind
     airport.agp_gap_plates airport.agp_plan airport.apt_edit airport.touch_graph
     airport.touch_seat
-    law.deck_gen_schema planar.deck_generated planar.short_bore
+    law.deck_gen_schema planar.deck_generated planar.whole_tunnel
     airport.hung_rows airport.written_group airport.stacked_contact airport.stand_floor
     airport.one_zero
     airport.connector_track
@@ -3330,7 +3327,6 @@ CODE_MODULES["late_cut"] = CODE_MODULES["late_solve"] = _mods("""
     planar.build planar.channel
     planar.pinned_span
     planar.channel_claims planar.channel_floor planar.channel_geometry planar.channel_stretch
-    planar.channel_strip planar.channel_building
     planar.bridge_span planar.channel_witness planar.chords planar.covered_bores
     planar.covered_cut planar.covered_ground planar.cut_runout planar.deck_bores
     geom.station_runs airport.bridge_ground airport.road_bridge_ground
@@ -3397,7 +3393,7 @@ CODE_MODULES["late_cut"] = CODE_MODULES["late_solve"] = _mods("""
     constraints.bridge_span_release planar.mouth_behind
     airport.agp_gap_plates airport.agp_plan airport.apt_edit airport.touch_graph
     airport.touch_seat
-    law.deck_gen_schema planar.deck_generated planar.short_bore
+    law.deck_gen_schema planar.deck_generated planar.whole_tunnel
     airport.hung_rows airport.written_group airport.stacked_contact airport.stand_floor
     airport.one_zero
     airport.connector_track
@@ -3607,8 +3603,8 @@ CODE_MODULES["emit"] = _mods("""
     airport.wall_mouth geom.ramp_profile law.approach_corridor law.deck_gen_schema
     pipeline.generated_publication planar.bore_continuation planar.cell_knife planar.channel
     planar.channel_depth planar.channel_floor planar.channel_geometry planar.channel_stretch
-    planar.channel_strip planar.channel_building planar.channel_witness
-    planar.covered_ground planar.deck_bridge planar.deck_end_top
+    planar.channel_witness
+    planar.covered_ground planar.whole_tunnel planar.deck_bridge planar.deck_end_top
     planar.deck_generated planar.deck_route planar.deck_walls geom.wall_lines model.deck_bank
     planar.end_witness
     planar.deck_pack_cover

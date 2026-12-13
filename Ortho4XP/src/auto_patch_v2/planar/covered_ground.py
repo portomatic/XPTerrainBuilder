@@ -88,6 +88,7 @@ from ..geom.station_runs import section_runs as _station_runs
 from ..law import Law
 from .structure_approach import Bore, carriageway_width_m, chains, is_tunnel
 from .structure_service import airside_cover
+from .whole_tunnel import bore_id
 
 __all__ = ["CoveredGround", "covered_ground", "covered_cuts", "ground_beside",
            "section_runs"]
@@ -450,15 +451,11 @@ def _portal_deck(classification, law: Law, pav, portals):
     return deck.buffer(_PAVEMENT_TOL_M)
 
 
-def _bore_id(b: Bore) -> str:
-    return "+".join(str(w.id) for w in b.ways)
-
-
 def _cover_runs(br, cuts) -> set[int]:
     """The runs (indices into ``cuts``) an edge bridge's cover joins: its
     bores' runs whose ribbon meets the cover, else the nearest one — never
     a run of the same bore a kilometre down the line (#1996)."""
-    mine = [k for k, (b, _s, _r) in enumerate(cuts) if _bore_id(b) in br.bores]
+    mine = [k for k, (b, _s, _r) in enumerate(cuts) if bore_id(b) in br.bores]
     hit = {k for k in mine if cuts[k][2].intersects(br.cover)}
     if hit or not mine:
         return hit
@@ -544,7 +541,7 @@ def covered_ground(airport, classification, law: Law, xs: np.ndarray, ys: np.nda
     covers = unary_union([br.cover for br in bridges]) if bridges else None
     ribs: dict[str, _t.Any] = {}
     for b, _secs, rib in cuts:
-        bid = _bore_id(b)
+        bid = bore_id(b)
         ribs[bid] = rib if bid not in ribs else unary_union([ribs[bid], rib])
     region = []
     paved = []
@@ -561,7 +558,7 @@ def covered_ground(airport, classification, law: Law, xs: np.ndarray, ys: np.nda
     rep.area_m2 = float(fp.area)
     rep.rings = [[(round(x, 2), round(y, 2)) for x, y in g.exterior.coords]
                  for g in getattr(fp, "geoms", [fp]) if g.geom_type == "Polygon"]
-    rep.bores = list(dict.fromkeys(_bore_id(b) for b, *_r in cuts))
+    rep.bores = list(dict.fromkeys(bore_id(b) for b, *_r in cuts))
     rep.mouth_walls = _mouth_walls(paved, pav, objects, float(tn.mouth_depth_m), bridges,
                                    covers, ribs, portals, getattr(airport, "dem", None),
                                    claimed=rep.portal_mouths)

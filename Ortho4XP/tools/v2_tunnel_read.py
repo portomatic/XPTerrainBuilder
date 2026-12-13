@@ -4,8 +4,9 @@ and print, as JSON, what the tunnel pipeline made of every mapped bore —
 the pack portals and the bore ends at grade (``airport/portal_objects``),
 the portal-reader refusals, §34 (12) (5)'s witness verdict per bore
 (``planar/structure_service``), the mouths ``structure_approach.mouths``
-kept, the Tunnel structures and object floors in the planar map, and a
-digest of the map (faces + vertex positions) for an identity check.
+kept, the Tunnel structures (way tags, place, length) and object floors in
+the planar map, the OPEN CHANNELS with their witnesses and what either pass
+refused by name, and a digest of the map (faces + vertex positions) for an identity check.
 
     cd Ortho4XP && venv/bin/python tools/v2_tunnel_read.py DIR/ICAO.pkl > OUT.json
 
@@ -78,6 +79,37 @@ def _digest(pm) -> str:
     return h.hexdigest()[:16]
 
 
+def _tunnel_rows(airport, tunnels) -> list[dict]:
+    """One row per built tunnel ramp: its ways with their ``tunnel`` /
+    ``bridge`` tags, the mouth's and the ramp top's place, the ramp's length
+    and the cut at the mouth -- what two trees' reads are joined on."""
+    to_ll = airport.frame.transformers()[1]
+    tags = {}
+    for w in airport.osm_ways:
+        t = w.tags or {}
+        tags.setdefault(int(w.id), set()).update(
+            f"{k}={t[k]}" for k in ("highway", "railway", "aeroway", "tunnel", "bridge") if k in t)
+    out = []
+    for t in tunnels:
+        m, e = (to_ll(*t.axis[i]) for i in (0, -1))
+        out.append({"id": t.id, "source": t.source, "portal": getattr(t, "portal", ""),
+                    "mouth": [round(v, 6) for v in m], "top": [round(v, 6) for v in e],
+                    "ramp_m": round(float(t.top_s), 1),
+                    "cut_m": round(float(t.mouth_dem_z) - float(t.mouth_z), 2),
+                    "tags": {str(i): sorted(tags.get(int(i), ())) for i in dict.fromkeys(t.ways)}})
+    return out
+
+
+def _channel_rows(channels) -> list[dict]:
+    """One row per open channel (spec §45): its ways, witnesses, datum,
+    decks, ends and place."""
+    return [{"id": c.id, "ways": list(c.ways), "witnesses": list(c.witnesses),
+             "datum": c.datum_source, "decks": len(c.decks),
+             "length_m": round(c.ends[1] - c.ends[0], 1),
+             "from": [round(v, 6) for v in c.profile_ll[0][:2]],
+             "to": [round(v, 6) for v in c.profile_ll[-1][:2]]} for c in channels]
+
+
 def _portal_reach(pm, to) -> list[str]:
     """Per portal-pinned tunnel: how far the portal object's footprint runs
     out along the ramp past where the climb starts, and the floor's rise
@@ -117,6 +149,12 @@ def main(pkl: str) -> dict:
                     f"dem={t.mouth_dem_z:.2f} depth={getattr(t, 'depth_m', 0.0):.2f} "
                     f"portal={getattr(t, 'portal', '')} seat={getattr(t, 'portal_seat', ())}"
                     for t in pm.structures],
+        "tunnel_rows": _tunnel_rows(res["airport"], pm.structures),
+        "channels": _channel_rows(getattr(pm, "channels", ())),
+        "channel_refused": list(getattr(getattr(_SEEN.get("ps"), "channels", None),
+                                        "refused", ())),
+        "structure_refused": list(getattr(getattr(_SEEN.get("ps"), "structures", None),
+                                          "refused", ())),
         "object_floors": ["%s obj=%s zero=%.2f floor=%.2f" % (f.id, f.object_id, f.zero_z,
                                                              f.floor_z)
                           for f in getattr(pm, "object_floors", ())],
@@ -135,4 +173,7 @@ def main(pkl: str) -> dict:
 
 
 if __name__ == "__main__":
+    import O4_Machine_Jobs as _jobs
+    _jobs.admit_process("replay", pathlib.Path(sys.argv[1]).stem,
+                        emit=lambda line: print(line, file=sys.stderr, flush=True))
     print(json.dumps(main(sys.argv[1]), indent=1))

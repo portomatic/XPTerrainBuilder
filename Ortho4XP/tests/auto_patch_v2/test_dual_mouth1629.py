@@ -88,17 +88,19 @@ def test_covered_stretch_cuts_only_the_ramps_own_road(law):
 
 
 def _airport(law, hw: float):
-    """A dual bore x in [0, 400] at y = +-5 under a runway whose strip
+    """A dual bore at y = +-5 the length of a runway, out beyond its far
+    strip (a tunnel is dug whole, RULINGS 2026-12-12v); the near strip
     reaches 10 m west of the west portals; the carriageways rejoin one
     road 30 m west of them."""
+    x0 = -10.0 + hw
+    east = x0 + 1800.0 + hw + 60.0
     t = {"highway": "primary", "tunnel": "yes", "lanes": "2", "layer": "-1"}
     r = {"highway": "primary", "lanes": "2"}
-    ways = (OsmWay(-101, "big_roads", ((0.0, -5.0), (400.0, -5.0)), False, t),
-            OsmWay(-102, "big_roads", ((400.0, 5.0), (0.0, 5.0)), False, t),
+    ways = (OsmWay(-101, "big_roads", ((0.0, -5.0), (east, -5.0)), False, t),
+            OsmWay(-102, "big_roads", ((east, 5.0), (0.0, 5.0)), False, t),
             OsmWay(-201, "big_roads", ((-30.0, 0.0), (0.0, -5.0)), False, r),
             OsmWay(-202, "big_roads", ((0.0, 5.0), (-30.0, 0.0)), False, r),
             OsmWay(-203, "big_roads", ((-900.0, 0.0), (-30.0, 0.0)), False, r))
-    x0 = -10.0 + hw
     frame = Frame("ZZZZ", origin=(60.5, -135.5), identity_dp=11)
     ends = (RunwayEnd("09", (x0, 0.0), (60.5, -135.5), 0.0, 0.0, 700.0, "fixture"),
             RunwayEnd("27", (x0 + 1800.0, 0.0), (60.5, -135.5), 0.0, 0.0, 700.0, "fixture"))
