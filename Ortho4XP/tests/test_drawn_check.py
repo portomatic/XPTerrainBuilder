@@ -877,7 +877,7 @@ def test_the_mapped_road_on_a_bank_is_read_off_the_map(tmp_path, monkeypatch):
         "faces": [{"ref": "runout:u/landing0#collar", "role": "building",
                    "ring": [0, 1, 2, 3], "holes": []},
                   {"ref": "lot", "role": "parking_lot", "ring": [1, 4, 5, 2], "holes": []}]}),
-        encoding="utf-8")
+        encoding="utf-8", newline="")
     monkeypatch.setattr(DR, "road_lines", lambda *_a, **_k: [
         ("t:-1", "service", [_ll(5.0, 10.0), _ll(35.0, 10.0)], False),
         ("t:-2", "service", [_ll(5.0, 20.0), _ll(35.0, 20.0)], True)])

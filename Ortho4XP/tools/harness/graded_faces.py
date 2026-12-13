@@ -148,7 +148,7 @@ class GradedFaces:
         """``(step, run, xy, z_i, z_j)``: the worst of face ``i``'s rim
         vertices inside ``zone`` against face ``j``'s rim at its foot."""
         ring = [v for h in (self.faces[j]["ring"], *self.faces[j]["holes"]) for v in
-                zip(h, [*h[1:], h[0]])]
+                zip(h, [*h[1:], h[0]], strict=True)]
         a = np.array([self.xy[u] for u, _w in ring])
         d = np.array([self.xy[w] for _u, w in ring]) - a
         za = np.array([self.z[u] for u, _w in ring])
