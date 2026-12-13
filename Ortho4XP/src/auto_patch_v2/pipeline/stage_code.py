@@ -3604,7 +3604,7 @@ CODE_MODULES["emit"] = _mods("""
     pipeline.generated_publication planar.bore_continuation planar.cell_knife planar.channel
     planar.channel_depth planar.channel_floor planar.channel_geometry planar.channel_stretch
     planar.channel_witness
-    planar.covered_ground planar.deck_bridge planar.deck_end_top
+    planar.covered_ground planar.whole_tunnel planar.deck_bridge planar.deck_end_top
     planar.deck_generated planar.deck_route planar.deck_walls geom.wall_lines model.deck_bank
     planar.end_witness
     planar.deck_pack_cover
