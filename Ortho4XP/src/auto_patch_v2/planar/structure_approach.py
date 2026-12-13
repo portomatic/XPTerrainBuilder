@@ -853,10 +853,12 @@ def mouths(bores: list[Bore], osm: list[OsmWay], law: Law, reach_m: float,
     t_ends = tunnel_ends(osm, law.tables.structures.tunnel.admitted_values)
     d_ends = bridge_ends(osm, law.tables.structures.tunnel.admitted_values)
     no_portal: list[str] = []
-    under_ends: set[tuple[int, int]] = set()      # 2026-11-16h: (id(bore), end) going on below
+    # 2026-12-12v (b): why each bore end admitted no mouth (``whole_tunnel``)
+    from .whole_tunnel import NO_TUNNEL, OFF_FIELD, ON_DECK, UNDER, UNSEEN
+    unopened: dict[tuple[int, int], tuple] = {}
     if on_field is not None:
         on_field.no_portal = no_portal     # #1028: named by the structures line
-        on_field.under_ends = under_ends
+        on_field.unopened = unopened
     # RULINGS 2026-11-03b (6): rail, deep and fenced service ends need a
     # portal witness AT THE END (``planar/end_witness``)
     fence = witness = None
@@ -869,6 +871,7 @@ def mouths(bores: list[Bore], osm: list[OsmWay], law: Law, reach_m: float,
         wids = tuple(w.id for w in b.ways)
         cand: list[tuple[Mouth, bool, float]] = []
         unseen: dict[int, str | None] = {}
+        end_of: dict[int, tuple[int, int]] = {}
         for k, (end, nxt) in enumerate(((b.points[0], b.points[1]),
                                         (b.points[-1], b.points[-2]))):
             inward = unit(end, nxt)
@@ -876,13 +879,15 @@ def mouths(bores: list[Bore], osm: list[OsmWay], law: Law, reach_m: float,
                             law.tables.structures.tunnel.admitted_values,
                             law.tables.structures.tunnel.approach_turn_max_deg)
             m = Mouth(b, end, inward, width, path, wids)
-            why = continues_on_deck(b, end, d_ends) or (
-                None if _at_deck(on_field, end, law) else
-                continues_underground(b, inward, path, t_ends, law, reach_m))
+            why, below = continues_on_deck(b, end, d_ends), None
+            if why is None and not _at_deck(on_field, end, law):
+                why, below = continues_underground(b, inward, path, t_ends, law, reach_m) \
+                    or (None, None)
             if why is not None:
                 no_portal.append(why)
-                under_ends.add((id(b), k))
+                unopened[id(b), k] = (ON_DECK if below is None else UNDER, below, why)
                 continue
+            end_of[id(m)] = (id(b), k)
             # asked AFTER the bore is admitted (below): (a)/(e)/the fence
             # name a bore that is no tunnel first
             unseen[id(m)] = _unwitnessed(b, end, path, law, fence, witness)
@@ -931,14 +936,17 @@ def mouths(bores: list[Bore], osm: list[OsmWay], law: Law, reach_m: float,
             built, why = terrain(b)
             if not built:
                 on_field.not_terrain.append(why)
+                unopened.update({end_of[id(m)]: (NO_TUNNEL, None, why) for m, _h, _d in cand})
                 continue
         for m, held, d in cand:
             if unseen.get(id(m)):
                 no_portal.append(unseen[id(m)])       # 2026-11-03b (6)
+                unopened[end_of[id(m)]] = (UNSEEN, None, unseen[id(m)])
                 continue
             if held:
                 out.append(m)
             else:
+                unopened[end_of[id(m)]] = (OFF_FIELD, None, f"off the field by {d:.0f} m (§29 (1))")
                 dropped.append(("+".join(str(i) for i in wids), m.xy, d))
     return out, dropped
 

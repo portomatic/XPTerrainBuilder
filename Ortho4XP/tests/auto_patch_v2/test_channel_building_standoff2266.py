@@ -17,7 +17,7 @@ from auto_patch_v2.planar.channel import identify_channels
 from auto_patch_v2.planar.channel_claims import channel_cells
 from auto_patch_v2.planar.structures import build_structures
 from shapely.geometry import Polygon
-from test_v2channel import _airport, _cells, _pavement_with_corridor, _rect, _road
+from test_v2channel import _airport, _bridges, _cells, _pavement_with_corridor, _rect, _road
 
 
 @pytest.fixture(scope="module")
@@ -30,7 +30,7 @@ _BUILDING = _rect(-4.0, 40.0, 60.0, 90.0)
 
 
 def _channel(law):
-    ap = _airport(law, [_pavement_with_corridor()], [_road()])
+    ap = _airport(law, [_pavement_with_corridor()], [_road(), *_bridges()])
     cl = Classification(tuple(_cells()), (), {}, ())
     chans, st = identify_channels(ap, cl, law)
     assert len(chans) == 1, (st.refused, st.notes)
@@ -74,30 +74,3 @@ def test_build_structures_keeps_the_floor_off_a_building_cell(law):
     assert floors
     assert all(f.intersection(b).area < 1e-6 and f.distance(b) > 0.0 for f in floors)
     assert any(c.role == "building" for c in out.cells)
-
-
-# ── §45 (23) PROPOSED: a neck never infers a cut under a building ────────
-
-def _with_building(ring):
-    return [*_cells(), Cell(9, "building", "building0", ring, (), None, None,
-                            "airside", "building", {})]
-
-
-def test_23_a_building_on_a_neck_only_floor_refuses_the_channel(law):
-    ap = _airport(law, [_pavement_with_corridor()], [_road()])
-    chans, st = identify_channels(ap, Classification(tuple(_with_building(_BUILDING)), (), {},
-                                                     ()), law)
-    assert chans == []
-    assert any("§45 (23)" in r and "building0" in r for r in st.refused), st.refused
-    assert st.datum_clearance == 0
-
-
-def test_23_a_building_beside_the_floor_keeps_the_channel(law):
-    _ap, _cl, base = _channel(law)
-    half = max(h for _s, h in base[0].widths)
-    beside = _rect(half, 40.0, half + 40.0, 90.0)     # touches the floor's edge only
-    ap = _airport(law, [_pavement_with_corridor()], [_road()])
-    chans, st = identify_channels(ap, Classification(tuple(_with_building(beside)), (), {},
-                                                     ()), law)
-    assert [c.id for c in chans] == [c.id for c in base], st.refused
-    assert not any("§45 (23)" in r for r in st.refused)

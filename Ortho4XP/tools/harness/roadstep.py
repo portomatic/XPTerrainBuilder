@@ -55,6 +55,8 @@ from patch_faces import PatchFaces  # noqa: E402
 
 #: the faces read around a site reach this far past its radius
 _MARGIN_M = 60.0
+#: a point this near a face reads it (``PatchFaces``' stand-off)
+_STANDOFF_M = 3.0
 
 
 def _sidecar(patch: str) -> dict:
@@ -67,13 +69,31 @@ def _sidecar(patch: str) -> dict:
     return {}
 
 
+def ramp_rings(pf) -> list:
+    """``[[(lat, lon), ...]]``: the outline of every tunnel ramp face of the
+    patch as the sampler reads it (the face and its stand-off).  Where a
+    TUNNEL way leaves one it goes underground through the ramp's end cap: the
+    read jumps from the ramp's floor to the surface over the tunnel, which no
+    driver meets (MEASURED HECA -1206 / -1207: 7.72 / 7.39 m, 3 m inside the
+    tunnel way, the open roads -1205 / -2408 running onto the floor with no
+    step).  Read as ``drawn_roads``' ``floors``: a tunnel way's alone."""
+    out = []
+    for role, _ref, poly in pf.faces:
+        if role == "tunnel_ramp":
+            grown = poly.buffer(pf.standoff)
+            out.extend([(pf.lat0 + y / DR._M_PER_DEG, pf.lon0 + x / pf.kx)
+                        for x, y in g.exterior.coords]
+                       for g in getattr(grown, "geoms", [grown]))
+    return out
+
+
 def site_row(patch: str, site, osm_root: str, side: dict, decks=(), dem=None) -> dict:
     """The road layer's row for one ``(name, lat, lon, r)`` site on the
     patch surface; ``decks`` the deck plates' rings never read
     (``drawn_deck_trench.road_decks``); ``dem`` the uncovered points'
     ``(lat, lon) -> z`` (default ``patch_faces.fallback_dem``)."""
     _name, lat, lon, r = site
-    pf = PatchFaces(patch, (lat, lon), r + _MARGIN_M, dem=dem, standoff=3.0)
+    pf = PatchFaces(patch, (lat, lon), r + _MARGIN_M, dem=dem, standoff=_STANDOFF_M)
 
     seq: list = []          # (lat, lon, read the DEM) per sample, in order
 
@@ -83,7 +103,8 @@ def site_row(patch: str, site, osm_root: str, side: dict, decks=(), dem=None) ->
         seq.append((round(y, 6), round(x, 6), len(pf.uncovered) > n))
         return float("nan") if z is None else float(z)
     rep = DR.road_layer([site], sample, osm_root, mouths=DR.claimed_mouths(side),
-                        floors=DR.floor_rings(side), walls=DR.wall_rings(side), decks=decks)
+                        floors=DR.floor_rings(side) + ramp_rings(pf), walls=DR.wall_rings(side),
+                        decks=decks)
     row = rep["sites"][0]
     _mark_face_edges([row] + row.get("over_bar", []), seq)
     if pf.uncovered:

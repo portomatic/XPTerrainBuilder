@@ -843,3 +843,24 @@ def test_edges_list_a_road_that_leaves_the_patch_off_the_ground(tmp_path, monkey
     rows = roadstep.edge_rows(str(patch), site, "", {}, dem=lambda _la, _lo: 97.0)
     assert [(r["way"], r["off_m"], r["ref"]) for r in rows] == [("w", 3.0, "pav1")]
     assert roadstep.edge_rows(str(patch), site, "", {}, dem=lambda _la, _lo: 99.8) == []
+
+
+def test_a_tunnel_way_going_under_its_ramps_end_cap_is_no_step(tmp_path, monkeypatch):
+    """HECA -1206 / -1207 (7.7 m, RULINGS 2026-12-12v): the tunnel way is
+    underground past the ramp's end; the open road on the same line is
+    judged."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools" / "harness"))
+    import drawn_roads as DR
+    import roadstep
+    patch = _face_patch(tmp_path / "faces.osm")
+    patch.write_text(patch.read_text(encoding="utf-8").replace("v='apron'", "v='tunnel_ramp'"),
+                     encoding="utf-8", newline="\n")
+    site = ("s", LAT, LON, 200.0)
+
+    def row(tunnel):
+        road = ("w", "motorway", [_ll(0.0, 0.0), _ll(150.0, 0.0)], tunnel)
+        monkeypatch.setattr(DR, "road_lines", lambda *_a, **_k: [road])
+        return roadstep.site_row(str(patch), site, "", {}, dem=lambda _la, _lo: 107.0)
+    assert row(False)["verdict"] == "FAIL" and row(False)["max_step_m"] == pytest.approx(7.0)
+    got = row(True)
+    assert got["verdict"] == "PASS" and [f["step_m"] for f in got["mouth_faces"]] == [7.0]
