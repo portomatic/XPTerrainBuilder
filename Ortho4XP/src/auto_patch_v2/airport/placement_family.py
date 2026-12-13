@@ -305,6 +305,12 @@ class PlanCluster:
     #: in a plan written before §16g (7) (1)'s field, and the pad
     #: derivation then falls back to the footprint cache and SAYS SO.
     rings: tuple[tuple[tuple[float, float], ...], ...] = ()
+    #: THE GROUP'S OUTLINE drawn from above (owner RULINGS 2026-12-13a/b;
+    #: ``outline_groups.Outline.rings_ll``): polygons of ``(lat, lon)``
+    #: rings, the first of each its exterior -- the outline of the ONE
+    #: flat pad of this group (lane L3).  Empty for a cut connector or deck
+    #: and in a cluster derived before the outline groups.
+    outline: tuple = ()
     #: how many member bodies the cluster holds (``floors`` is aligned
     #: with them), and how many of those carry a ground-contact component
     bodies: int = 0
@@ -572,13 +578,14 @@ def plan_clusters(plan: _t.Any, contact_eps_m: float, min_m2: float = 0.0,
     """§16g (9) ONE POPULATION, read off a ``RebakePlan`` (or the load
     partition) -- the planar-time half of the law (design spec §30 (4)).
 
-    ONE CLUSTER PER GROUP AND GROUND FLOOR (owner RULINGS 2026-12-02a,
-    spec ``grouping-20261202`` stage 4; #2383 R3): a cluster is one
-    FOOTPRINT-VIEW GROUP (``footprint_view.plan_groups``) -- every body of
-    it, across placement units, and nothing else -- split where two
-    touching FOOTED bodies' ground floors differ by more than
-    ``floor_split_m`` (``floor_split.split_floors``, the 607 floor split:
-    the pad consumers read one floor per cluster).  The touch chain and the
+    ONE CLUSTER PER GROUP (owner RULINGS 2026-12-13b, spec
+    ``outline-groups-spec-20261213`` D7; before it 12-02a stage 4): a
+    cluster is one group (``footprint_view.plan_groups``, the outline
+    groups) -- every body of it, across placement units, and nothing else
+    -- and carries the group's OUTLINE (:attr:`PlanCluster.outline`).  A
+    plan read before the outline groups may still pass ``floor_split_m``
+    (``floor_split.split_floors``, the 607 floor split); the build passes 0:
+    a group's further levels come only from its underside map.  The touch chain and the
     spanning-sheet links that used to derive "what is one building" here
     are deleted: the view is that derivation (a ground sheet links nothing,
     a free line is in no group, contents join their host).
@@ -614,7 +621,6 @@ def plan_clusters(plan: _t.Any, contact_eps_m: float, min_m2: float = 0.0,
     compositions (``cluster_profile.compose_jobs``)."""
     if contact_eps_m <= 0.0 or not getattr(plan, "units", ()):
         return []
-    from .floor_split import split_floors
     from .footprint_view import FREE
     deck = _deck_pids(plan, bodies_of_plan(plan)[0])
     bodies, _of_pid, gid_of = parted_bodies(plan, frozenset(cut) | deck, contact_eps_m)
@@ -649,8 +655,13 @@ def plan_clusters(plan: _t.Any, contact_eps_m: float, min_m2: float = 0.0,
                 groups[("cut", i)] = [i]
             continue
         groups.setdefault(k, []).append(i)
-    groups = split_floors(groups, shims, getattr(plan, "contacts", ()) or (),
-                          contact_eps_m, floor_split_m, counts)
+    if floor_split_m > 0.0:
+        # a plan read before the outline groups (13b: a group's levels
+        # come only from its underside map; the build passes 0)
+        from .floor_split import split_floors
+        groups = split_floors(groups, shims, getattr(plan, "contacts", ()) or (),
+                              contact_eps_m, floor_split_m, counts)
+    drawn = getattr(getattr(plan, "footprint", None), "outline", None)
     if counts is not None:
         if gone - decks:
             counts["cluster_connectors_cut_out"] = len(gone - decks)
@@ -670,6 +681,8 @@ def plan_clusters(plan: _t.Any, contact_eps_m: float, min_m2: float = 0.0,
         c = _cluster_of(u, k, grp, shims, evidence_law, unit_of)
         if c is None:
             continue
+        if drawn is not None and k[0] == "g":
+            c = _dc.replace(c, outline=drawn.rings_ll(k[1]))
         out.append(c)
         job = _profile_job_of(u, [i for i in grp if unit_of[i] == ui], shims, profile_law)
         if job is not None:

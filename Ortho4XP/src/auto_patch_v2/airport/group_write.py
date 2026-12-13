@@ -395,14 +395,10 @@ class _Ctx:
         return (getattr(r, "seat", None) or {}).get("source") in _PAVED
 
     def touches(self, host: "_Body", ps: list) -> bool:
-        """The piece touches a group of ``host`` (``group_touch``), read
-        with its row's file origin at the host's height."""
-        if self.groups is None:
-            from .group_touch import GroupParts
-            self.groups = GroupParts(self.plan, self.by_gid, self.off, self.z0)
-        gids = {int(r.gid) for r in (self.rec_of.get(int(p.pid)) for p in host.parts)
-                if r is not None and r.cls in _SEATED}
-        return self.groups.touches(gids, ps, host.z, self.touch_m)
+        """``group_touch`` is deleted with the outline groups (RULINGS
+        2026-12-13a/d (2): a piece touching a group is IN it); a stub until
+        lane L2 deletes the piece rules."""
+        return False
 
     def bar(self, g: int, h: int) -> float:
         """I3: the visibility bar between two bodies' heights."""

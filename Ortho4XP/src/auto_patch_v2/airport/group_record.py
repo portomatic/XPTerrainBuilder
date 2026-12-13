@@ -586,13 +586,14 @@ def build(airport: _t.Any, law: _t.Any, *, framed: bool = True
                 x, y = to_xy(np.array([here.at[1]]), np.array([here.at[0]]))
                 land.setdefault(here.gid, []).append((float(x[0]), float(y[0]),
                                                       z_other + here.y))
-    # PIECES (``airport/group_attach``, RULINGS 2026-12-08p): a separate
-    # object sits on its own ground, read on authored heights, never S
-    att, pieces = _attach(airport, members_of, cls, reads, part_of, box,
-                          (p_of, u_of, refs, area), law, kw)
+    # SEEDS: a building group with a floor of its own.  The PIECE rules
+    # (``group_attach``, ``full_links.supports``) are deleted with the
+    # outline groups (RULINGS 2026-12-13a/d (2): a piece is in its group
+    # and moves with it; lane L2 restates the seat)
+    att: dict = {g: "seed" for g in _seeds(members_of, cls, reads, kw)}
     stats["attach"] = att
-    stands = _stands(airport, law, att, pieces, part_of, members_of, refs)
-    stats["stand"] = {g: how for g, (how, _c) in stands.items()}
+    stands: dict = {}
+    stats["stand"] = {}
     on_air = _airside_test(airport)
     # I5/I7 (owner RULINGS 2026-12-08c (1)): an object of SELF-PLACED
     # families stands on the ground as authored (:func:`_isolates`)
@@ -714,114 +715,24 @@ def _airside_test(airport: _t.Any) -> _t.Callable[[tuple], bool]:
     return on
 
 
-def _attach(airport: _t.Any, members_of: _t.Mapping[int, list], cls: _t.Mapping[int, str],
-            reads: _t.Mapping[int, tuple], part_of: _t.Mapping[int, _t.Any],
-            box: _t.Mapping[int, tuple], frame: tuple, law: _t.Any,
-            kw: _t.Mapping) -> tuple[dict, dict]:
-    """``(gid -> group_attach.Attached`` (and ``"seed"`` for a seed: a
-    floor of its own) of every ``building`` record, ``gid ->
-    group_attach.Piece``) (``airport/group_attach``)."""
-    from .group_attach import Piece, attach
-    p_of, u_of, _refs, area = frame
-    reach = float(law.tables.structures.placement.coarsen_reach_m)
-    units = getattr(airport.partition, "units", ())
-    low_of = dict(getattr(getattr(airport.partition, "footprint", None), "bridge_low", ())
-                  or ())
-    to_xy = airport.frame.entry()
+def _seeds(members_of: _t.Mapping[int, list], cls: _t.Mapping[int, str],
+           reads: _t.Mapping[int, tuple], kw: _t.Mapping) -> set[int]:
+    """The ``building`` groups with a floor of their own (a root read
+    over ``level_min_m2``, or read on their own ground)."""
     min_m2 = float(kw["level_min_m2"])
     seeds: set[int] = set()
-    pieces: dict[int, Piece] = {}
-    for gid, mems in members_of.items():
-        if cls[gid] != "building":
-            continue
-        pids = [q for _m, ps in mems for q in ps]
+    for gid in members_of:
         rd = reads.get(gid)
-        if rd is not None:
-            c, g, r, how = rd[0], rd[1], rd[2], rd[3]
-            taken = np.zeros(len(c.h), bool)
-            for lv in r.levels:
-                taken[lv.cells] = True
-            root = np.nonzero(~taken & (np.abs(c.h - r.root) <= float(kw["split_m"])))[0]
-            if how == "own" or len(root) * g.s * g.s >= min_m2:
-                seeds.add(gid)
-                continue
-        by: Counter = Counter()
-        for q in pids:
-            if q in u_of:
-                by[u_of[q]] += max(float(area.get(q, 0.0)), 1e-6)
-        if not by:
+        if cls[gid] != "building" or rd is None:
             continue
-        u = min(k for k, v in by.items() if v == max(by.values()))
-        pu = next(p_of[q] for q in pids if u_of.get(q) == u)
-        # the bottom of EVERY part, posts included, and of its full
-        # geometry's bridges (RULINGS 2026-12-08n (1); 12-05a/b)
-        ys = [float(x.base_y) + p_of.get(int(x.pid), pu) - pu
-              for x in (part_of[q] for q in pids if q in part_of)]
-        if gid in low_of:
-            ys.append(float(low_of[gid]) - pu)
-        bx = np.asarray([box[q] for q in pids if q in box], float).reshape(-1, 4)
-        un = units[u] if u < len(units) else None
-        near = False
-        if un is not None and len(bx):
-            ax, ay = to_xy(float(un.anchor[1]), float(un.anchor[0]))
-            de = np.maximum(np.maximum(bx[:, 0] - ax, ax - bx[:, 2]), 0.0)
-            dn = np.maximum(np.maximum(bx[:, 1] - ay, ay - bx[:, 3]), 0.0)
-            near = bool(np.hypot(de, dn).min() <= reach)
-        pieces[gid] = Piece(bx, int(u), float(pu), min(ys) if ys else None,
-                            frozenset(str(m.id) for m, _ps in mems),
-                            None if un is None else -float(un.agl_m), near)
-    got: dict = attach(pieces, GROUND_BAR_M)
-    got.update({g: "seed" for g in seeds})
-    return got, pieces
-
-
-def _stands(airport: _t.Any, law: _t.Any, att: _t.Mapping, pieces: _t.Mapping,
-            part_of: _t.Mapping[int, _t.Any], members_of: _t.Mapping[int, list],
-            refs: _t.Mapping[int, float]) -> dict[int, tuple[str, tuple]]:
-    """``gid -> (how, contacts)`` of every piece near its anchor
-    (``group_attach`` ``zero``; RULINGS 2026-12-08p (C), 12-08n (3)),
-    contacts in the record's frame: ``held`` -- drawn over the ground bar
-    and touching placements outside the plan (``full_links.supports``):
-    it moves with them, at the ground X-Plane stands each on; else
-    ``zero`` -- its authored zero on our ground under its own lowest parts
-    (``anchor``: at its anchor when it has no parts to stand on)."""
-    from .underside_levels import LEVEL_DZ
-    want = {g: v for g, v in att.items() if not isinstance(v, str) and v.rule == "zero"}
-    if not want:
-        return {}
-    units = airport.partition.units
-    shapes = {}
-    for g, v in want.items():
-        p = pieces[g]
-        if v.aloft_m is not None and v.aloft_m > GROUND_BAR_M and len(p.boxes):
-            parts = [part_of[q] for _m, ps in members_of[g] for q in ps if q in part_of]
-            top = max((float(x.base_y) + float(getattr(x, "height_m", 0.0) or 0.0)
-                       for x in parts), default=p.low)
-            b = p.boxes
-            shapes[g] = ((float(b[:, 0].min()), float(b[:, 1].min()), float(b[:, 2].max()),
-                          float(b[:, 3].max())), p.p + p.low, p.p + max(top, p.low))
-    held = {}
-    if shapes:
-        from . import frame_entry as _fe
-        from .full_links import supports
-        from .obj8 import ResourceCache
-        held = supports(airport, ResourceCache(
-            law.tables.structures.basin.min_solid_thickness_m, _fe.quantum(law)), law, shapes)
-    out: dict[int, tuple[str, tuple]] = {}
-    for g in sorted(want):
-        p = pieces[g]
-        ref = float(refs.get(g, p.p))
-        zero = round(p.zero + p.p - ref, 3)
-        feet = _part_feet([part_of[q] for _m, ps in members_of[g] for q in ps
-                           if q in part_of], LEVEL_DZ)
-        if g in held:
-            out[g] = ("held", tuple((a, b, round(z - ref, 3)) for a, b, z, _f in held[g]))
-        elif feet:
-            out[g] = ("zero", tuple((a, b, zero) for a, b, _y in feet))
-        else:
-            la, lo = units[p.unit].anchor
-            out[g] = ("anchor", ((round(float(la), 7), round(float(lo), 7), zero),))
-    return out
+        c, g, r, how = rd[0], rd[1], rd[2], rd[3]
+        taken = np.zeros(len(c.h), bool)
+        for lv in r.levels:
+            taken[lv.cells] = True
+        root = np.nonzero(~taken & (np.abs(c.h - r.root) <= float(kw["split_m"])))[0]
+        if how == "own" or len(root) * g.s * g.s >= min_m2:
+            seeds.add(gid)
+    return seeds
 
 
 def _families(members_of: _t.Mapping[int, list], reads: _t.Mapping[int, tuple],

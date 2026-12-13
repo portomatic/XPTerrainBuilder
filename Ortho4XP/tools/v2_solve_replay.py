@@ -686,8 +686,8 @@ def capture(icao: str, out: Path | None, mod_cache_root: str | None = None,
     _groups = _derive_groups(_part, _span_max(law), _bank,
                              dem_at=_dem_at, bank_slope=_bank)
     airport = _dc.replace(airport, partition=_part, groups=_groups)
+    airport = _outline_groups(airport, law, icao)
     airport = _stamp_connectors(airport, law, icao)
-    airport = _stamp_full_links(airport, law, icao)
     # THE CLUSTERS, beside the partition and the groups (``pipeline/
     # build.py:370-380``, the same call on the same input).  Without them
     # ``Airport.clusters`` is empty in every replay of the capture, so
@@ -2272,24 +2272,30 @@ def _stamp_connectors(airport, law, icao: str):
     return _dc.replace(airport, partition=_dc.replace(part, connectors=got))
 
 
-def _stamp_full_links(airport, law, icao: str):
-    """THE GROUPS JOINED ON FULL GEOMETRY stamped on the partition's view,
-    as ``pipeline/build.py`` stamps them after the connectors (RULINGS
-    2026-12-08n (1), ``airport/full_links``); a capture stamped with its
-    CHAINS keeps its stamp."""
+def _outline_groups(airport, law, icao: str):
+    """THE OUTLINE GROUPS on the captured partition, as ``pipeline/build.py``
+    stamps them (RULINGS 2026-12-13a/d, ``airport/outline_groups``): a
+    capture read before them is drawn here (its terrain models are not
+    known to a capture: drawn too, and said); the links are split on the
+    capture's own DEM and their verdicts stamped, replacing a capture's
+    older connector stamp."""
     part = getattr(airport, "partition", None)
     fv = getattr(part, "footprint", None)
-    if fv is None or getattr(fv, "chains", None) is not None:
+    if part is None:
         return airport
-    from auto_patch_v2.airport import frame_entry as _fe
-    from auto_patch_v2.airport import full_links as _fl
-    from auto_patch_v2.airport.obj8 import ResourceCache
-    cache = ResourceCache(law.tables.structures.basin.min_solid_thickness_m, _fe.quantum(law))
-    part, st = _fl.stamp(airport, law, cache)
-    print(f"[{icao}] [full links] {st.get('joined_groups', 0)} group(s) joined by "
-          f"{st.get('links', 0)} link(s) over {st.get('bridges', 0)} bridge(s) "
-          f"({st.get('seconds', 0)} s, stamped on the partition)")
-    return _dc.replace(airport, partition=part)
+    from auto_patch_v2.airport import outline_groups as _og
+    if getattr(fv, "outline", None) is None:
+        from auto_patch_v2.airport import frame_entry as _fe
+        from auto_patch_v2.airport.obj8 import ResourceCache
+        cache = ResourceCache(law.tables.structures.basin.min_solid_thickness_m,
+                              _fe.quantum(law))
+        fv = _og.labels(airport, part.units, (), cache, law)
+        print(f"[{icao}] [outline groups] drawn on the capture ({fv.seconds:.1f} s; "
+              f"its terrain models drawn too: a capture does not name them)")
+    fv, got = _og.split_links(airport, fv, law)
+    print(f"[{icao}] [connectors] {len(fv.outline.links)} link(s) read, {len(got)} cut "
+          f"(outline groups, stamped on the partition)")
+    return _dc.replace(airport, partition=_dc.replace(part, footprint=fv, connectors=got))
 
 
 def _group_records(icao: str, airport, law, always: bool = False):
@@ -2420,8 +2426,8 @@ def replay_problem(pkl: Path, resume: str, drop: list[str],
         print(f"[{icao}] capture predates §46's input quantum — this replay's "
               f"ENTRY projections are EXACT (the pre-§46 law), not "
               f"{_iq(law):g} m")
+    airport = _outline_groups(airport, law, icao)
     airport = _stamp_connectors(airport, law, icao)
-    airport = _stamp_full_links(airport, law, icao)
     # A CAPTURE PREDATING THE CLUSTERS derives them HERE, off its own
     # partition, and says so — the same "the publisher derives the
     # channel in the replay anyway" rule as the PlanarMap backfill above.

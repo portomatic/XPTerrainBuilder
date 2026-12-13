@@ -1828,6 +1828,31 @@ plate_max_off_m    = 3.0    # C1: a plate whose median level stands further from
 pad_cover_min      = 0.5    # #2116 R2 G1: a footprint this share inside a governed group's follower plan mints no pad
 plate_gap_max_m    = 30.0   # #2116 R2 C1b: an open strip this wide or less between two ground-floor parts of one follower is a plate part
 
+[outline_groups]                    # owner RULINGS 2026-12-13a/b (spec docs/specs/outline-groups-spec-20261213.md §3.5): objects whose plan outlines overlap or touch are ONE rigid group; one key per number of the owner-reviewed prototype (frames/planoutline), the owner's map corrections land here
+outline_cell_m          = 0.25    # plan grid; shapes in cells that touch, corners included, are one group (prototype plan_groups.py CELL)
+vertical_face_area_m2   = 1e-4    # a face with less plan area is drawn as its plan line
+sheet_top_max_m         = 0.5     # a ground sheet's top stands no higher (authored y)
+sheet_thin_max_m        = 0.3     # a ground sheet is no thicker
+sheet_aspect_cap_m      = 1.0     # cap on the thickness [placement] isolated_sheet_max_aspect x length allows
+fence_min_len_m         = 30.0    # a mixed file's line component is a fence from this length
+fence_min_h_m           = 0.3     # a lower line is a kerb or a marking
+fence_base_max_m        = 1.5     # a line starting this high stands on a deck (a railing)
+link_grid_m             = 1.0     # the link test's grid (prototype links.py F = 4 cells)
+link_half_width_m       = 6.0     # a link is under 12 m wide (13a first pass)
+link_min_gap_m          = 30.0    # a link is over 30 m long (13a first pass)
+link_group_min_m2       = 800.0   # smaller groups are not tested for links
+link_core_min_m2        = 1000.0  # a building's core is at least this large ...
+link_core_min_radius_m  = 10.0    # ... with an inner radius of at least this
+link_touch_m            = 2.0     # a thin region reaches a building within this (5 x 5 dilation)
+link_ring_m             = 5.0     # a building's need is read on this ring inside its edge
+link_level_grid_m       = 5.0     # the grid of the pack's own level
+link_level_piece_max_m2 = 2500.0  # larger pieces (plan box) do not vote for the pack's level
+railing_links           = false   # 13a first pass: a railing on a deck moves with the group it stands in and links nothing; true = a body, as the prototype drew it
+light_contents          = true    # spec §2.4: a light-only object inside ONE group's outline moves with that group
+frame                   = "flat"  # spec §3.4 (owner question 1, lane L2): "flat" = the pack's own relative heights inside a group; "drawn" = each family on our ground under its own anchor
+pad_skip_aloft          = true    # 13b limit 1 (proposed, lane L3): no pad under parts a storey or more above the root, away from contacts
+pad_yield_airside       = true    # 13b limit 2 (proposed, lane L3): aprons and taxiways win where an outline reaches over them
+
 [deck_gen]                          # spec docs/specs/2123.md Part A (#2123; owner RULINGS 2026-11-16y): a taxiway over a road the pack draws only as pavement gets a GENERATED deck
 max_cover_m       = 100.0   # A1 (3) / Q2: a road covered longer than this is a tunnel (its covered length, not the deck's)
 bearing_m         = 2.0     # A2: the cut grows by this before the pavement over it is read

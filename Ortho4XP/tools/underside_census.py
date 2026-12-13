@@ -40,10 +40,6 @@ S0; library ``tools/underside_frame.py``): anchor families, the
 several-family structures before / after the one frame (I1), I4 failed
 reads, I6 seeds and pieces, I5 bodies on the airside, and the STOPs.
 
-``--connect`` (RULINGS 2026-12-08n (1); library ``tools/underside_connect.py``):
-the groups joined on full geometry (``airport/full_links``), the pieces
-that join a group and those still separate, and the suspect joins.
-
 ``--doors`` (review beta12-r2-review-20261207 §6 S0; library
 ``tools/underside_doors.py``): per record the old door against the wall
 door, the class and the isolated witness, its place; the groups with no water cell and why.
@@ -425,20 +421,7 @@ def main(argv=None) -> int:
                     help="arch review beta12 S0: anchor families, several-family "
                          "structures before/after the one frame, I4, I6, I5 over the "
                          "CAPTURES (tools/underside_frame)")
-    ap.add_argument("--connect", action="store_true",
-                    help="RULINGS 12-08n (1): separate bodies joined to another group "
-                         "under FULL geometry (tools/underside_connect)")
     a = ap.parse_args(argv)
-    if a.connect:
-        import underside_connect as _uc
-        results = []
-        for path in a.captures:
-            res = _uc.connect_of(path)
-            print("\n".join(_uc.connect_lines(res)), flush=True)
-            results.append(res)
-            if a.json:
-                Path(a.json).write_text(json.dumps(results, indent=1, default=str))
-        return 0
     if a.frame:
         import underside_frame as _uf
         results = []

@@ -140,13 +140,6 @@ def _evidence_law(law: Law) -> tuple[float, float, float]:
             float(getattr(pl, "evidence_min_coverage", 0.0)))
 
 
-def _floor_split_m(law: Law) -> float:
-    """§16g (10) (1): ``[placement] floor_split_m`` — ONE derivation
-    site.  0 leaves a touching chain one cluster however its floors
-    stand."""
-    return float(law.tables.structures.placement.floor_split_m)
-
-
 def connector_verdicts(airport: Airport, law: Law, pool: _t.Any = None) -> tuple:
     """unit-platform spec §2 (owner RULINGS 2026-09-28a (2)): THE ONE
     CONNECTOR VERDICT for this airport's pack — every §16g (6) connector
@@ -167,6 +160,12 @@ def connector_verdicts(airport: Airport, law: Law, pool: _t.Any = None) -> tuple
     got = verdicts_of(part)
     if got is not None:
         return got
+    view = getattr(part, "footprint", None)
+    if getattr(view, "outline", None) is not None:
+        # the outline groups' links (RULINGS 2026-12-13a (3)), as the
+        # pack stage stamps them
+        from ..airport.outline_groups import split_links
+        return split_links(airport, view, law)[1]
     pl = law.tables.structures.placement
     to_xy = airport.frame.entry()
 
@@ -206,7 +205,7 @@ def clusters(airport: Airport, law: Law, pool: _t.Any = None
     """§16g (9)'s ONE POPULATION for this airport's pack, or ``()`` where
     the law is disarmed or no pack was read.
 
-    Every connected footprint chain of every unit, split at a floor —
+    Every group (the outline groups, one cluster each, 12-13b) —
     NOT the two families §16f's gates used to leave.  The size threshold
     that used to live here is :func:`cluster_min_m2` and belongs to the
     cluster PAD PLANE alone.
@@ -214,7 +213,8 @@ def clusters(airport: Airport, law: Law, pool: _t.Any = None
     ``pool`` is the pack stage's work pool (issue #362), handed to
     ``plan_clusters`` — never part of the memo key or of any value."""
     eps = footprint_touch_m(law)
-    split = _floor_split_m(law)
+    # ONE CLUSTER PER GROUP (RULINGS 2026-12-13b, spec D7): no floor split
+    split = 0.0
     tall = _chain_min_height_m(law)
     sheet = _sheet_chain_min_fraction(law)
     olaw = _outline_law(law)

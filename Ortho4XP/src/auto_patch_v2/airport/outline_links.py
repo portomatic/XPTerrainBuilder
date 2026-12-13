@@ -1,0 +1,197 @@
+"""A LONG THIN LINK SPLITS ITS GROUP (owner RULINGS 2026-12-13a (3), first
+pass ruled 02:38Z; spec ``outline-groups-spec-20261213.md`` §2.2): a
+people mover joins two buildings only where they can share one height.
+
+On one group's mask on the ``[outline_groups] link_grid_m`` grid:
+
+* the parts narrower than twice ``link_half_width_m`` are its THIN regions;
+  what is left, in pieces of at least ``link_core_min_m2`` with an inner
+  radius of at least ``link_core_min_radius_m``, are its BUILDINGS;
+* a thin region within ``link_touch_m`` of two buildings is a LINK; its
+  GAP is the shortest distance between the two;
+* a building's NEED is the median, over a ``link_ring_m`` ring inside its
+  edge, of our ground less the pack's own level there (the lowest bottom
+  of the pieces under ``link_level_piece_max_m2`` on a
+  ``link_level_grid_m`` grid: ``outline_groups``);
+* two buildings stay one group when the gap is at most ``link_min_gap_m``,
+  a need is unreadable, or the needs differ by at most one storey
+  (``law.tables.storey_m``); joining is transitive.  Otherwise the group
+  SPLITS AT THE LINK: each building set is a group, the cut link a group of
+  its own, every other thin region goes with its nearest building.
+
+The prototype the owner reviewed (``frames/planoutline/links.py``) gave
+two cut links of one group ONE label; here each is its own group (13a:
+"the group splits at the link").  Nothing here names an airport."""
+from __future__ import annotations
+
+import dataclasses as _dc
+import math
+import typing as _t
+
+import numpy as np
+
+__all__ = ["LinkRules", "link_rules", "Link", "split"]
+
+
+@_dc.dataclass(frozen=True)
+class LinkRules:
+    """The link test's numbers in GRID CELLS (module doc)."""
+
+    grid_m: float
+    half_w: float
+    min_gap: float
+    group_min: float
+    core_min: float
+    core_radius: float
+    touch: int
+    ring: int
+    level_step: int
+    piece_max_m2: float
+    storey_m: float
+
+
+def link_rules(law: _t.Any) -> LinkRules:
+    """The bound law's :class:`LinkRules`."""
+    from ..law.tables import storey_m
+    og = law.tables.structures.outline_groups
+    g = float(og.link_grid_m)
+    return LinkRules(g, float(og.link_half_width_m) / g, float(og.link_min_gap_m) / g,
+                     float(og.link_group_min_m2) / (g * g),
+                     float(og.link_core_min_m2) / (g * g),
+                     float(og.link_core_min_radius_m) / g,
+                     int(round(float(og.link_touch_m) / g)),
+                     int(round(float(og.link_ring_m) / g)),
+                     max(1, int(round(float(og.link_level_grid_m) / g))),
+                     float(og.link_level_piece_max_m2), float(storey_m(law)))
+
+
+@_dc.dataclass(frozen=True)
+class Link:
+    """One link found: the two buildings (labels of :func:`split`'s map, or
+    the building set they joined), each one's need, the gap (m), whether
+    it split the group, and where it is (global grid row, column)."""
+
+    a: int
+    b: int
+    need_a: "float | None"
+    need_b: "float | None"
+    gap_m: float
+    split: bool
+    at: tuple[float, float]
+    #: the label of the cut link in :func:`split`'s map (0: not cut)
+    label: int = 0
+
+    @property
+    def dz(self) -> "float | None":
+        return (None if self.need_a is None or self.need_b is None
+                else float(self.need_a - self.need_b))
+
+
+def _needs(ol: np.ndarray, ids: _t.Sequence[int], r: LinkRules, oy: int, ox: int,
+           level: np.ndarray, ground: _t.Callable) -> dict[int, "float | None"]:
+    """Each building's need (module doc)."""
+    from scipy import ndimage as ndi
+    out: dict[int, float | None] = {}
+    for i in ids:
+        m = ol == i
+        e = m & ~ndi.binary_erosion(m, iterations=r.ring)
+        ys, xs = np.nonzero(e)
+        gy, gx = ys + oy, xs + ox
+        li = np.clip(gy // r.level_step, 0, level.shape[0] - 1)
+        lj = np.clip(gx // r.level_step, 0, level.shape[1] - 1)
+        z = level[li, lj]
+        ok = np.isfinite(z)
+        if not ok.any():
+            out[i] = None
+            continue
+        g = np.asarray(ground(gy[ok], gx[ok]), dtype=float)
+        d = g - z[ok]
+        d = d[np.isfinite(d)]
+        out[i] = float(np.median(d)) if len(d) else None
+    return out
+
+
+def split(mask: np.ndarray, oy: int, ox: int, level: np.ndarray,
+          ground: _t.Callable[[np.ndarray, np.ndarray], np.ndarray],
+          r: LinkRules) -> "tuple[np.ndarray | None, list[Link]]":
+    """``(map, links)`` of one group's ``mask`` (its box on the global
+    grid, top-left cell ``(oy, ox)``): ``map`` the box's cells labelled
+    1.. by the new groups (0 outside the mask) or ``None`` when the group
+    does not split; ``level`` the pack's own level on the global
+    ``level_step`` grid; ``ground(rows, cols)`` our ground at global cells
+    (module doc)."""
+    from scipy import ndimage as ndi
+    pad = int(math.ceil(max(r.half_w, r.ring, r.touch))) + 2
+    mk = np.pad(mask, pad)
+    oy, ox = oy - pad, ox - pad
+    d = ndi.distance_transform_edt(mk)
+    core = d > r.half_w
+    op = (ndi.distance_transform_edt(~core) <= r.half_w) & mk
+    ol, k = ndi.label(op, np.ones((3, 3)))
+    if k < 2:
+        return None, []
+    idx = np.arange(1, k + 1)
+    sz = np.bincount(ol.ravel(), minlength=k + 1)[1:]
+    deep = np.asarray(ndi.maximum(d, ol, idx), dtype=float)
+    ids = [int(i) for i, s, q in zip(idx, sz, deep) if s >= r.core_min and q >= r.core_radius]
+    if len(ids) < 2:
+        return None, []
+    keep = np.isin(ol, ids)
+    rest = mk & ~keep
+    rl, _rk = ndi.label(rest, np.ones((3, 3)))
+    grown = ndi.grey_dilation(np.where(keep, ol, 0), size=(2 * r.touch + 1,) * 2)
+    q = (grown > 0) & (rl > 0)
+    touch: dict[int, set[int]] = {}
+    for a, b in set(zip(rl[q].tolist(), grown[q].tolist())):
+        touch.setdefault(a, set()).add(b)
+    need = _needs(ol, ids, r, oy, ox, level, ground)
+    par = {i: i for i in ids}
+
+    def f(i: int) -> int:
+        while par[i] != i:
+            par[i] = par[par[i]]
+            i = par[i]
+        return i
+    thin: list[tuple[float, int, int, int]] = []
+    far: dict[int, np.ndarray] = {}
+    for reg, t in sorted(touch.items()):
+        t = sorted(t)
+        if len(t) < 2:
+            continue
+        for i in t:
+            if i not in far:
+                far[i] = ndi.distance_transform_edt(ol != i)
+        for x in range(len(t)):
+            for y in range(x + 1, len(t)):
+                gap = float(far[t[x]][ol == t[y]].min())
+                thin.append((gap, reg, t[x], t[y]))
+    for gap, _reg, i, j in thin:
+        dz = None if need[i] is None or need[j] is None else need[i] - need[j]
+        if gap <= r.min_gap or dz is None or abs(dz) <= r.storey_m:
+            par[f(i)] = f(j)
+    roots = sorted({f(i) for i in ids})
+    cut = sorted({reg for gap, reg, i, j in thin if gap > r.min_gap and f(i) != f(j)})
+    cut_label = {reg: len(roots) + 1 + n for n, reg in enumerate(cut)}
+    links = []
+    for gap, reg, i, j in thin:
+        if gap <= r.min_gap:
+            continue
+        ys, xs = np.nonzero(rl == reg)
+        links.append(Link(1 + roots.index(f(i)), 1 + roots.index(f(j)), need[i], need[j],
+                          gap * r.grid_m, f(i) != f(j),
+                          (float(ys.mean() + oy), float(xs.mean() + ox)),
+                          cut_label.get(reg, 0) if f(i) != f(j) else 0))
+    if len(roots) < 2:
+        return None, links
+    lm = np.zeros(mk.shape, np.int32)
+    for i in ids:
+        lm[ol == i] = 1 + roots.index(f(i))
+    cutm = np.isin(rl, cut) if cut else np.zeros(mk.shape, bool)
+    free = mk & ~keep & ~cutm
+    near_i = ndi.distance_transform_edt(lm == 0, return_distances=False, return_indices=True)
+    near = lm[near_i[0], near_i[1]]
+    lm[free] = near[free]
+    for reg, lab in cut_label.items():
+        lm[rl == reg] = lab
+    lm[~mk] = 0
+    return lm[pad:pad + mask.shape[0], pad:pad + mask.shape[1]], links
