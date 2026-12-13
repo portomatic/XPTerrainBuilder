@@ -1149,6 +1149,7 @@ PATCH_CODE_MODULES: tuple[str, ...] = (
     "auto_patch_v2.pipeline.underside_publication",
     "auto_patch_v2.pipeline.upper_pad_publication",
     "auto_patch_v2.pipeline.verify_stage",
+    "auto_patch_v2.pipeline.wide_place",
     "auto_patch_v2.pipeline.wing_wall_joints",
     "auto_patch_v2.pipeline.xplat",
     "auto_patch_v2.planar",

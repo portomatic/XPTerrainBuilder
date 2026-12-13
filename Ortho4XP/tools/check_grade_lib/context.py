@@ -238,6 +238,9 @@ SIDECAR_LAW_KEYS: Dict[str, str] = {
     # INPUT -- the lot pairs the road law prices, with the bound the build's
     # release gave them (``pipeline/lot_neck.neck_pair_bounds``)
     "lot_neck_pairs": "lot_neck_pairs_ll",
+    # A WIDE PLACE WITH NO DIRECTION (owner RULINGS 2026-12-12o), the same
+    # record, read before the road's frame (``pipeline/wide_place``)
+    "wide_place_pairs": "wide_place_pairs_ll",
     # §37 (9) (RULINGS 2026-09-13be): the core ribbon's altitude at each
     # coverage exit — LAW INPUT, the value the solve PINNED.
     "road_coverage_join": "road_coverage_join_ll",
@@ -742,6 +745,7 @@ def law_context_from_sidecar(osm_path, *, announce: bool = False) -> dict:
     # §37 (7): absent on any patch built before it (the chord law)
     ctx["road_route_frame_ll"] = data.get("road_route_frame") or None
     ctx["lot_neck_pairs_ll"] = data.get("lot_neck_pairs") or None
+    ctx["wide_place_pairs_ll"] = data.get("wide_place_pairs") or None
     ctx["road_coverage_join_ll"] = data.get("road_coverage_join") or None
     ctx["deck_anchors"] = data.get("deck_anchors") or None
     # ... and every hidden row the WRITTEN pack still draws (the family's

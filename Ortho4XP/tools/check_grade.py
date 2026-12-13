@@ -2318,6 +2318,7 @@ def iter_shape_grade_constraints(
         face_holes_m: Optional[dict] = None,
         pad_relief_by_nid: Optional[Dict[str, float]] = None,
         road_frame_by_nid: Optional[Dict[str, tuple]] = None,
+        wide_by_nids: Optional[Dict[tuple, float]] = None,
         ) -> "list[ShapePairConstraint]":
     """Yield every within-shape vertex-pair the grade check constrains.
 
@@ -2514,7 +2515,7 @@ def iter_shape_grade_constraints(
                 return d
             return max(d, _ring_route_m(_ramp_xy, ia, ib))
 
-        def _route_read(ia: int, ib: int, cap_l: float):
+        def _route_read(ia: int, ib: int, cap_l: float, _nids=pnids, _xy=pts, _way=w):
             """§37 (7) A ROAD PAIR IS PRICED ALONG THE ROUTE (owner RULINGS
             2026-09-13av; sidecar ``road_route_frame``).
 
@@ -2540,6 +2541,14 @@ def iter_shape_grade_constraints(
             new ``road_cross_section`` rows and ~200 of its 236 new
             ``within_shape`` rows sat on pairs the solve's own row held.
             """
+            _wide = (wide_by_nids or {}).get(
+                (min(_nids[ia], _nids[ib]), max(_nids[ia], _nids[ib])))
+            if _wide is not None:
+                # A WIDE PLACE HAS NO DIRECTION (owner RULINGS 2026-12-12o;
+                # sidecar ``wide_place_pairs``): its own bound, no frame
+                _d = math.hypot(_xy[ia][0] - _xy[ib][0], _xy[ia][1] - _xy[ib][1])
+                return (_wide / _d if _d > 0 else cap_l,
+                        _wide + _pair_quant_noise_m(_way), False)
             if not _road_frame or law_role(w) not in _ROAD_FAMILY_ROLES:
                 return None
             fa = _road_frame.get(pnids[ia])
@@ -10081,6 +10090,7 @@ def _check_within_shape(ways: List[Way],
                         pad_relief_by_nid: Optional[Dict[str, float]] = None,
                         road_frame_by_nid: Optional[Dict[str, tuple]] = None,
                         neck_by_nids: Optional[Dict[tuple, float]] = None,
+                        wide_by_nids: Optional[Dict[tuple, float]] = None,
                         shoulder_nid_set: Optional[set] = None,
                         shoulder_cap: Optional[float] = None,
                         runway_caps_by_ref: Optional[Dict[str, float]] = None,
@@ -10137,7 +10147,7 @@ def _check_within_shape(ways: List[Way],
             pair_caps_ll=pair_caps_ll,
             interior_zones_m=interior_zones_m, face_holes_m=face_holes_m,
             pad_relief_by_nid=pad_relief_by_nid,
-            road_frame_by_nid=road_frame_by_nid):
+            road_frame_by_nid=road_frame_by_nid, wide_by_nids=wide_by_nids):
         de = abs((c.ea - c.eb) - c.offset)
         allowance = c.allowance
         # THE ROAD LEAVING A LOT (owner RULINGS 2026-11-25e (2), #2283): a
@@ -12936,6 +12946,7 @@ def run_checks(
     pad_relief_ll: Optional[list] = None,
     road_route_frame_ll: Optional[list] = None,
     lot_neck_pairs_ll: Optional[list] = None,
+    wide_place_pairs_ll: Optional[list] = None,
     road_coverage_join_ll: Optional[list] = None,
     deck_anchors: Optional[list] = None,
     pack_bridge_under_deck: Optional[list] = None,
@@ -13142,7 +13153,8 @@ def run_checks(
     pad_relief_by_nid = _pad_relief_by_nid(nodes, pad_relief_ll or [])
     # §37 (7) THE ROAD'S ROUTE FRAME (owner RULINGS 2026-09-13av)
     road_frame_by_nid = _road_frame_by_nid(nodes, road_route_frame_ll or [])
-    neck_by_nids = _pair_field_by_nids(nodes, lot_neck_pairs_ll or [])
+    wide_by_nids = _pair_field_by_nids(nodes, wide_place_pairs_ll or [])
+    neck_by_nids = {**_pair_field_by_nids(nodes, lot_neck_pairs_ll or []), **wide_by_nids}
     # §40 (2) as amended: the SHOULDER vertices, off the solve's own line
     # §50.2 Y20: ref -> the EFFECTIVE cap the build priced that runway at
     _runway_caps_by_ref: Dict[str, float] = {
@@ -13273,7 +13285,7 @@ def run_checks(
         taxi_box=taxi_box, taxi_box_out=_taxi_box_rows,
         apron_tier=apron_tier, pad_relief_by_nid=pad_relief_by_nid,
         road_frame_by_nid=road_frame_by_nid,
-        neck_by_nids=neck_by_nids,
+        neck_by_nids=neck_by_nids, wide_by_nids=wide_by_nids,
         shoulder_nid_set=_shoulder_nids,
         shoulder_cap=shoulder_transverse_max,
         runway_caps_by_ref=_runway_caps_by_ref,

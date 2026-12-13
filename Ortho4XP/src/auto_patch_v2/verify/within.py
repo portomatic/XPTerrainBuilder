@@ -205,13 +205,14 @@ def road_frames(p: Patch) -> dict[int, tuple[int, float, float]]:
     return out
 
 
-def _neck_bounds(p: Patch) -> dict[tuple[int, int], float]:
+def _pair_bounds(p: Patch, name: str) -> dict[tuple[int, int], float]:
     """THE ROAD LEAVING A LOT (owner RULINGS 2026-11-25e (2), #2283): the
     published ``lot_neck_pairs`` (``pipeline/lot_neck.neck_pair_bounds``,
     the release's own reading) joined to vertices by identity key, as
     ``(min, max) -> bound m``.  A lot pair there is priced at the road
-    law's bound, never the lot's chord cap.  Empty without the key."""
-    pub = p.publication.get("lot_neck_pairs")
+    law's bound, never the lot's chord cap.  Empty without the key.
+    ``name``: that key, or ``wide_place_pairs`` (2026-12-12o), the same record."""
+    pub = p.publication.get(name)
     if not pub:
         return {}
     key_of = {(round(la, 7), round(lo, 7)): vid for vid, (la, lo) in p.ll.items()}
@@ -376,7 +377,8 @@ def within_shape(p: Patch, *, out: _t.Callable[[str], None] = print,
     mesh = mesh_pairs(p)
     routed = route_pair_budgets(p)
     rframe = road_frames(p)          # §37 (7)
-    necks = _neck_bounds(p)           # 2026-11-25e (2)
+    necks = _pair_bounds(p, "lot_neck_pairs")       # 2026-11-25e (2)
+    wide = _pair_bounds(p, "wide_place_pairs")      # 2026-12-12o: no direction, no frame
     rigid_v: set[int] = set()
     for sh in p.shapes:
         if p.is_rigid(sh.role):
@@ -478,7 +480,8 @@ def within_shape(p: Patch, *, out: _t.Callable[[str], None] = print,
                 # RULINGS 2026-09-13av): the generator's own reading,
                 # imported — never a second spelling of the rule here.
                 road_read = None
-                if sh.role in roads and rframe:
+                one_sheet = wide.get((min(a, b), max(a, b))) if wide else None
+                if one_sheet is None and sh.role in roads and rframe:
                     road_read = road_pair_reading(cap, min(cap_t, cap), min_deg,
                                                   rframe.get(a), rframe.get(b), d,
                                                   one_ribbon_m())
@@ -487,7 +490,9 @@ def within_shape(p: Patch, *, out: _t.Callable[[str], None] = print,
                         continue            # a switchback's two branches
                     road_read = NO_FRAME
                 neck = necks.get((min(a, b), max(a, b))) if necks else None
-                if road_read not in (None, NO_FRAME):
+                if one_sheet is not None:
+                    pair_cap, transverse = one_sheet / d, False
+                elif road_read not in (None, NO_FRAME):
                     bound, transverse = road_read
                     pair_cap = bound / d
                 elif neck is not None:

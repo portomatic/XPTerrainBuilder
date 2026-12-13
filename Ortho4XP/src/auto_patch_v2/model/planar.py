@@ -955,6 +955,11 @@ class PlanarMap:
     #: census reads it as a LIFTED longitudinal cap
     #: (``pipeline/publication.lifted_caps``); empty where every road fits.
     pad_road_released: _t.Mapping[int, tuple] = _dc.field(default_factory=dict)
+    #: THE WIDE PLACES' PAIRS (owner RULINGS 2026-12-12o; ``pipeline/
+    #: wide_place``): ``(a, b)``, ``a < b`` -> the grade the pair is held to,
+    #: the same in every direction.  Read by the publication
+    #: (``wide_place_pairs``) for the verify stage and the census
+    wide_pairs: _t.Mapping[tuple[int, int], float] = _dc.field(default_factory=dict)
     #: OWNER RULINGS 2026-10-22h (#1254): face id -> the steepest grade a
     #: PUBLIC road's own target runs at, for every public-road face whose
     #: target is over the road cap — derived once by

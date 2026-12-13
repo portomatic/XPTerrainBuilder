@@ -135,6 +135,7 @@ from ..constraints.shoulder_crossing import crossed_shoulder_caps
 from ..constraints.runway_profile import crown_drops, runway_half_widths
 from ..constraints.runway_yield import RunwayCap as _RunwayCap
 from ..constraints.runway_yield import TaxiYield as _TaxiYield
+from ..geom.exact import dist
 from ..constraints.seams import seam_pin_z
 from ..constraints.stretches import stretches
 from ..constraints.taxi import taxi_pair_routes
@@ -193,6 +194,17 @@ def _neck_pairs(planar: PlanarMap, law: Law) -> list:
     """``pipeline/lot_neck.neck_pair_bounds`` (bound late: one reader)."""
     from .lot_neck import neck_pair_bounds
     return neck_pair_bounds(planar, law)
+
+
+def wide_pair_bounds(planar: PlanarMap) -> list[list[_t.Any]]:
+    """THE WIDE PLACES' PUBLISHED PAIRS (sidecar ``wide_place_pairs``, owner
+    RULINGS 2026-12-12o; ``PlanarMap.wide_pairs``, minted by
+    ``pipeline/wide_place``), the record of ``lot_neck.neck_pair_bounds``:
+    ``[[lat, lon], [lat, lon], bound m]`` -- LAW INPUT for the in-build verify
+    and the census, which read it before the road's frame: no direction."""
+    V = planar.vertices
+    return [[[*V[a].key[:2]], [*V[b].key[:2]], round(g * dist(V[a].xy, V[b].xy), 4)]
+            for (a, b), g in sorted(planar.wide_pairs.items())]
 
 
 def lifted_caps(planar: PlanarMap, law: "Law | None" = None) -> dict[int, float]:
@@ -777,6 +789,8 @@ def publication(planar: PlanarMap, law: Law, airport: Airport,
             # THE ROAD LEAVING A LOT (owner RULINGS 2026-11-25e (2), #2283):
             # LAW INPUT -- every lot pair the road law prices, with its bound
             "lot_neck_pairs": _neck_pairs(planar, law),
+            # a wide place with no direction (2026-12-12o), the same record
+            "wide_place_pairs": wide_pair_bounds(planar),
             # §37 (9) THE COVERAGE-EDGE JOIN (owner RULINGS 2026-09-13be):
             # ``[lat, lon, the CORE ribbon's altitude just outside]`` per
             # pinned road vertex.  LAW INPUT — the census's

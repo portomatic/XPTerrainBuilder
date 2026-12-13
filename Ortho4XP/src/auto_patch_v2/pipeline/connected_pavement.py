@@ -22,7 +22,10 @@ the replay between the stages:
    opened to the level they can serve it at; a pad road between two fixed
    levels no cap-grade ramp joins is released over its run (13e,
    ``pad_grade_release``); an EMPTY window is the proof
-   that no surface within the caps joins its two holders, and is reported."""
+   that no surface within the caps joins its two holders, and is reported.
+
+Between 3 and 4 every WIDE PLACE with no direction becomes one sheet
+(``pipeline/wide_place``, 2026-12-12o), released like a pad road."""
 from __future__ import annotations
 
 import dataclasses as _dc
@@ -38,7 +41,7 @@ from ..constraints.gap_follow import (BehindStep, connected_pavement, contact_ro
                                       reach_m)
 from ..constraints.pad_frontage_gs import GEN_GS
 from ..constraints.pad_road_reach import (pad_grade_release, pad_road_reach,
-                                          pavement_windows)
+                                          pavement_windows, wide_place_reach)
 from ..constraints.road_ramp import (CONTACT_RULING, RULING, RULING_CEILING,
                                      raise_targets)
 from ..emit.graded import FLOOR_ROLES
@@ -52,6 +55,7 @@ from ..planar.basins import WALL_ROLE
 from ..solve.design_roles import hard_rulings, ruling_head
 from ..solve.feasibility import SIDE_RANKED_HEADS
 from .stage_one_map import PAVEMENT_SUFFIX, row_vertices, stage_head
+from .wide_place import sheet_grades, wide_rows
 
 __all__ = ["BEHIND_STEP", "REPORT_KEY", "connected_pavement_rewrite", "empty_windows",
            "join_pavement", "with_released_roads"]
@@ -191,6 +195,7 @@ def connected_pavement_rewrite(pm, law: Law, airport, cs: ConstraintSet,
         "free_welds": len(rep["welds"]), "followers": rep["followers"],
         "served": {b: round(z, 3) for b, z in sorted(rep["served"].items())},
         "released": rep["released"],
+        "wide": {"places": len(rep["wide"]["bodies"]), "grades": rep["wide"]["grades"]},
         "empty_windows": empty_windows(pm, rep), "wall_s": round(time.perf_counter() - t0, 2)}
 
 
@@ -211,14 +216,22 @@ def join_pavement(pm, law: Law, airport, cs: ConstraintSet,
     cs, rep["contacts_two_way"] = _contacts_two_way(cs, fixed.keys() - rep["followers"])
     cs, rep["passing_rows_dropped"] = _drop_passing(pm, law, cs, enters)
     cs, rep["caps_under_roads"] = _ranked_under_roads(pm, cs)
-    cs, rep["released"] = pad_grade_release(
-        pm, cs, pad_road_reach(pm, law, fixed), {RULING, RULING_CEILING})
+    cs, rep["wide"] = wide_rows(pm, law, cs, fixed, touch.stubs,
+                                dict(getattr(airport, "role_overrides", ()) or ()))
+    heads = hard_rulings(law)
+
+    def hard_chords() -> list[tuple[int, int, float, float]]:
+        return [(r.a, r.b, r.d, r.cap) for r in cs.diffs
+                if r.source.generator != GEN_GS and ruling_head(r) in heads]
+    cs, rep["released"] = pad_grade_release(pm, cs, [
+        *pad_road_reach(pm, law, fixed), *wide_place_reach(
+            pm, law, fixed, rep, hard_chords(), [b.vertices for b in rep["wide"]["bodies"]],
+            rep["wide"]["cap"], touch.stubs)], {RULING, RULING_CEILING})
+    rep["wide"]["grades"] = sheet_grades(cs)
     pm = with_released_roads(pm, rep)
     # step 4: what the pavement's contacts add to the network the base map joins
     grade = float(law.tables.emit.road_contact.ramp_grade)
-    heads = hard_rulings(law)
-    chords = [(r.a, r.b, r.d, r.cap) for r in cs.diffs
-              if r.source.generator != GEN_GS and ruling_head(r) in heads]
+    chords = hard_chords()
     alone = pavement_windows(pm, law, fixed, None, chords, stubs=touch.stubs)
     whole = pavement_windows(pm, law, fixed, rep, chords, stubs=touch.stubs)
     visual = float(law.tables.emit.cockpit.visual_m)
@@ -257,12 +270,15 @@ def join_pavement(pm, law: Law, airport, cs: ConstraintSet,
 
 
 def with_released_roads(pm, rep: _t.Mapping):
-    """``pm`` with the pad roads ``rep`` released above the cap (13e), by face."""
-    if not rep.get("released"):
+    """``pm`` with the pad roads ``rep`` released above the cap (13e), by face,
+    and the wide places' pairs at their grades (12-12o)."""
+    pairs = (rep.get("wide") or {}).get("grades")
+    if not (rep.get("released") or pairs):
         return pm
     return _dc.replace(pm, pad_road_released={
         int(f): (r["pad"], float(r["run_m"]), float(r["grade"]))
-        for r in rep["released"] for f in r["faces"]})
+        for r in rep["released"] for f in r["faces"]},
+        wide_pairs={(int(a), int(b)): float(g) for a, b, g in pairs or ()})
 
 
 def empty_windows(pm, rep: _t.Mapping) -> list[dict]:
@@ -300,6 +316,22 @@ def holder_name(pm, rep: _t.Mapping, u: int) -> str:
     return f"{fs[0].role}:{str(fs[0].ref).split('#')[0]}" if fs else f"vertex:{u}"
 
 
+def _wide_lines(pm, rep: _t.Mapping, to_ll) -> _t.Iterator[str]:
+    """The wide places: the counts, and every place released over its cap."""
+    w = rep["wide"]
+    yield (f"  wide places (12-12o): {len(w['bodies'])} of "
+           f"{sum(b.polygon.area for b in w['bodies']):.0f} m2, "
+           f"{sum(len(b.vertices) for b in w['bodies'])} vertices, {w['pairs']} pairs at one "
+           f"grade; left out: {w['two_fixed']} between two fixed feet, {w['stub']} on a stub, "
+           f"{w['walls']} across a wall")
+    for r in (r for r in rep["released"] if "vertices" in r):
+        lat, lon = to_ll(*pm.vertices[r["far_v"]].xy)
+        yield (f"  WIDE PLACE released to {100 * r['grade']:.1f} % (12-12o (6)): {r['far']} over "
+               f"{r['pad']} {r['rise_m']:+.2f} m, {r['run_m']:.1f} m apart, short "
+               f"{r['remainder_m']:.2f} m at {100 * r['cap']:.0f} %, at {lat:.6f},{lon:.6f} "
+               f"({len(r['vertices'])} vertices)")
+
+
 def _lines(pm, rep: _t.Mapping, to_ll, storey: float) -> _t.Iterator[str]:
     """The report's lines: the counts, every empty window, every road lifted
     over 0.5 m by its holder, every podium edge over a storey."""
@@ -316,7 +348,8 @@ def _lines(pm, rep: _t.Mapping, to_ll, storey: float) -> _t.Iterator[str]:
     for b, lo, hi, *both in rep["unserved"]:
         yield (f"    {b}: at least {lo:.2f}, at most {hi:.2f} ("
                + " | ".join(f"{ruling_head(r)} {' '.join(r.source.inputs)}" for r in both) + ")")
-    for r in rep["released"]:
+    yield from _wide_lines(pm, rep, to_ll)
+    for r in (r for r in rep["released"] if "vertices" not in r):
         yield (f"  PAD ROAD released above the cap (13e): {r['pad']} {r['rise_m']:+.2f} m over "
                f"{r['run_m']:.1f} m to {r['far']} = {100 * r['grade']:.1f} % "
                f"({', '.join(r['road'][:3])})")

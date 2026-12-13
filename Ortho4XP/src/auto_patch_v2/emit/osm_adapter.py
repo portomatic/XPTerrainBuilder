@@ -159,6 +159,9 @@ SIDECAR_KEYS: tuple[str, ...] = (
     # RULINGS 2026-11-25e (2) (#2283): the lot pairs the road law prices
     # and their bound (``pipeline/lot_neck``) -- LAW INPUT
     "lot_neck_pairs",
+    # RULINGS 2026-12-12o: a wide place's pairs (``pipeline/wide_place``), the
+    # same record -- LAW INPUT, read before the road's frame
+    "wide_place_pairs",
     "airside_no_step_edges", "pad_pavement_no_step_edges", "mesh_edges",
     "pair_caps", "seam_pins", "station_caps",
     "pair_caps", "seam_pins", "station_caps", "stretches",

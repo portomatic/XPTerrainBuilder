@@ -13,7 +13,8 @@ profile fits; the road's grade is released over the whole run, with no step
 (:func:`pad_grade_release`, 13e), and published as a lifted cap on those
 faces (``PlanarMap.pad_road_released`` -> ``pipeline/publication.lifted_caps``).
 A FREE pad is no such level: it follows its roads (``constraints/free_pads``,
-owner RULINGS 2026-12-12k).
+owner RULINGS 2026-12-12k).  A wide place its own cap cannot join is released
+the same way, up to the road cap (:func:`wide_place_reach`, 2026-12-12o (6)).
 
 :func:`pavement_windows` reads the same question over the whole connected
 groundside pavement."""
@@ -36,7 +37,7 @@ RELEASE_SLACK = 1e-3
 _TRANSVERSE = "road_cross_section"
 
 __all__ = ["pad_road_reach", "pad_grade_release", "RELEASE_SLACK", "Adjacency", "Window",
-           "network_windows", "pavement_windows"]
+           "network_windows", "pavement_windows", "wide_place_reach"]
 
 #: ``vertex -> [(neighbour, length m, cap)]``: a network's own edges
 Adjacency = _t.Mapping[int, _t.Sequence[tuple[int, float, float]]]
@@ -263,6 +264,64 @@ def pad_road_reach(planar: PlanarMap, law: Law, fixed: _t.Mapping[int, float]
     return out
 
 
+def wide_place_reach(planar: PlanarMap, law: Law, fixed: _t.Mapping[int, float],
+                     contacts: _t.Mapping[str, _t.Any],
+                     chords: _t.Sequence[tuple[int, int, float, float]],
+                     bodies: _t.Sequence[_t.Sequence[int]], cap: float,
+                     stubs: _t.AbstractSet[int] = frozenset()) -> list[dict]:
+    """A WIDE PLACE IS ALLOWED WHAT ITS ENTRANCES NEED, UP TO THE ROAD LIMIT
+    (owner RULINGS 2026-12-12o (6)): one :func:`pad_grade_release` record per
+    place of ``bodies`` (its vertices) whose :func:`pavement_windows` are
+    empty at its own ``cap`` -- ``pad`` the lower fixed holder, ``far`` the
+    upper, ``remainder_m`` what they miss each other by.  ``grade``: the least
+    that joins them, never over ``role_cap(service_road)``; what that cannot
+    join is the empty windows' report.  An empty window only narrows as the
+    cap rises, and ever slower (the way is the shortest of several), so the
+    line between the two caps' readings never understates the grade.
+    ``chords``: the pairs the windows walk, the places' own among them."""
+    if not bodies:
+        return []
+    own = pavement_windows(planar, law, fixed, contacts, chords, stubs=stubs)
+    tol = float(law.tables.emit.design.hard_tol_m)
+    worst = {k: max((v for v in vs if v in own), default=None,
+                    key=lambda v: (own[v].short_m, -v)) for k, vs in enumerate(bodies)}
+    tight = [k for k, v in worst.items() if v is not None and own[v].short_m > tol]
+    if not tight:
+        return []
+    top = float(role_cap(law, "service_road").longitudinal) / (1.0 + RELEASE_SLACK)
+    of: dict[int, set[int]] = {}
+    for k in tight:
+        for v in bodies[k]:
+            of.setdefault(v, set()).add(k)
+    most = pavement_windows(planar, law, fixed, contacts, [
+        (a, b, d, max(c, top) if of.get(a, set()) & of.get(b, set()) else c)
+        for a, b, d, c in chords], stubs=stubs)
+    holds = contacts.get("holds", ())
+
+    def holder(u: int) -> tuple[str, float]:
+        if u < 0:
+            return str(holds[-1 - u][3]), float(holds[-1 - u][1])
+        fs = sorted((planar.faces[q] for q in planar.vertices[u].incident_faces
+                     if q in planar.faces),
+                    key=lambda f: (not is_rigid_role(law, f.role), f.role, str(f.ref)))
+        return (f"{fs[0].role}:{fs[0].ref}" if fs else f"vertex:{u}"), float(fixed[u])
+    out = []
+    for k in tight:
+        need = cap
+        for v in bodies[k]:
+            s0 = own[v].short_m if v in own else 0.0
+            if s0 > tol:
+                s1 = most[v].short_m if v in most else 0.0
+                need = max(need, top if s1 >= 0.0 else cap + (top - cap) * s0 / (s0 - s1))
+        w = own[worst[k]]
+        (low, z0), (high, z1) = holder(w.hi_at), holder(w.lo_at)
+        out.append({"pad": low, "road": ["wide place"], "far": high, "far_v": int(worst[k]),
+                    "faces": [], "vertices": sorted(int(v) for v in bodies[k]),
+                    "run_m": round(w.lo_run + w.hi_run, 2), "rise_m": round(z1 - z0, 3),
+                    "grade": min(need, top), "cap": cap, "remainder_m": round(w.short_m, 3)})
+    return out
+
+
 def pad_grade_release(planar: PlanarMap, cs: ConstraintSet,
                       reach: _t.Sequence[_t.Mapping], design_heads: _t.Container[str]
                       ) -> tuple[ConstraintSet, list[dict]]:
@@ -271,20 +330,24 @@ def pad_grade_release(planar: PlanarMap, cs: ConstraintSet,
     (a ``Diff`` that is not a cross-fall row) is widened to that grade, and
     its ramp design rows (``design_heads``, built at the design grade) leave
     — between two constants the sheet's own bending lays the one straight
-    ramp.  ``(set, [{pad, road, grade, run_m, rise_m, faces, rows}])``."""
+    ramp.  A record of :func:`wide_place_reach` names its ``vertices``.
+    ``(set, [{pad, road, grade, run_m, rise_m, faces, rows}])``."""
     need: dict[int, float] = {}
     out: list[dict] = []
     E, F = planar.edges, planar.faces
     for r in reach:
         if not r["remainder_m"]:
             continue
-        vs = {v for f in r["faces"] for e in face_edge_ids(F[f]) for v in (E[e].a, E[e].b)}
+        vs = {*r.get("vertices", ()), *(
+            v for f in r["faces"] for e in face_edge_ids(F[f]) for v in (E[e].a, E[e].b))}
         g = float(r["grade"]) * (1.0 + RELEASE_SLACK)
         for v in vs:
             need[v] = max(need.get(v, 0.0), g)
         out.append({"pad": r["pad"], "road": list(r["road"]), "grade": r["grade"],
                     "run_m": r["run_m"], "rise_m": r["rise_m"], "far": r["far"],
-                    "far_v": r["far_v"], "faces": list(r["faces"]), "rows": 0})
+                    "far_v": r["far_v"], "faces": list(r["faces"]), "rows": 0,
+                    **({k: r[k] for k in ("vertices", "cap", "remainder_m")}
+                       if "vertices" in r else {})})
     if not need:
         return cs, out
     rows, n = [], 0
