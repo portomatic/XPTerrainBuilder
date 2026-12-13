@@ -83,7 +83,7 @@ def install(tmp_path, monkeypatch):
             _entry("ZZZW", 10.02, category="heliport"), _entry("ZZZV", 11.0)]
     apt = tmp_path / "Earth nav data" / "apt.dat"
     apt.parent.mkdir()
-    apt.write_text("x", encoding="utf-8")
+    apt.write_text("x", encoding="utf-8", newline="\n")
     monkeypatch.setattr(FNAMES, "airport_index_cache", lambda: "index")
     monkeypatch.setattr(INDEX, "load_index_cached", lambda _f: rows)
     monkeypatch.setattr(NG._apt, "find_apt_dat", lambda _x, _c: str(apt))
