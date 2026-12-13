@@ -85,7 +85,8 @@ def _carry_rows(cs: ConstraintSet, pm_from, pm_to) -> tuple[list, int]:
 def carry_published(pm_from, pm_to):
     """``pm_to`` with what the stages before PUBLISHED on their map and no
     derive re-mints — the pad roads' released grades (13e,
-    ``pad_road_released``, by face: same ref, same ring) and the published
+    ``pad_road_released``, by face: same ref, same ring), the wide places'
+    pairs (``wide_pairs``, by vertex) and the published
     targets (``preferred_z``, the lot pieces' road level, by the canonical
     join).  MEASURED (KBNA replay, before this): the fresh map dropped
     ``small_roads:-2919#1``'s released grade and the census judged 19 rows
@@ -104,7 +105,10 @@ def carry_published(pm_from, pm_to):
         by_key = {key(pm_to, f): f.id for f in pm_to.faces.values()}
         released = {by_key[k]: rec for fid, rec in released.items()
                     if (k := key(pm_from, pm_from.faces[fid])) in by_key}
-    return _dc.replace(pm_to, preferred_z=pref, pad_road_released=released)
+    to = {v: at.get(tuple(pm_from.vertices[v].xy)) for ab in pm_from.wide_pairs for v in ab}
+    wide = {(min(to[a], to[b]), max(to[a], to[b])): g for (a, b), g in pm_from.wide_pairs.items()
+            if to[a] is not None and to[b] is not None}
+    return _dc.replace(pm_to, preferred_z=pref, pad_road_released=released, wide_pairs=wide)
 
 
 def car_lot_solve(cut, derived: tuple, t_derive: float, airport, law: Law,

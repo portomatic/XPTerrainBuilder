@@ -4524,6 +4524,11 @@ for _stages, _names in (
 ):
     for _stage in _stages.split():
         CODE_MODULES[_stage] = tuple(sorted({*CODE_MODULES[_stage], *_mods(_names)}))
+# lwide (RULINGS 2026-12-12o: wide pavement with no direction is one sheet)
+for _stage in ("solve", "late_cut", "late_solve"):
+    CODE_MODULES[_stage] = tuple(sorted({*CODE_MODULES[_stage], *_mods(
+        "pipeline.lot_neck pipeline.wide_place constraints.pavement_cap "
+        "constraints.riser constraints.yard_edge")}))
 for _stages, _names in (
         ("classify shapes constraints.assembly verify",
          "airport.road_descent geom.item_memo"),
