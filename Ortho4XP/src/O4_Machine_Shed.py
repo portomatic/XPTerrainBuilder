@@ -99,6 +99,9 @@ class Policy:
         if level == "normal":
             return self._calm(now, live)
         self.calm_since = None
+        if not live:                       # strain, but no lane job to act on
+            self.all_paused_since = None
+            return []
         if level == "critical":
             self.runner = 0
         running = [t for t in trees

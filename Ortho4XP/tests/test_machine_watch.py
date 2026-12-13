@@ -133,6 +133,15 @@ def test_critical_pauses_every_running_tree_at_once():
         ("pause", 200), ("pause", 100)]
 
 
+def test_lasting_strain_with_no_lane_job_does_nothing():
+    """The watch crashed here: max() of no trees, at terminal critical."""
+    policy = SHED.Policy()
+    assert policy.step(0.0, "critical", True, []) == []
+    assert policy.step(9999.0, "critical", True, []) == []
+    assert kinds(policy.step(10000.0, "critical", False, two_trees())) == [
+        ("pause", 200), ("pause", 100)]
+
+
 def test_calm_resumes_the_oldest_first_one_per_settle():
     policy, trees = SHED.Policy(), two_trees()
     policy.step(0.0, "critical", False, trees)
