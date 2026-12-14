@@ -2156,7 +2156,7 @@ _GENERATOR_CORE = """
     law.units law.walled_plate_schema law.agp_schema model model.constraints model.frame
     model.planar
     model.registries model.structures
-    law.deck_gen_schema
+    law.deck_gen_schema law.outline_groups_schema
 """
 
 #: The rest of each generator module's import closure, keyed by module.
@@ -2634,7 +2634,8 @@ _GENERATOR_CLOSURES: dict[str, tuple[str, ...]] = {
     law.flat_pack_schema law.flat_site_schema law.model law.model_types law.rebake_schema
     law.reference_code law.role_cap_schema law.runway_ends_schema law.tables
     law.terrace_schema law.terrain_witness_schema law.tunnel_object_schema law.units
-    law.walled_plate_schema model model.constraints model.road_clearance
+    law.walled_plate_schema law.outline_groups_schema model model.constraints
+    model.road_clearance
 """),
     "zones": _mods(_GENERATOR_CORE + """
         geom.exact
@@ -4249,7 +4250,7 @@ for _stage, _mods_of in list(CODE_MODULES.items()):
                                                     "airport.footprint_view "
                                                     "airport.outline_groups "
                                                     "airport.outline_links "
-                                                    "airport.outline_nodes "
+                                                    "airport.outline_nodes airport.agp_pieces "
                                                     "law.outline_groups_schema")}))
 # #2324 (RULINGS 2026-11-29a/c): the helicopter apron (constraints/helipad_apron)
 # is read by the airside frames, so every stage that reaches them keys on it and

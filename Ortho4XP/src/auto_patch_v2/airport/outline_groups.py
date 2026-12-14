@@ -422,10 +422,11 @@ def masks_of(rows: np.ndarray, cols: np.ndarray, lab: np.ndarray) -> dict:
 
 def _part_points(parts: _t.Sequence[_t.Any], frame: _t.Any) -> np.ndarray:
     """Each part's own point ``(lat, lon)`` in the frame, ``(n, 2)``."""
-    from .unit_perimeter import projector
+    from pyproj import Transformer
     lon = np.fromiter((float(p.lon) for p in parts), float, count=len(parts))
     lat = np.fromiter((float(p.lat) for p in parts), float, count=len(parts))
-    x, y = projector(frame)[0](lon, lat)
+    fwd = Transformer.from_crs("EPSG:4326", frame.crs, always_xy=True)
+    x, y = fwd.transform(lon, lat)
     return np.column_stack((x, y)).reshape(-1, 2)
 
 

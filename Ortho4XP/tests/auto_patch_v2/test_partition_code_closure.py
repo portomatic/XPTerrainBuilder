@@ -63,7 +63,7 @@ def test_the_entry_modules_are_where_the_build_enters_the_reading():
     for line in ("from ..airport.pack_partition import partition_pack as _partition_pack",
                  "from ..planar.basins import read_objects as _read_objects",
                  "from ..planar.cluster import clusters as _derive_clusters",
-                 "from ..planar.cluster import connector_verdicts as _cverdicts"):
+                 "from ..airport.outline_groups import split_links as _split_links"):
         assert line in text, line
     # ``planar.basins`` only RE-EXPORTS the reader; it is not in the key
     assert basins.read_objects is basin_witness.read_objects

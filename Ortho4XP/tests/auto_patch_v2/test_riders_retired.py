@@ -27,7 +27,7 @@ RETIRED = frozenset({"rides", "hang", "hung", "ring", "air", "rides_free", "hang
 #: are read below: its member RELATION ``rides:<gid>`` -- a row whose parts
 #: touch another group's -- describes a row, it seats nothing)
 SEAT_MODULES = ("constraints/group_seat.py", "constraints/group_publish.py",
-                "airport/group_attach.py", "airport/group_record.py")
+                "airport/group_record.py")
 
 
 def _literals(path: Path) -> set[str]:
@@ -66,21 +66,10 @@ def test_an_old_plan_record_with_a_carrier_loads_without_it():
     assert rec.gid == 7 and not {"piece", "carrier", "ground_y"} & set(out)
 
 
-def test_a_piece_attaches_to_its_own_ground_only():
-    """12-08p (C): every separate piece's rule is ``zero`` (near its
-    anchor: its authored zero on our ground) or ``free`` (its own
-    underside); none rides another structure."""
-    from auto_patch_v2.airport.group_attach import Piece, attach
-    box = np.array([[0.0, 0.0, 1.0, 1.0]])
-    pieces = {1: Piece(box, 0, 100.0, 0.0, zero=0.0, near=True),
-              2: Piece(box, 0, 100.0, 6.0, zero=0.0, near=True),
-              3: Piece(box, 0, 100.0, -9.0, zero=0.0, near=True),
-              4: Piece(box, 0, 100.0, 4.0, zero=0.0, near=False),
-              5: Piece(np.zeros((0, 4)), 0, 100.0, None)}
-    got = attach(pieces, 0.5)
-    assert {v.rule for v in got.values()} <= {"zero", "free"}
-    assert got[1].rule == "zero" and got[2].rule == "zero" and got[2].aloft_m == 6.0
-    assert got[3].rule == "free" and got[4].rule == "free" and got[5].rule == "free"
+def test_a_piece_has_no_attach_rule():
+    """RULINGS 2026-12-13a/d: everything inside a group outline moves with
+    the group; the per-piece attach rules (``group_attach``) are deleted."""
+    assert not (SRC / "airport" / "group_attach.py").exists()
 
 
 def test_the_riders_census_is_gone():
