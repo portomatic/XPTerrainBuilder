@@ -723,6 +723,33 @@ def _shape_bodies(pm: PlanarMap, red: "_Reduction",
     return out
 
 
+def _rim_stretches(pm: PlanarMap, fids: _t.Iterable[int], vs: _t.Sequence[int]
+                   ) -> list[list[int]]:
+    """``vs`` (a body's vertices that carry a column) in the CONTIGUOUS
+    stretches its faces' rings carry them in: two of them are one stretch
+    when they follow each other along a ring, and two stretches that share
+    a vertex are one.  Each stretch sorted, the list by its first vertex."""
+    keep = set(vs)
+    parent = {v: v for v in keep}
+
+    def find(v: int) -> int:
+        while parent[v] != v:
+            parent[v] = parent[parent[v]]
+            v = parent[v]
+        return v
+    for fid in fids:
+        f = pm.faces[fid]
+        for ring in (f.ring, *f.holes):
+            rv = list(pm.ring_vertices(ring))
+            for a, b in zip(rv, rv[1:] + rv[:1], strict=True):
+                if a in keep and b in keep:
+                    parent[find(a)] = find(b)
+    out: dict[int, list[int]] = {}
+    for v in sorted(keep):
+        out.setdefault(find(v), []).append(v)
+    return sorted(out.values())
+
+
 def _plane_targets(pm: PlanarMap, vs: _t.Sequence[int]
                    ) -> list[tuple[int, float]]:
     """``(vertex, target)`` for a detached sheet's OWN TERRAIN PLANE: the
