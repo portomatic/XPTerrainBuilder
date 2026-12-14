@@ -381,6 +381,7 @@ CODE_MODULES: dict[str, tuple[str, ...]] = {
         "auto_patch_v2.classify.neck",
         "auto_patch_v2.classify.open_default",
         "auto_patch_v2.classify.pad_cut_corridor",
+        "auto_patch_v2.classify.pad_gate_clip",
         "auto_patch_v2.classify.neck_road",
         "auto_patch_v2.classify.pad_sunk",
         "auto_patch_v2.classify.pad_touch",
@@ -753,6 +754,7 @@ CODE_MODULES: dict[str, tuple[str, ...]] = {
         "auto_patch_v2.classify.neck",
         "auto_patch_v2.classify.open_default",
         "auto_patch_v2.classify.pad_cut_corridor",
+        "auto_patch_v2.classify.pad_gate_clip",
         "auto_patch_v2.classify.pad_road_exit",
         "auto_patch_v2.classify.neck_road",
         "auto_patch_v2.classify.pad_sunk",
@@ -1837,6 +1839,7 @@ CODE_MODULES: dict[str, tuple[str, ...]] = {
         "auto_patch_v2.classify.neck",
         "auto_patch_v2.classify.open_default",
         "auto_patch_v2.classify.pad_cut_corridor",
+        "auto_patch_v2.classify.pad_gate_clip",
         "auto_patch_v2.classify.neck_road",
         "auto_patch_v2.classify.pad_sunk",
         "auto_patch_v2.classify.pad_touch",
@@ -2737,7 +2740,8 @@ CODE_MODULES["constraints.assembly"] = _mods("""
     classify.gap_mint classify.gap_stands
     classify.lot_evidence classify.lot_roads
     classify.neck classify.neck_road classify.open_default
-    classify.pad_cut_corridor classify.pad_sunk classify.pad_touch classify.retaining_wall
+    classify.pad_cut_corridor classify.pad_gate_clip
+    classify.pad_sunk classify.pad_touch classify.retaining_wall
     airport.wall_sides classify.wall_cutback model.wall_reach classify.portal_deck
     classify.ribbon_mint classify.roles classify.rules classify.sources
     classify.end_pad classify.island_spurs classify.wrap_page
@@ -3048,7 +3052,8 @@ CODE_MODULES["solve"] = _mods("""
     classify.gap_mint classify.gap_stands
     classify.lot_evidence classify.lot_roads
     classify.neck classify.neck_road classify.open_default
-    classify.pad_cut_corridor classify.pad_road_exit classify.pad_sunk classify.pad_touch
+    classify.pad_cut_corridor classify.pad_gate_clip
+    classify.pad_road_exit classify.pad_sunk classify.pad_touch
     classify.ramp_runout
     classify.retaining_wall
     airport.wall_sides classify.wall_cutback model.wall_reach classify.portal_deck
@@ -3285,7 +3290,8 @@ CODE_MODULES["late_cut"] = CODE_MODULES["late_solve"] = _mods("""
     classify.gap_mint classify.gap_stands
     classify.lot_evidence
     classify.lot_roads classify.neck classify.neck_road classify.open_default
-    classify.pad_cut_corridor classify.pad_sunk classify.pad_touch
+    classify.pad_cut_corridor classify.pad_gate_clip
+    classify.pad_sunk classify.pad_touch
     classify.pad_road_exit classify.ramp_runout classify.retaining_wall
     airport.wall_sides classify.wall_cutback model.wall_reach classify.ribbon_mint classify.portal_deck
     classify.roles classify.rules classify.sources classify.taxi_letter classify.taxi_shoulder
@@ -3536,7 +3542,8 @@ CODE_MODULES["emit"] = _mods("""
     classify.gap_carve geom.pad_front
     classify.gap_mint classify.gap_stands classify.lot_evidence classify.lot_roads classify.neck
     classify.neck_road classify.open_default
-    classify.pad_cut_corridor classify.pad_sunk classify.pad_touch
+    classify.pad_cut_corridor classify.pad_gate_clip
+    classify.pad_sunk classify.pad_touch
     classify.retaining_wall
     airport.wall_sides classify.wall_cutback model.wall_reach classify.ribbon_mint classify.roles classify.portal_deck
     classify.end_pad classify.island_spurs classify.wrap_page
@@ -3733,7 +3740,8 @@ CODE_MODULES["verify"] = _mods("""
     classify.gap_mint classify.gap_stands
     classify.lot_evidence classify.lot_roads
     classify.neck classify.neck_road classify.open_default
-    classify.pad_cut_corridor classify.pad_sunk classify.pad_touch classify.retaining_wall
+    classify.pad_cut_corridor classify.pad_gate_clip
+    classify.pad_sunk classify.pad_touch classify.retaining_wall
     airport.wall_sides classify.wall_cutback model.wall_reach classify.portal_deck
     classify.ribbon_mint classify.roles classify.rules classify.sources
     classify.end_pad classify.island_spurs classify.wrap_page

@@ -1006,6 +1006,11 @@ def _pads(airport: Airport, rules: Rules, min_area: float, boundary,
     minted = 0
     # #336: a rules stub without the key keeps the pre-#336 gate
     gate_near_m = float(getattr(rules.buildings, "pad_gate_near_m", 0.0))
+    # a piece straddling the gate keeps its part in the airport where that
+    # part is a cluster pad (``classify/pad_gate_clip``; OMDB's terminal)
+    from .pad_gate_clip import airport_part
+    clip_m2 = (float(law.tables.structures.placement.cluster_pad_min_m2)
+               if law is not None else 0.0)
     for part in sorted(parts,
                        key=lambda g: (round(g.bounds[1]), round(g.bounds[0]))):
         if not runway_union.is_empty and part.intersects(runway_union):
@@ -1016,12 +1021,15 @@ def _pads(airport: Airport, rules: Rules, min_area: float, boundary,
             if piece.area < min_area:
                 dropped += 1
                 continue
-            if not _inside_gate(piece, gate, gate_near_m,
-                                pavement_union if boundary is not None else None):
+            paved = pavement_union if boundary is not None else None
+            kept = [piece] if _inside_gate(piece, gate, gate_near_m, paved) \
+                else airport_part(piece, gate, paved, clip_m2)
+            if not kept:
                 dropped += 1
                 continue
-            out.append((ref if k == 0 else f"{ref}#{k}", piece))
-            k += 1
+            for q in kept:
+                out.append((ref if k == 0 else f"{ref}#{k}", q))
+                k += 1
         if k:
             minted += 1
     if grouped is not None:
