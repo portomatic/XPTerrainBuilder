@@ -37,6 +37,7 @@ from shapely.strtree import STRtree
 from ..geom import exact
 from ..geom.slope_pad import slope_witness
 from ..geom.route_over_pad import RouteWitness
+from ..geom.outline_pads import TAG, is_addition
 from ..geom import cluster_building_evidence, cluster_outlines, pad_shade_extra
 from ..law import Law
 from ..geom.base_slab import pad_shades, registered_faces
@@ -609,6 +610,16 @@ def _plane_groups(planar: PlanarMap, law: Law, airport: Airport | None,
         stem = _piece_stem(cid)
         if stem is not None:
             base_of.setdefault(stem, []).append(cid)
+    # spec group-pads-respec R5 (13d/13f: one height per group): an outline
+    # ADDITION ``<cid>/+<k>`` is a piece of its cluster too, whether the
+    # root is the plain ``<cid>`` or its pieces ``<cid>/<k>``
+    for cid in faces:
+        if is_addition(cid):
+            stem = str(cid).split(TAG, 1)[0]
+            cids = base_of.setdefault(stem, [])
+            cids.append(cid)
+            if stem in faces and stem not in cids:
+                cids.insert(0, stem)
     for stem, cids in base_of.items():
         if len(cids) < 2:
             continue

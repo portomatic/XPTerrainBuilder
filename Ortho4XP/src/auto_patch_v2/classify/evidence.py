@@ -612,13 +612,15 @@ def _same_pads(a: list, b: list) -> bool:
         ra == rb and ga.equals_exact(gb, 1e-9) for (ra, ga), (rb, gb) in zip(a, b, strict=True))
 
 
-def _cluster_pads(airport: Airport, law, airside=None,
-                  slope: bool = True) -> tuple[list[Polygon], list[Polygon]]:
-    """The pad polygons of :func:`cluster_pad_pieces`, in its order: the
-    roots, then the outline additions (``geom/outline_pads``)."""
+def _cluster_pads(airport: Airport, law, airside=None, slope: bool = True,
+                  additions: list | None = None) -> list[Polygon]:
+    """The ROOT pad polygons of :func:`cluster_pad_pieces`, in its order;
+    the outline additions (``geom/outline_pads``) are appended to
+    ``additions`` when given."""
     got = cluster_pad_pieces(airport, law, airside, slope)
-    return ([g for i, _c, g in got if not is_addition(i)],
-            [g for i, _c, g in got if is_addition(i)])
+    if additions is not None:
+        additions.extend(g for i, _c, g in got if is_addition(i))
+    return [g for i, _c, g in got if not is_addition(i)]
 
 
 def cluster_pad_pieces(airport: Airport, law, airside=None, slope: bool = True,
@@ -923,8 +925,9 @@ def _pads(airport: Airport, rules: Rules, min_area: float, boundary,
     # airside vertices through 09-01g's weld.
     _airside = unary_union([g for g in (runway_union, pavement_union)
                             if g is not None and not g.is_empty])
-    cluster_pads, additions = _cluster_pads(airport, law,
-                                            None if _airside.is_empty else _airside, slope)
+    additions: list[Polygon] = []
+    cluster_pads = _cluster_pads(airport, law, None if _airside.is_empty else _airside, slope,
+                                 additions)
     cu = None
     # issue #14 (``welded-deck-spec.md`` §2 (2)): a FALLBACK footprint is
     # trimmed by the welded decks' shades BEFORE the cover test — a deck

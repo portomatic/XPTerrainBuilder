@@ -753,7 +753,8 @@ def cluster_outlines(clusters: _t.Sequence[_t.Any],
     counts["pads"] = len(out)
     if outline is not None:
         out.extend(outline_additions(clusters, order, taken, to_xy, outline,
-                                     shades, counts))
+                                     shades, counts,
+                                     owners=[str(getattr(c, "id", "")) for _i, c, _g in out]))
     return out, counts
 
 

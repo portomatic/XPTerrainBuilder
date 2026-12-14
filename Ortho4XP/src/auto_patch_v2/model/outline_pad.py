@@ -29,7 +29,7 @@ import typing as _t
 from collections import Counter
 
 __all__ = ["OUTLINE_PAD_KEY", "armed", "outline_arm", "excepted_clusters", "fronting",
-           "keep_off_cells", "cut_off", "keep_off_m"]
+           "keep_off_cells", "cut_off", "keep_off_m", "apart_m"]
 
 #: the cell evidence key of an outline addition's pad cell
 OUTLINE_PAD_KEY = "outline_pad"
@@ -46,6 +46,16 @@ def keep_off_m(law: _t.Any) -> float:
     """K (R3): the design frontage plus the near-miss horizon."""
     return (float(law.tables.emit.design.pad_frontage_m)
             + float(law.tables.structures.building_pad.frontage_near_miss_m))
+
+
+def apart_m(law: _t.Any) -> float:
+    """The gap an addition keeps from another group's pad: the pad
+    set-back knife (``[building_pad] groundside_cutback_m`` + the snap
+    margin), the same gap at which classify's knife stops a pad and a
+    groundside cell from sharing a vertex."""
+    from ..law.tables import snap_margin_m
+    return (float(law.tables.structures.building_pad.groundside_cutback_m)
+            + float(snap_margin_m(law)))
 
 
 def excepted_clusters(airport: _t.Any) -> frozenset:
@@ -78,7 +88,8 @@ def outline_arm(airport: _t.Any, law: _t.Any, airside: _t.Any, to_xy: _t.Callabl
     return OutlineArm(keep_off=keep,
                       aloft=deck_shades(getattr(airport, "partition", None), to_xy),
                       min_m2=float(law.tables.structures.building_pad.level_min_m2),
-                      skip=excepted_clusters(airport))
+                      skip=excepted_clusters(airport),
+                      apart_m=apart_m(law))
 
 
 def cut_off(poly: _t.Any, tree: _t.Any, air: _t.Sequence, k_m: float,

@@ -49,12 +49,17 @@ class OutlineArm:
     grown by K (a geometry or a list of them; ``None``: none), ``aloft``
     the welded decks' raw shades (the group's own decks keep their ground),
     ``min_m2`` the least piece, ``skip`` the cluster ids of excepted
-    groups."""
+    groups, ``apart_m`` the gap an addition keeps from ANOTHER group's pad
+    (a root or an addition): two pads welded at a shared rim are one level
+    (``constraints/group_pads``), so an addition touching a neighbour's
+    root would carry that root to its own group's level (R5: one height
+    per group, never one height for two)."""
 
     keep_off: _t.Any = None
     aloft: _t.Any = None
     min_m2: float = 0.0
     skip: frozenset = frozenset()
+    apart_m: float = 0.0
 
 
 def is_addition(pid: str) -> bool:
@@ -115,18 +120,38 @@ def _less_shades(u, drawn, shades: _Cut, aloft: _Cut, n: dict):
     return u if u.is_valid else u.buffer(0.0)
 
 
+def _apart(u, cid: str, roots: _t.Sequence[tuple[str, Polygon]], tree, apart_m: float):
+    """``u`` less every root of a cluster other than ``cid`` grown by
+    ``apart_m`` (:class:`OutlineArm`)."""
+    if tree is None or apart_m <= 0.0 or u.is_empty:
+        return u
+    hit = [roots[int(k)][1] for k in tree.query(u, predicate="dwithin", distance=apart_m)
+           if roots[int(k)][0] != cid]
+    if not hit:
+        return u
+    u = u.difference(unary_union([g.buffer(apart_m, join_style="mitre", mitre_limit=2.0)
+                                  for g in hit]))
+    return u if u.is_valid else u.buffer(0.0)
+
+
 def outline_additions(clusters: _t.Sequence[_t.Any], order: _t.Sequence[int],
                       roots: _t.Sequence[Polygon], to_xy: _t.Callable,
                       arm: OutlineArm, shades=None,
-                      counts: "dict | None" = None) -> list[tuple[str, _t.Any, Polygon]]:
+                      counts: "dict | None" = None,
+                      owners: _t.Sequence[str] = ()) -> list[tuple[str, _t.Any, Polygon]]:
     """``[(id, cluster, polygon), ...]``: each cluster's outline beyond every
     root and earlier addition (module doc), in ``order`` (the mint's own
-    cluster order).  ``counts`` gains ``outline_pads``, ``outline_pad_m2``,
-    ``outline_dropped``, ``outline_excepted`` and ``aloft_kept_m2``."""
+    cluster order).  ``owners``: the cluster id of each of ``roots`` (a
+    root of another cluster is kept ``arm.apart_m`` off).  ``counts`` gains
+    ``outline_pads``, ``outline_pad_m2``, ``outline_dropped``,
+    ``outline_excepted`` and ``aloft_kept_m2``."""
     n = counts if counts is not None else {}
     n.update(outline_pads=0, outline_dropped=0, outline_excepted=0,
              outline_pad_m2=0.0, aloft_kept_m2=0.0)
     root_cut = _Cut([g for g in roots if g is not None and not g.is_empty])
+    owned = [(str(o), g) for o, g in zip(owners, roots, strict=False)
+             if g is not None and not g.is_empty]
+    owned_tree = STRtree([g for _o, g in owned]) if owned and arm.apart_m > 0.0 else None
     keep_off, shade_cut, aloft = _Cut(arm.keep_off), _Cut(shades), _Cut(arm.aloft)
     cand: list[tuple[str, _t.Any, _t.Any]] = []
     for i in order:
@@ -139,6 +164,7 @@ def outline_additions(clusters: _t.Sequence[_t.Any], order: _t.Sequence[int],
             n["outline_excepted"] += 1
             continue
         u = _less_shades(keep_off.less(root_cut.less(drawn)), drawn, shade_cut, aloft, n)
+        u = _apart(u, cid, owned, owned_tree, arm.apart_m)
         if not u.is_empty:
             cand.append((cid, c, u))
     # every earlier addition (outlines of two groups never overlap; their
@@ -147,10 +173,14 @@ def outline_additions(clusters: _t.Sequence[_t.Any], order: _t.Sequence[int],
     final: list = []
     out: list[tuple[str, _t.Any, Polygon]] = []
     for j, (cid, c, u) in enumerate(cand):
-        prior = [final[int(k)] for k in tree.query(u, predicate="intersects") if int(k) < j]
+        prior = [final[int(k)] for k in (
+            tree.query(u, predicate="dwithin", distance=arm.apart_m) if arm.apart_m > 0.0
+            else tree.query(u, predicate="intersects")) if int(k) < j]
         prior = [g for g in prior if g is not None and not g.is_empty]
         if prior:
-            u = u.difference(unary_union(prior))
+            u = u.difference(unary_union([g.buffer(arm.apart_m, join_style="mitre",
+                                                   mitre_limit=2.0) if arm.apart_m > 0.0
+                                          else g for g in prior]))
             u = u if u.is_valid else u.buffer(0.0)
         final.append(u)
         pieces = nonempty_polygon_parts(u)

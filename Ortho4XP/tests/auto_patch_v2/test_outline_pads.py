@@ -232,3 +232,38 @@ def test_t3_stage_one_reads_the_roots_alone():
         assert EV.outline_refs([("building1", root), ("building2", add)]) == {"building2"}
     finally:
         EV._OUTLINE_POLYS.clear()
+
+
+def test_r5_an_addition_keeps_apart_from_another_groups_root():
+    """R5: an addition never welds to ANOTHER group's root (one rim, one
+    level, would carry the neighbour to this group's height); it keeps the
+    knife's gap off it, while its own root's rim is shared."""
+    from auto_patch_v2.geom.outline_pads import OutlineArm, outline_additions
+    a, b = _Cl("A", [box(0, 0, 100, 40)]), _Cl("B", [box(100, 0, 140, 40)])
+    a.outline = [[[(y, x) for x, y in box(0, 0, 100, 40).exterior.coords]]]
+    root_a, root_b = box(0, 0, 40, 40), box(100, 0, 140, 40)
+    got = outline_additions([a, b], [0, 1], [root_a, root_b], lambda lo, la: (lo, la),
+                            OutlineArm(apart_m=1.5), owners=["A", "B"])
+    (pid, _c, g), = got
+    assert pid == "A/+0" and g.distance(root_a) < 1e-6
+    assert g.distance(root_b) >= 1.5 - 1e-6
+
+
+def test_r5_an_addition_is_one_plane_with_its_root():
+    """R5: ``_plane_groups`` folds ``<cid>/+<k>`` into its cluster's entry,
+    the plain root ``<cid>`` included."""
+    from auto_patch_v2.constraints import cluster_pad as CP
+    faces = {"unit:1#2": [0], "unit:1#2/+0": [1], "unit:3#4/+0": [2]}
+    planar = types.SimpleNamespace(faces={0: types.SimpleNamespace(ref="building1"),
+                                          1: types.SimpleNamespace(ref="building9"),
+                                          2: types.SimpleNamespace(ref="building10")})
+    groups = [(0, "building1", [0, 1, 2]), (1, "building9", [2, 3, 4]),
+              (2, "building10", [5, 6, 7])]
+    orig = CP.cluster_pad_faces
+    CP.cluster_pad_faces = lambda *_a, **_k: faces
+    try:
+        out = CP._plane_groups(planar, None, object(), groups)
+    finally:
+        CP.cluster_pad_faces = orig
+    fids = sorted(q for _f, _r, _g, q in out)
+    assert fids == [(0, 1), (2,)]
