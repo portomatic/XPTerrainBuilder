@@ -42,15 +42,43 @@ VISUAL_TYPES = {
         "sign_misplaced_or_missing",
         "lights_missing_or_misplaced",
     ],
-    "real_world": ["building_missing", "building_misplaced", "layout_differs_from_photo", "other"],
+    "real_world": [
+        "building_missing",
+        "building_misplaced",
+        "layout_differs_from_photo",
+        "photo_outdated",
+        "other",
+    ],
 }
+#: the taxi-line part (``--focus taxi_lines``; the types of XPAirportBuilder's
+#: taxi_critic), graded under ``markings``
+TAXI_LINE_TYPES = [
+    "line_off_paint",
+    "painted_line_missing",
+    "line_without_paint",
+    "wrong_curve",
+    "kink_or_jag",
+    "bad_junction",
+    "hold_wrong",
+    "off_pavement",
+    "edge_wrong",
+]
+VISUAL_TYPES["markings"] += TAXI_LINE_TYPES
+#: a note, not a defect: a newer source (OSM, WED, chart) covers the spot, so
+#: the scenery may rightly differ from the photo.  Listed, never scored.
+NOTE_TYPES = {"photo_outdated"}
+TYPE_CATEGORY = {t: c for c, ts in VISUAL_TYPES.items() for t in ts}
 
 
-def review_md(out_dir: str, data: dict, rubric_path: str, regs_path: str) -> str:
+def review_md(
+    out_dir: str, data: dict, rubric_path: str, regs_path: str, extra_rubric: str | None = None
+) -> str:
     L = [
         f"# Airport critic review: {data['airport']['icao']} {data['airport']['name']}",
         "",
-        f"Read the rubric FIRST: `{rubric_path}`. Regulation numbers: `{regs_path}`.",
+        f"Read the rubric FIRST: `{rubric_path}`"
+        + (f", then `{extra_rubric}`" if extra_rubric else "")
+        + f". Regulation numbers: `{regs_path}`.",
         "View every image listed below with the Read tool (they are PNGs), then write "
         f"`{os.path.join(out_dir, 'answers.json')}` in the shape of "
         "`answers.template.json` and run "
@@ -64,8 +92,26 @@ def review_md(out_dir: str, data: dict, rubric_path: str, regs_path: str) -> str
         f"- objects: {data['scene']['objects']}",
         "",
     ]
+    if data.get("focus") and data["focus"] != "all":
+        L.append(f"- focus: **{data['focus']}** (see the extra rubric)")
+    if data.get("wed"):
+        L.append(
+            f"- painted lines and light strings: from the WED file `{data['wed']}` "
+            "(not yet exported); everything else from the pack"
+        )
     for n in data["scene"]["notes"]:
         L.append(f"- NOTE: {n}")
+    if data.get("dates"):
+        L += [
+            "",
+            "## Source dates (read before calling a difference from the photo a defect)",
+            "",
+            "Each site lists how old each source is. Where a source NEWER than the photo "
+            "(OSM ways edited after it, the WED file's Gateway scenery, a chart change) covers "
+            "the spot, the scenery may rightly differ from the photo: report it as "
+            "`real_world/photo_outdated` naming the newer source (a note, not scored), not as "
+            "a defect. The reverse happens too: the photo can be newer than apt.dat.",
+        ]
     L += ["", "## Measured findings (confirm or reject each in `verdicts`)", ""]
     for f in data["findings"]:
         L.append(
@@ -77,9 +123,12 @@ def review_md(out_dir: str, data: dict, rubric_path: str, regs_path: str) -> str
     L += ["", "## Sites", ""]
     for s in data["sites"]:
         L.append(
-            f"### {s['name']}  ({s['lat']:.6f}, {s['lon']:.6f}, r={s['radius']:.0f} m) — {s['why']}"
+            f"### {s['name']}  ({s['lat']:.6f}, {s['lon']:.6f}, r={s['radius']:.0f} m; plan "
+            f"views span {2 * s['radius']:.0f} m) — {s['why']}"
         )
         L.append("")
+        if s.get("dates"):
+            L.append(f"- dates: {date_line(s['dates'])}")
         for v in s["views"]:
             L.append(f"- `{os.path.join(out_dir, 'img', v['file'])}` — {v['label']}")
         ids = [f["id"] for f in data["findings"] if f["id"] in s.get("finding_ids", [])]
@@ -111,8 +160,31 @@ def review_md(out_dir: str, data: dict, rubric_path: str, regs_path: str) -> str
     return path
 
 
-def check_answers(ans: dict, data: dict) -> list[str]:
-    errs = []
+def date_line(d: dict) -> str:
+    """One line of a site's source dates (a ``layout.source_dates`` site row)."""
+    ph = d.get("photo") or {}
+    photo = ph.get("capture") or (f"before {ph['before']}" if ph.get("before") else "undated")
+    parts = [f"photo {ph.get('provider', '?')} {photo}"]
+    osm = d.get("osm") or {}
+    if osm:
+        parts.append(
+            f"OSM {osm.get('ways', 0)} layout ways, newest {osm.get('newest')}, "
+            f"{osm.get('edited_after_photo', 0)} edited after the photo"
+        )
+    for k in ("wed", "chart"):
+        if d.get(k):
+            parts.append(f"{k} {d[k]}")
+    newer = d.get("newer") or []
+    parts.append("NEWER than the photo: " + ", ".join(newer) if newer else "photo is the newest")
+    return "; ".join(parts)
+
+
+def check_answers(ans: dict, data: dict) -> tuple[list[str], list[str]]:
+    """``(errors, warnings)``.  Repairs what it safely can, in place: a
+    regulation written into ``category`` moves to ``regulation`` when the
+    ``type`` names the category (a warning, not a refusal of the whole file).
+    Extra keys (a persona's ``why``) are kept."""
+    errs, warns = [], []
     names = {s["name"] for s in data["sites"]}
     vnames = {v["name"] for s in data["sites"] for v in s["views"]}
     for sname, a in (ans.get("sites") or {}).items():
@@ -121,6 +193,15 @@ def check_answers(ans: dict, data: dict) -> list[str]:
             continue
         for k, f in enumerate(a.get("findings") or []):
             where = f"{sname}.findings[{k}]"
+            if f.get("category") not in F.CATEGORIES and f.get("type") in TYPE_CATEGORY:
+                bad = f.get("category")
+                f["category"] = TYPE_CATEGORY[f["type"]]
+                if bad and not f.get("regulation"):
+                    f["regulation"] = str(bad)
+                warns.append(
+                    f"{where}: category {bad!r} is not a category; set to {f['category']!r} "
+                    "from its type" + (", the text moved to regulation" if bad else "")
+                )
             if f.get("category") not in F.CATEGORIES:
                 errs.append(f"{where}: category must be one of {F.CATEGORIES}")
             if f.get("severity") not in F.SEVERITIES:
@@ -135,7 +216,7 @@ def check_answers(ans: dict, data: dict) -> list[str]:
     for fid, v in (ans.get("verdicts") or {}).items():
         if v not in ("confirmed", "rejected", "unsure", "unreviewed"):
             errs.append(f"verdict {fid}: {v}")
-    return errs
+    return errs, warns
 
 
 def ingest(out_dir: str, data: dict, ans: dict, frame) -> dict:
@@ -159,9 +240,10 @@ def ingest(out_dir: str, data: dict, ans: dict, frame) -> dict:
             if en is not None:
                 la, lo = frame.ll(en[0], en[1])
                 lat, lon = round(float(la), 7), round(float(lo), 7)
+            note = f.get("type") in NOTE_TYPES
             visual.append(
                 {
-                    "id": f"V{k:03d}",
+                    "id": f"{'N' if note else 'V'}{k:03d}",
                     "category": f["category"],
                     "check": f.get("type", "visual"),
                     "severity": f["severity"],
@@ -172,16 +254,17 @@ def ingest(out_dir: str, data: dict, ans: dict, frame) -> dict:
                     "message": f.get("note", ""),
                     "regulation": f.get("regulation", ""),
                     "confidence": float(f.get("confidence", 0.7)),
-                    "source": "visual",
+                    "source": "note" if note else "visual",
                     "site": sname,
                     "view": f["view"],
                     "box": f["box"],
+                    **({"why": f["why"]} if f.get("why") else {}),
                 }
             )
     allf = measured + visual
     rep = {
         "airport": data["airport"],
-        "scores": F.score(allf, data.get("dropped")),
+        "scores": F.score([f for f in allf if f["source"] != "note"], data.get("dropped")),
         "findings": allf,
         "summary": ans.get("airport_summary", ""),
         "sites": {
@@ -209,9 +292,17 @@ def write_report(out_dir: str, rep: dict, data: dict) -> str:
         L.append(f"| {cat} | {s['score']} | {s['critical']} | {s['major']} | {s['minor']} |")
     L.append("")
     order = {s: i for i, s in enumerate(reversed(F.SEVERITIES))}
+    notes = [f for f in rep["findings"] if f.get("source") == "note"]
+    if notes:
+        L += ["## Newer than the photo (notes, not scored)", ""]
+        for f in notes:
+            loc = f"{f['lat']:.6f}, {f['lon']:.6f}" if f.get("lat") is not None else "location n/a"
+            L.append(f"- {f['id']} ({loc}; {f.get('site', '')}): {f['message']}")
+        L.append("")
     for cat in F.CATEGORIES:
         fs = sorted(
-            [f for f in rep["findings"] if f["category"] == cat], key=lambda f: order[f["severity"]]
+            [f for f in rep["findings"] if f["category"] == cat and f.get("source") != "note"],
+            key=lambda f: order[f["severity"]],
         )
         if not fs:
             continue
@@ -225,6 +316,17 @@ def write_report(out_dir: str, rep: dict, data: dict) -> str:
                 + (f" — *{f['regulation']}*" if f.get("regulation") else "")
             )
         L.append("")
+    if rep.get("reference"):
+        r = rep["reference"]
+        L += [
+            "## The critic against the reference",
+            "",
+            f"Reference `{r['reference']}`: precision **{r['precision']}** "
+            f"({r['findings_agree']}/{r['findings_tested']} visual findings sit where the "
+            f"layouts differ), recall **{r['recall']}** ({r['sites_differing_flagged']}/"
+            f"{r['sites_differing']} differing sites got a finding). {r['rule']}.",
+            "",
+        ]
     if data.get("dropped"):
         L += [f"Findings beyond the per-check cap (counted, not listed): {data['dropped']}", ""]
     for n in data["scene"]["notes"]:
@@ -291,4 +393,12 @@ def load(path):
         return json.load(fh)
 
 
-__all__ = ["review_md", "check_answers", "ingest", "write_report", "contact_sheet", "load"]
+__all__ = [
+    "review_md",
+    "date_line",
+    "check_answers",
+    "ingest",
+    "write_report",
+    "contact_sheet",
+    "load",
+]

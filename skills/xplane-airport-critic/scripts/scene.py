@@ -132,10 +132,11 @@ def load(
     xplane: str | None,
     cifp: str | None,
     work: str,
+    apt_override: dict | None = None,
 ) -> list[Scene]:
     aps = []
     for pack in packs:
-        p = os.path.join(pack, "Earth nav data", "apt.dat")
+        p = (apt_override or {}).get(pack) or os.path.join(pack, "Earth nav data", "apt.dat")
         if os.path.isfile(p):
             for a in aptdat.read(p, icao).values():
                 aps.append((pack, a))
@@ -182,7 +183,12 @@ def _scene(pack, packs, ap, mesh_dirs, ph, ast, cifp_path) -> Scene:
             except dsf.DsfError as ex:
                 notes.append(str(ex))
                 continue
-            _overlay(d, pk, fr, box_ll, ast, objects, drapes, forests, dsf_lines)
+            # a linked DSF (a review copy of a pack) names its art relative to the
+            # pack it really lives in
+            real = os.path.realpath(path)
+            home = os.path.dirname(os.path.dirname(os.path.dirname(real)))
+            res_pack = pk if real == os.path.abspath(path) else home
+            _overlay(d, res_pack, fr, box_ll, ast, objects, drapes, forests, dsf_lines)
     tris = np.zeros((0, 3, 3))
     for md in mesh_dirs:
         for path in dsf.find_dsfs(md, tiles) if os.path.isdir(md) else [md]:

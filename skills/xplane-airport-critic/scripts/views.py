@@ -29,6 +29,7 @@ LINE_COL = {
     22: (255, 255, 255),
 }
 LINE_W = {4: 4.0, 6: 4.0, 5: 3.0}
+LIGHT_SPACING_M = 15.0
 LIGHT_COL = {
     101: (0, 255, 90),
     102: (60, 120, 255),
@@ -52,12 +53,29 @@ OBJ_COL = {
 SEV_COL = {"critical": (255, 0, 0), "major": (255, 140, 0), "minor": (255, 255, 0)}
 
 
-def plan(sc, name: str, centre, half_m: float, size: int, overlay: bool, findings=(), detail=True):
+def plan(
+    sc,
+    name: str,
+    centre,
+    half_m: float,
+    size: int,
+    overlay: bool,
+    findings=(),
+    detail=True,
+    lines_only=False,
+):
+    """A north-up plan view spanning 2 x ``half_m`` (a site of radius r is
+    2r wide).  ``lines_only`` (the taxi-line view): the painted lines and light
+    strings only, drawn thin over a lightly dimmed photo, no pavement fill,
+    objects or findings, so the paint under each line stays visible."""
     cv = CV.Canvas(centre, half_m, size)
     P = cv.pixel_en()
     if sc.photo.available:
         rgb = sc.photo_en(P[:, 0], P[:, 1])
-        cv.background(rgb, 0.55 if overlay else 1.0)
+        cv.background(rgb, 0.75 if lines_only else 0.55 if overlay else 1.0)
+    if lines_only:
+        _lines(sc, cv, thin=True)
+        return cv
     if overlay:
         _overlay(sc, cv, detail)
         for f in findings:
@@ -97,23 +115,7 @@ def _overlay(sc, cv, detail=True):
         for i, end in enumerate(g["rwy"].ends):
             cv.dots(g["thr"][i][None], (255, 255, 255), 4)
             cv.text(g["thr"][i], end.name)
-    A, B, LN, LT, _FI = sc.segs
-    lo, hi = cv.c - cv.half, cv.c + cv.half
-    vis = (
-        ((np.maximum(A, B) >= lo) & (np.minimum(A, B) <= hi)).all(1)
-        if len(A)
-        else np.zeros(0, bool)
-    )
-    for a, b, ln, lt in zip(A[vis], B[vis], LN[vis], LT[vis], strict=False):
-        bl = aptdat.base_line(int(ln))
-        if bl in LINE_COL:
-            dash = (6, 5) if bl in (2, 8, 9, 22) else None
-            cv.polyline(np.array([a, b]), LINE_COL[bl], LINE_W.get(bl, 2.0), dash=dash)
-        if lt in LIGHT_COL and detail:
-            L = np.linalg.norm(b - a)
-            k = max(1, int(L / 15.0))
-            pts = a[None] + (b - a)[None] * (np.arange(k) / k)[:, None]
-            cv.dots(pts, LIGHT_COL[int(lt)], 2.0)
+    _lines(sc, cv, lights=detail)
     for name, line in sc.dsf_lines:
         if not detail or not _in_view(cv, line):
             continue
@@ -179,6 +181,38 @@ def _overlay(sc, cv, detail=True):
     for w in sc.ap.windsocks:
         p = sc.frame.en(w.lat, w.lon)
         cv.dots(p[None], (255, 120, 0), 4)
+
+
+def _lines(sc, cv, lights=True, thin=False):
+    """apt.dat painted lines (and light strings) in view."""
+    A, B, LN, LT, _FI = sc.segs
+    lo, hi = cv.c - cv.half, cv.c + cv.half
+    vis = (
+        ((np.maximum(A, B) >= lo) & (np.minimum(A, B) <= hi)).all(1)
+        if len(A)
+        else np.zeros(0, bool)
+    )
+    acc = 0.0  # metres along the light string since its last dot (finely noded lines too)
+    for a, b, ln, lt in zip(A[vis], B[vis], LN[vis], LT[vis], strict=False):
+        bl = aptdat.base_line(int(ln))
+        if bl in LINE_COL:
+            dash = (6, 5) if bl in (2, 8, 9, 22) else None
+            w = LINE_W.get(bl, 2.0)
+            cv.polyline(np.array([a, b]), LINE_COL[bl], w * 0.6 if thin else w, dash=dash)
+        if lt in LIGHT_COL and lights:
+            L = float(np.linalg.norm(b - a))
+            if acc <= 0.0 or acc >= LIGHT_SPACING_M:
+                acc = LIGHT_SPACING_M
+            t = np.arange(LIGHT_SPACING_M - acc, L, LIGHT_SPACING_M) / max(L, 1e-9)
+            if len(t):
+                cv.dots(
+                    a[None] + (b - a)[None] * t[:, None], LIGHT_COL[int(lt)], 1.5 if thin else 2.0
+                )
+                acc = L - t[-1] * L
+            else:
+                acc += L
+        else:
+            acc = 0.0
 
 
 def save_plan(cv, path: str, meta: dict) -> dict:
@@ -312,6 +346,27 @@ def box_to_en(view_meta: dict, box, img_dir: str):
     pts = w[i0 : i1 + 1, j0 : j1 + 1].reshape(-1, 3)
     pts = pts[np.isfinite(pts).all(1)]
     return np.median(pts[:, :2], axis=0) if len(pts) else None
+
+
+def box_extent_en(view_meta: dict, box, img_dir: str):
+    """``(e0, n0, e1, n1)`` the ground a 0..1000 image box covers (``None`` when
+    it shows no ground), so boxes drawn on different views of a site compare."""
+    x0, y0, x1, y1 = [float(v) / 1000.0 for v in box]
+    if view_meta["kind"] == "plan":
+        c, half = np.array(view_meta["centre"]), view_meta["half_m"]
+        e = c[0] - half + 2 * half * np.array([x0, x1])
+        n = c[1] + half - 2 * half * np.array([y0, y1])
+        return (float(e.min()), float(n.min()), float(e.max()), float(n.max()))
+    w = np.load(os.path.join(img_dir, view_meta["world"]))["world"]
+    H, W = w.shape[:2]
+    i0, i1 = sorted((int(np.clip(y0 * H, 0, H - 1)), int(np.clip(y1 * H, 0, H - 1))))
+    j0, j1 = sorted((int(np.clip(x0 * W, 0, W - 1)), int(np.clip(x1 * W, 0, W - 1))))
+    pts = w[i0 : i1 + 1, j0 : j1 + 1].reshape(-1, 3)
+    pts = pts[np.isfinite(pts).all(1)]
+    if not len(pts):
+        return None
+    lo, hi = np.percentile(pts[:, :2], 5, axis=0), np.percentile(pts[:, :2], 95, axis=0)
+    return (float(lo[0]), float(lo[1]), float(hi[0]), float(hi[1]))
 
 
 def dump(path, obj):

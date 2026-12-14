@@ -91,7 +91,11 @@ def holds(sc) -> list:
                 )
                 continue
             if d < need - 1.5 and 0.0 < t < 1.0:
-                sev = "critical" if d < 0.6 * need else "major"
+                given = regs.hold_distance_given(r)
+                # graded only with the runway's real design parameters; inferred
+                # ones make it a question for the reviewer (a hold on its painted
+                # bar is right whatever the inferred RDC says)
+                sev = ("critical" if d < 0.6 * need else "major") if given else "minor"
                 out.append(
                     finding(
                         sc,
@@ -101,10 +105,18 @@ def holds(sc) -> list:
                         mid[0],
                         mid[1],
                         f"{label} is {d:.1f} m from runway {r.name} centreline; minimum "
-                        f"{need:.1f} m",
+                        f"{need:.1f} m"
+                        + (
+                            ""
+                            if given
+                            else " for the INFERRED design group: a question, not a grade "
+                            "(confirm only if the photo's hold bar is farther out; pass "
+                            "--rdc to grade it)"
+                        ),
                         ref,
                         d,
                         need,
+                        confidence=1.0 if given else 0.4,
                         runway=r.name,
                     )
                 )

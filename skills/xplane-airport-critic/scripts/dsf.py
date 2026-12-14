@@ -355,7 +355,8 @@ def find_dsfs(root: str, tiles: set | None = None) -> list[str]:
     """Every ``Earth nav data/*/*.dsf`` under a scenery pack (optionally only ``tiles``)."""
     out = []
     end = os.path.join(root, "Earth nav data")
-    for d, _s, files in os.walk(end):
+    # followlinks: a tile folder linked into a review copy of a pack must be read too
+    for d, _s, files in os.walk(end, followlinks=True):
         for f in files:
             if f.lower().endswith(".dsf") and (tiles is None or f[:-4] in tiles):
                 out.append(os.path.join(d, f))

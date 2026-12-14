@@ -32,6 +32,10 @@ defects; its georeferencing can be off by a few metres (judge relative offsets, 
 | red dot in white ring | row-21 light object (PAPI / VASI / wig-wag) |
 | numbered coloured circles | measured findings (red critical, orange major, yellow minor) |
 
+**`plan_lines`** — the taxi-line view: the photo lightly dimmed and only the painted lines and light strings,
+drawn thin in the colours above (no pavement fill, objects or findings), so the paint under each line shows.
+A site of radius r is 2r wide in every plan view.
+
 **3-D views** (`ne`, `sw`, `lo_ne`, `top`, ...) — the DRAWN base-mesh terrain draped with the photo, the
 placed objects untextured (light grey structures, orange small objects, magenta jetways, green
 lights/signs). Sun from the south-east, 45 deg, with cast shadows: a shadow detached from its object
@@ -57,7 +61,12 @@ a ragged edge and objects are kept near the site only — not defects.
    line, signs on pavement), `lights_missing_or_misplaced` (edge lights absent on an instrument runway,
    PAPI on the wrong side).
 5. **real_world** — `building_missing`, `building_misplaced`, `layout_differs_from_photo`, `other`:
-   what the photo shows that the scenery gets wrong or lacks.
+   what the photo shows that the scenery gets wrong or lacks. `photo_outdated` is a NOTE, not a defect:
+   the scenery follows a source newer than the photo (see the source dates in `review.md`); name it.
+
+Taxi-line types (`--focus taxi_lines`, category `markings`): `line_off_paint`, `painted_line_missing`,
+`line_without_paint`, `wrong_curve`, `kink_or_jag`, `bad_junction`, `hold_wrong`, `off_pavement`,
+`edge_wrong` — defined in `taxi_lines.md`.
 
 Severity: **minor** = visible on a close look; **major** = obvious to a pilot or driver, or a clear
 regulation miss; **critical** = blocks a route, puts an obstacle on a runway/taxiway, or breaks the scene.
@@ -80,6 +89,7 @@ regulation finding wrong — reject it when the photo shows the real layout agre
  "verdicts": {"M001": "confirmed", "M002": "rejected"}}
 ```
 
+`category` is one of the five names above (a citation goes in `regulation`); a finding may add `"why"`.
 `box` = `[x0, y0, x1, y1]` in 0..1000 of the image width/height, top-left origin, in the view named by
 `view`; ingest maps it back to lat/lon. Report each defect once, in the view where it is clearest. Do not
 report rendering limits (untextured objects, no vegetation in 3-D, photo shadows, the clip edge).

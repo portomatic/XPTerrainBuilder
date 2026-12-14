@@ -50,18 +50,42 @@ def runway_grade_limit(ap, rwy) -> dict:
     }
 
 
+#: design parameters the reviewer GIVES (``prepare --rdc``): runway name, either
+#: end ("09", "09/27") or "*" -> FAA group ("B1", "B2", "CD") or ICAO code
+#: number ("1".."4").  Without one the parameter is inferred and a hold-distance
+#: finding is only a question (an inferred RDC gave false findings at holds
+#: sitting on their painted bars, 2026-12-11).
+DESIGN: dict = {}
+
+
+def given_design(rwy) -> str | None:
+    names = {rwy.name, *(e.name for e in getattr(rwy, "ends", []))}
+    for k, v in DESIGN.items():
+        if k == "*" or k in names or set(k.split("/")) & names:
+            return str(v).upper()
+    return None
+
+
+def hold_distance_given(rwy) -> bool:
+    return given_design(rwy) is not None
+
+
 def hold_distance(ap, rwy) -> tuple[float, str]:
     """Minimum runway centreline -> runway holding position distance (m)."""
+    given = given_design(rwy)
     if ap.is_faa:
-        grp = faa_group(rwy.width_m)
+        grp = given if given in ("B1", "B2", "CD") else faa_group(rwy.width_m)
+        how = "given" if given in ("B1", "B2", "CD") else "inferred"
         ft = {"CD": 250.0, "B2": 200.0, "B1": 125.0}[grp]
         if grp == "CD":
             ft += max(0.0, ap.elev_ft) / 100.0  # note 8: +1 ft per 100 ft elevation
         return ft * FT, (
-            f"FAA AC 150/5300-13B App G (RDC inferred {grp} from width; "
+            f"FAA AC 150/5300-13B App G (RDC {how} {grp}"
+            f"{' from width' if how == 'inferred' else ''}; "
             f"{ft:.0f} ft incl. elevation note 8)"
         )
-    cn = code_number(rwy.length_m)
+    cn = int(given) if given in ("1", "2", "3", "4") else code_number(rwy.length_m)
+    how = "given" if given in ("1", "2", "3", "4") else "inferred from length"
     if rwy.precision:
         m = 90.0 if cn >= 3 else 60.0
         kind = "CAT I"
@@ -71,7 +95,7 @@ def hold_distance(ap, rwy) -> tuple[float, str]:
     else:
         m = {4: 75.0, 3: 55.0, 2: 40.0, 1: 30.0}[cn]
         kind = "non-instrument"
-    return m, f"ICAO Annex 14 Table 3-2 ({kind}, code {cn} inferred from length)"
+    return m, f"ICAO Annex 14 Table 3-2 ({kind}, code {cn} {how})"
 
 
 def safety_areas(ap, rwy) -> dict:

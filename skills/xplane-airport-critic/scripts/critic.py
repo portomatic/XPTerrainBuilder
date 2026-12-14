@@ -8,11 +8,15 @@ labels).  No network, no API key.
                     [--cifp FILE_OR_DIR] [--site NAME=LAT,LON[,R] ...]
                     [--grid-m 600] [--no-runway-ends] [--max-sites 8]
                     [--views plan_photo,plan_overlay,ne,bare_sw]
-  critic.py ingest --out DIR            # after writing DIR/answers.json
+                    [--wed FILE.wed.xml] [--focus all|taxi_lines]
+                    [--sites EARLIER/sites.json] [--dates DATES.json] [--rdc RWY=GROUP]
+  critic.py ingest --out DIR [--answers A.json] [--reference REF.wed.xml]
+  critic.py agree --out DIR A.json B.json [...]   # only findings two reviewers share
   critic.py smoke --out DIR             # synthetic self-test, no inputs
 
 prepare writes DIR/review.md (what to look at), DIR/answers.template.json,
-DIR/report.md (measured-only grade), DIR/index.html and DIR/img/*.png.
+DIR/report.md (measured-only grade), DIR/index.html, DIR/img/*.png and
+DIR/sites.json (pass it to a later round's --sites so rounds compare).
 """
 
 from __future__ import annotations
@@ -33,20 +37,34 @@ import check_terrain  # noqa: E402
 import findings as F  # noqa: E402
 import geo  # noqa: E402
 import numpy as np  # noqa: E402
+import regs  # noqa: E402
 import report as R  # noqa: E402
+import rounds  # noqa: E402
 import scene as S  # noqa: E402
 import views  # noqa: E402
+import wed as WED  # noqa: E402
 
 SKILL = os.path.dirname(HERE)
 RUBRIC = os.path.join(SKILL, "references", "rubric.md")
 REGS = os.path.join(SKILL, "references", "regulations.md")
 DEFAULT_VIEWS = "plan_photo,plan_overlay,ne,bare_sw"
+#: --focus profiles: the measured checks run, the default views, the extra rubric
+FOCUS = {
+    "all": {"checks": None, "views": DEFAULT_VIEWS, "rubric": None},
+    "taxi_lines": {
+        "checks": ("check_markings",),
+        "views": "plan_photo,plan_lines",
+        "rubric": os.path.join(SKILL, "references", "taxi_lines.md"),
+    },
+}
 WEIGHT_SITE_R = 200.0
 
 
-def measure(sc) -> tuple[list, dict]:
+def measure(sc, only=None) -> tuple[list, dict]:
     out = []
     for mod in (check_terrain, check_objects, check_pavement, check_markings):
+        if only and mod.__name__ not in only:
+            continue
         t = time.time()
         try:
             out += mod.run(sc)
@@ -59,6 +77,57 @@ def measure(sc) -> tuple[list, dict]:
     for k, f in enumerate(kept, 1):
         f["id"] = f"M{k:03d}"
     return kept, dropped
+
+
+def fixed_sites(sc, path) -> list[dict]:
+    """The sites of an earlier round (its sites.json or critic.json), by
+    lat/lon, keeping their names, so two rounds are judged on the same boxes."""
+    d = R.load(path)
+    out = []
+    for s in d.get("sites", []):
+        if "lat" not in s or "lon" not in s:
+            raise SystemExit(
+                f"{path}: site {s.get('name')} has no lat/lon (not a critic sites file)"
+            )
+        e, n = sc.frame.en(s["lat"], s["lon"])
+        out.append(
+            {
+                "name": s["name"],
+                "key": s.get("key") or s["name"].split("_")[0],
+                "e": float(e),
+                "n": float(n),
+                "radius": float(s.get("radius", 200.0)),
+                "why": s.get("why", "fixed site from an earlier round"),
+                "lat": float(s["lat"]),
+                "lon": float(s["lon"]),
+            }
+        )
+    return out
+
+
+def attach_dates(sites, path) -> None:
+    """Give each site the source dates (a ``layout.source_dates`` file) of the
+    nearest dated site within its radius (or of the same name)."""
+    d = R.load(path)
+    rows = d.get("sites", [])
+    for s in sites:
+        best = next((r for r in rows if r.get("site") == s["name"]), None)
+        if best is None and rows:
+            kx = math.cos(math.radians(s["lat"]))
+
+            def dist(r, s=s, kx=kx):
+                return math.hypot(
+                    (r["lat"] - s["lat"]) * 111320.0, (r["lon"] - s["lon"]) * 111320.0 * kx
+                )
+
+            r = min(rows, key=dist)
+            best = r if dist(r) <= max(s["radius"], 150.0) else None
+        if best is not None:
+            s["dates"] = dict(
+                best,
+                wed=(d.get("wed") or {}).get("accepted"),
+                chart=d.get("chart"),
+            )
 
 
 def pick_sites(sc, args, fnd) -> list[dict]:
@@ -151,6 +220,8 @@ LABELS = {
     "the rubric)",
     "top": "3-D top view of the drawn terrain + untextured objects",
     "bare": "ground only (objects hidden)",
+    "plan_lines": "plan, the painted lines and light strings only, drawn thin over the "
+    "photo (no pavement fill): compare each line with its paint in plan_photo",
 }
 
 
@@ -163,10 +234,19 @@ def render_site(sc, s, args, img_dir, fnd) -> list:
     for v in args.views.split(","):
         name = f"{s['key']}_{v}"
         fn = name + ".png"
-        if v in ("plan_photo", "plan_overlay"):
+        if v in ("plan_photo", "plan_overlay", "plan_lines"):
             if v == "plan_photo" and not sc.photo.available:
                 continue
-            cv = views.plan(sc, name, c, r, args.plan_px, v == "plan_overlay", here)
+            cv = views.plan(
+                sc,
+                name,
+                c,
+                r,
+                args.plan_px,
+                v == "plan_overlay",
+                here,
+                lines_only=v == "plan_lines",
+            )
             meta = views.save_plan(
                 cv, os.path.join(img_dir, fn), {"name": name, "file": fn, "label": LABELS[v]}
             )
@@ -195,7 +275,23 @@ def prepare(args):
     img = os.path.join(out, "img")
     os.makedirs(img, exist_ok=True)
     t0 = time.time()
-    scenes = S.load(args.pack, args.icao, args.mesh or [], args.ortho, args.xplane, args.cifp, out)
+    focus = FOCUS[args.focus]
+    args.views = args.views or focus["views"]
+    for item in args.rdc or []:
+        k, _, v = item.rpartition("=")
+        regs.DESIGN[k or "*"] = v
+    override = None
+    if args.wed:
+        # the WED file's lines over the FIRST pack's apt.dat; no review copy of the pack
+        apt = os.path.join(args.pack[0], "Earth nav data", "apt.dat")
+        override = {
+            args.pack[0]: WED.apt_with_wed_lines(
+                apt, os.path.abspath(args.wed), args.icao, os.path.join(out, "wed_apt")
+            )
+        }
+    scenes = S.load(
+        args.pack, args.icao, args.mesh or [], args.ortho, args.xplane, args.cifp, out, override
+    )
     if len(scenes) > 1:
         print(
             f"{len(scenes)} airports in the pack: {[s.ap.icao for s in scenes]}; "
@@ -207,10 +303,22 @@ def prepare(args):
         f"{len(sc.tris)} terrain "
         f"triangles, photo={'yes' if sc.photo.available else 'no'}"
     )
-    fnd, dropped = measure(sc)
-    sites = pick_sites(sc, args, fnd)
+    if args.wed:
+        sc.notes.append(
+            f"painted lines and light strings from {args.wed} (pack's own 120 lines dropped)"
+        )
+    if regs.DESIGN:
+        sc.notes.append(f"design parameters given: {regs.DESIGN}")
+    fnd, dropped = measure(sc, focus["checks"])
+    if args.sites:
+        sites = fixed_sites(sc, args.sites)
+    else:
+        sites = pick_sites(sc, args, fnd)
+        for s in sites:
+            s["name"] = s["key"] + ("" if s["name"].startswith("g") else "_" + s["name"])
+    if args.dates:
+        attach_dates(sites, args.dates)
     for s in sites:
-        s["name"] = s["key"] + ("" if s["name"].startswith("g") else "_" + s["name"])
         s["views"] = render_site(sc, s, args, img, fnd)
     ov = views.plan(
         sc,
@@ -242,11 +350,35 @@ def prepare(args):
         "sites": sites,
         "overview": "overview.png",
         "inputs": {
-            k: getattr(args, k) for k in ("pack", "icao", "mesh", "ortho", "xplane", "cifp")
+            k: getattr(args, k)
+            for k in (
+                "pack",
+                "icao",
+                "mesh",
+                "ortho",
+                "xplane",
+                "cifp",
+                "wed",
+                "sites",
+                "dates",
+                "rdc",
+            )
         },
+        "focus": args.focus,
+        "wed": os.path.abspath(args.wed) if args.wed else None,
+        "dates": bool(args.dates),
     }
     views.dump(os.path.join(out, "critic.json"), data)
-    R.review_md(out, data, RUBRIC, REGS)
+    views.dump(
+        os.path.join(out, "sites.json"),
+        {
+            "icao": sc.ap.icao,
+            "sites": [
+                {k: s[k] for k in ("name", "key", "lat", "lon", "radius", "why")} for s in sites
+            ],
+        },
+    )
+    R.review_md(out, data, RUBRIC, REGS, focus["rubric"])
     rep = {
         "airport": data["airport"],
         "scores": F.score(fnd, dropped),
@@ -268,12 +400,24 @@ def ingest(args):
     out = os.path.abspath(args.out)
     data = R.load(os.path.join(out, "critic.json"))
     ans = R.load(args.answers or os.path.join(out, "answers.json"))
-    errs = R.check_answers(ans, data)
+    errs, warns = R.check_answers(ans, data)
+    for w in warns:
+        print("WARNING:", w)
     if errs:
         print("answers.json does not match the template:\n  " + "\n  ".join(errs))
         sys.exit(2)
     fr = geo.Frame(*data["airport"]["frame"])
     rep = R.ingest(out, data, ans, fr)
+    if args.reference:
+        rep["reference"] = rounds.reference_score(
+            out, data, rep, os.path.abspath(args.reference), fr
+        )
+        r = rep["reference"]
+        print(
+            f"against the reference: precision {r['precision']} ({r['findings_agree']}/"
+            f"{r['findings_tested']} findings where the layouts differ), recall {r['recall']} "
+            f"({r['sites_differing_flagged']}/{r['sites_differing']} differing sites flagged)"
+        )
     path = R.write_report(out, rep, data)
     print(f"graded report: {path}\ncontact sheet: {os.path.join(out, 'index.html')}")
     for cat, s in rep["scores"].items():
@@ -300,7 +444,22 @@ def main(argv=None):
         "--cifp",
         help="CIFP file or folder (X-Plane 'Custom Data/CIFP' or 'Resources/default data/CIFP')",
     )
-    p.add_argument("--site", action="append", help="NAME=LAT,LON[,RADIUS_M]")
+    p.add_argument(
+        "--wed",
+        help="earth.wed.xml: review its painted lines instead of the pack's (no export needed)",
+    )
+    p.add_argument("--focus", choices=sorted(FOCUS), default="all")
+    p.add_argument("--sites", help="an earlier round's sites.json: review the same site boxes")
+    p.add_argument("--dates", help="source dates per site (layout.source_dates JSON)")
+    p.add_argument(
+        "--rdc",
+        action="append",
+        help="RWY=GROUP the runway's real design group (FAA B1/B2/CD, ICAO code 1-4); "
+        "'*=CD' or 'CD' for every runway.  Without it hold distances are only questions",
+    )
+    p.add_argument(
+        "--site", action="append", help="NAME=LAT,LON[,RADIUS_M] (radius = half the view width)"
+    )
     p.add_argument(
         "--grid-m", type=float, default=0.0, help="also tile the airport with sites of this size"
     )
@@ -308,8 +467,9 @@ def main(argv=None):
     p.add_argument("--max-sites", type=int, default=10)
     p.add_argument(
         "--views",
-        default=DEFAULT_VIEWS,
-        help="comma list: plan_photo, plan_overlay, top, ne/sw/..., lo_ne, bare_ne",
+        default=None,
+        help="comma list: plan_photo, plan_overlay, plan_lines, top, ne/sw/..., lo_ne, bare_ne "
+        "(default from --focus)",
     )
     p.add_argument("--plan-px", type=int, default=1000)
     p.add_argument("--out", required=True)
@@ -317,7 +477,14 @@ def main(argv=None):
     q = sub.add_parser("ingest")
     q.add_argument("--out", required=True)
     q.add_argument("--answers")
+    q.add_argument(
+        "--reference", help="WED file accepted as right (an owner's hand edit): score the critic"
+    )
     q.set_defaults(fn=ingest)
+    g = sub.add_parser("agree")
+    g.add_argument("--out", required=True)
+    g.add_argument("answers", nargs="+", help="two or more reviewers' answers files")
+    g.set_defaults(fn=lambda a: rounds.agree(os.path.abspath(a.out), a.answers))
     m = sub.add_parser("smoke")
     m.add_argument("--out", required=True)
     m.set_defaults(fn=lambda a: __import__("smoke").run(a.out))

@@ -244,3 +244,6 @@ def run(out: str) -> None:
         print("SMOKE FAIL: missing", missing)
         sys.exit(1)
     print("SMOKE PASS" + ("" if have_pil else " (Pillow absent: photo check skipped)"))
+    import smoke_rounds
+
+    smoke_rounds.run(out, paths, have_pil)

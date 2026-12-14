@@ -20,8 +20,13 @@ is needed only for 7-Zip-compressed DSFs.
 | `--ortho DIR` | orthophotos: `{ty}_{tx}_{prov}{zl}.jpg` web-mercator chunks (Ortho4XP cache) or any image + world file | real-world witness, pavement-vs-photo checks |
 | `--xplane ROOT` | X-Plane install, to resolve `lib/...` objects via `library.txt` | footprints of library objects |
 | `--cifp FILE_or_DIR` | `Custom Data/CIFP` or `Resources/default data/CIFP` | thresholds vs ARINC 424, markings vs approaches |
-| `--site NAME=LAT,LON[,R]` | extra places to look at | |
+| `--site NAME=LAT,LON[,R]` | extra places to look at (R = half the view width: a view spans 2R) | |
 | `--grid-m 600` | also tile the whole airport with sites | whole-airport sweeps |
+| `--wed FILE.wed.xml` | review the WED file's painted lines and light strings in place of the pack's (no export or review copy needed) | layouts still in WED |
+| `--focus taxi_lines` | taxi-line profile: markings checks only, views `plan_photo,plan_lines`, extra rubric `references/taxi_lines.md` | marking rounds |
+| `--sites EARLIER/sites.json` | the same site boxes as an earlier round (every prepare writes `sites.json`) | comparing rounds |
+| `--dates DATES.json` | source dates per site (photo / OSM / WED / chart; XPAirportBuilder `layout.source_dates`) | old imagery |
+| `--rdc RWY=GROUP` | the runway's real design group (FAA `B1`/`B2`/`CD`, ICAO code `1`-`4`; `*=CD` for all). Without it a hold-distance finding is only a minor question | hold distances |
 
 Ask the user for the paths you do not know. Never fetch imagery from the internet unless the user asks.
 
@@ -51,7 +56,27 @@ Ask the user for the paths you do not know. Never fetch imagery from the interne
    listed as NOTEs in `report.md`). Describe places by landmark (runway end, taxiway, stand name) as
    well as lat/lon.
 
-Self-test without any data: `python3 SKILL_DIR/scripts/critic.py smoke --out /tmp/critic-smoke`.
+Self-test without any data: `python3 SKILL_DIR/scripts/critic.py smoke --out /tmp/critic-smoke`
+(the measured checks, then the round tools below).
+
+## Rounds: comparing reviews (one pass is noisy)
+
+About half of one reviewer's findings repeat in a second pass, so to compare two versions of a layout:
+1. Prepare both on the same sites: the second with `--sites FIRST_OUT/sites.json`.
+2. Two independent reviewers (or two personas) per round write `answers_A.json`, `answers_B.json`; then
+   `critic.py agree --out OUT answers_A.json answers_B.json` writes `answers.json` with only the findings
+   both share (same category, boxes touching on the ground). A site is plausible when none is agreed.
+3. `critic.py ingest --out OUT [--reference HAND.wed.xml]`. With a reference accepted as right (an
+   owner's hand edit) and a `--wed` review, the report adds the CRITIC's precision (findings where the
+   layouts differ) and recall (differing sites that got a finding): how a rubric or persona change is judged.
+
+Personas (`scripts/personas.py`): seven reviewer lenses (engineer, ga_piston, ga_jet, airline_pilot, atc,
+ramp, passenger). `personas.py brief OUT engineer atc ...` writes `review_<persona>.md`; one independent pass
+per persona writes `answers_<persona>.json` (findings may add `"why"`); `personas.py merge OUT` is the lead
+critic (agreement across personas, owned kinds, ranked `lead.md`) and writes `answers.json` for `ingest`.
+`personas.py calibrate OUT REF.wed.xml` scores each persona. Pick personas per task: markings rounds
+engineer, airline_pilot, ga_piston, ga_jet, atc; buildings passenger, ramp (+ airline_pilot); all seven
+only before a release.
 
 ## What is measured vs what needs your eye
 
