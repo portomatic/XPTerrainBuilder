@@ -217,3 +217,18 @@ def test_t5_a_road_crossing_an_addition_is_clipped_at_its_edge_and_shares_the_ri
     r = [Polygon(c.ring, c.holes) for c in got if c.role == "service_road"]
     assert r and all(q.intersection(p).area < 1e-6 for q in r)
     assert min(q.distance(p) for q in r) < 1e-6           # the weld: the rim is shared
+
+
+def test_t3_stage_one_reads_the_roots_alone():
+    """T3 (R1/R3): the stage-1 pad set (``Evidence.base_pads``) is the
+    roots alone -- an addition is stage 2's ground, so a held root's rim
+    in the stage-1 map carries no node of an addition beside it and the
+    airside face vertex set is the OFF arm's."""
+    from auto_patch_v2.classify import evidence as EV
+    root, add = box(0, 0, 50, 50), box(50, 0, 80, 50)
+    EV._OUTLINE_POLYS[:] = [add]
+    try:
+        assert EV._roots_only([("building1", root), ("building2", add)]) == [("building1", root)]
+        assert EV.outline_refs([("building1", root), ("building2", add)]) == {"building2"}
+    finally:
+        EV._OUTLINE_POLYS.clear()

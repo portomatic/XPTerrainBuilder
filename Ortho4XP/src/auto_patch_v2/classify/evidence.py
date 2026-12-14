@@ -387,6 +387,7 @@ def build_evidence(airport: Airport, rules: Rules,
         base_pads = _pads(airport, rules, pad_min_area_m2, boundary,
                           pavement_union, runway_union, law, cache,
                           slope=False)[0]
+        base_pads = _roots_only(base_pads)
     gained: list = []
     # G3b (spec beta12-g3-review §4): the real pass alone names the groups'
     # pads (the slope witness above is a pad SET for stage 1, never a mint)
@@ -396,6 +397,12 @@ def build_evidence(airport: Airport, rules: Rules,
                                    gained=gained, grouped=group_pads)
     if base_pads is not None and _same_pads(base_pads, pads):
         base_pads = None
+    # spec group-pads-respec R1/R3: stage 1 is the airside's problem with
+    # the ROOT pads alone -- an outline addition is stage 2's ground, so a
+    # held root's rim carries no node of an addition beside it
+    adds = outline_refs(pads)
+    if adds and base_pads is None:
+        base_pads = [(r, q) for r, q in pads if r not in adds]
     refused_ground = list(_ROUTE_OVER_GROUND)
     jetway_ground = [q for g in gained
                      for q in polygon_parts(g.intersection(pavement_union))
@@ -1107,6 +1114,13 @@ def _outline_parts(additions: list, roots: list, airport: Airport, law) -> list:
     CUT_TRIMMED.update(was, outline_parts=CUT_TRIMMED.get("parts", 0),
                        outline_area_m2=CUT_TRIMMED.get("area_m2", 0.0))
     return out
+
+
+def _roots_only(pads: list[tuple[str, Polygon]]) -> list[tuple[str, Polygon]]:
+    """``pads`` (a :func:`_pads` pass's, read at once) less its outline
+    additions."""
+    adds = outline_refs(pads)
+    return [(r, q) for r, q in pads if r not in adds] if adds else pads
 
 
 def outline_refs(pads: _t.Iterable[tuple[str, Polygon]]) -> frozenset:
