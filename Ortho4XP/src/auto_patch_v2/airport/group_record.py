@@ -798,15 +798,7 @@ def _with_levels(rec: GroupRecord, got: tuple, ends: _t.Sequence, storey: float,
     root = _dc.replace(root, rings=_poly_rings(_contact_footprint(
         c, g, root_cells, meets, rd.root, split, storey, min_m2, close_m), to_ll))
     door_at = modal[::max(1, -(-len(modal) // DOOR_MAX))] if door is not None else ()
-    # O5's posts: the uprights whose bottoms reach a floor the ground meets
-    # (the root or an accepted level, within the contact band); a fascia or
-    # an eave hanging in the air is no post
-    floors_y = np.array([rd.root, *(lv.touch for lv, x in zip(rd.levels, levels, strict=True)
-                                    if x.accepted)])
-    with np.errstate(invalid="ignore"):
-        post = np.nonzero(~c.surf & np.isfinite(c.h)
-                          & (np.min(np.abs(c.h[:, None] - floors_y[None, :]), axis=1)
-                             <= band))[0]
+    post = _posts(c, g, rd, levels, band, close_m)
     floors = near_root[c.surf[near_root]]
     return _dc.replace(rec, levels=(root, *levels), perimeter=stretches, door_line=door,
                        root_how=how, z0_est=z0, posts=_sample(post, c, c.h, to_ll),
@@ -814,6 +806,32 @@ def _with_levels(rec: GroupRecord, got: tuple, ends: _t.Sequence, storey: float,
                        door_xy=tuple((float(c.e[i]), float(c.n[i])) for i in door_at),
                        door_cells=tuple(p[:2] for p in _ll_of(modal, c, c.h, to_ll, CELLS_MAX)),
                        contacts=_root_contacts(c, meets, rd.root, to_ll))
+
+
+def _posts(c: _t.Any, g: _t.Any, rd: _t.Any, levels: _t.Sequence, band: float,
+           close_m: float) -> np.ndarray:
+    """O5's posts: the uprights whose bottoms reach a floor the ground meets
+    -- the root anywhere, an accepted level only ON ITS OWN PLAN (its cells,
+    within ``close_m``; spec group-pads-respec §5: a height test with no plan
+    test judged KATL g116142's uprights 104-779 m from its one 269 m2 upper
+    level against the ground under them).  A fascia or an eave hanging in
+    the air is no post; an upright at an upper level's height off that
+    level's plan stands on the group's own deck and is not judged."""
+    from scipy.spatial import cKDTree
+    with np.errstate(invalid="ignore"):
+        up = ~c.surf & np.isfinite(c.h)
+        hit = up & (np.abs(c.h - rd.root) <= band)
+        reach = max(float(close_m), float(g.s))
+        for lv, x in zip(rd.levels, levels, strict=True):
+            if not x.accepted or not len(lv.cells):
+                continue
+            at = np.nonzero(up & ~hit & (np.abs(c.h - lv.touch) <= band))[0]
+            if not len(at):
+                continue
+            tree = cKDTree(np.c_[c.e[lv.cells], c.n[lv.cells]])
+            d, _k = tree.query(np.c_[c.e[at], c.n[at]], distance_upper_bound=reach)
+            hit[at[np.isfinite(d)]] = True
+    return np.nonzero(hit)[0]
 
 
 def _root_contacts(c: _t.Any, meets: np.ndarray, root: float, to_ll: _t.Callable) -> tuple:

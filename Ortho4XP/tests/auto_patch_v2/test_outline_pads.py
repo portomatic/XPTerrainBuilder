@@ -151,3 +151,27 @@ def test_the_arm_is_none_when_the_knob_is_off():
         structures=types.SimpleNamespace(outline_groups=types.SimpleNamespace(pad_outline=False))))
     assert ARM.outline_arm(None, law, Polygon(), ident) is None
     assert not ARM.armed(law)
+
+
+def test_t6_a_post_at_an_upper_height_off_that_levels_plan_is_not_judged():
+    """T6 (spec §5): a two-level group -- the root at 0, one accepted upper
+    level at +4.35 over a small plan -- reads as posts the uprights standing
+    on the root anywhere and those at +4.35 on the upper level's own plan;
+    an upright at +4.35 200 m away stands on the group's own deck and is no
+    post (KATL g116142's "float +4.82")."""
+    import numpy as np
+
+    from auto_patch_v2.airport.group_record import _posts
+    e = np.array([0.0, 50.0, 10.0, 11.0, 210.0, 60.0])
+    n = np.zeros(6)
+    h = np.array([0.0, 0.02, 4.35, 4.35, 4.36, 9.0])
+    surf = np.array([False, False, True, False, False, False])
+    c = types.SimpleNamespace(e=e, n=n, h=h, surf=surf)
+    upper = types.SimpleNamespace(cells=np.array([2]), touch=4.35)
+    rd = types.SimpleNamespace(root=0.0, levels=[upper])
+    got = _posts(c, types.SimpleNamespace(s=0.25), rd,
+                 [types.SimpleNamespace(accepted=True)], 0.5, 3.0)
+    assert got.tolist() == [0, 1, 3]
+    got = _posts(c, types.SimpleNamespace(s=0.25), rd,
+                 [types.SimpleNamespace(accepted=False)], 0.5, 3.0)
+    assert got.tolist() == [0, 1]
