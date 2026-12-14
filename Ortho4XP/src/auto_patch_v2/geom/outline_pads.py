@@ -46,9 +46,10 @@ TAG = "/+"
 @_dc.dataclass(frozen=True)
 class OutlineArm:
     """What the additions are cut by (module doc): ``keep_off`` the airside
-    grown by K (a geometry or a list of them; ``None``: none), ``aloft`` the welded decks' raw shades (the
-    group's own decks keep their ground), ``min_m2`` the least piece,
-    ``skip`` the cluster ids of excepted groups."""
+    grown by K (a geometry or a list of them; ``None``: none), ``aloft``
+    the welded decks' raw shades (the group's own decks keep their ground),
+    ``min_m2`` the least piece, ``skip`` the cluster ids of excepted
+    groups."""
 
     keep_off: _t.Any = None
     aloft: _t.Any = None

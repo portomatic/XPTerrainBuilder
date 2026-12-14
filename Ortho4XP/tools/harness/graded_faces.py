@@ -10,7 +10,8 @@ levels differ by more than the bar) by the pair of classes that meet there.
 Classes: ``airside``, ``pad``, ``ribbon`` (a mapped road of the base map),
 ``late road`` (one the last stage solves: the sidecar's
 ``late_stage.followers``), ``gap`` (a §53 pack-pavement piece), ``lot``,
-``ground`` (zone bands, structures, the rest)."""
+``ground`` (zone bands, structures, the rest).  ``pad_air_steps``: the pad
+rims against the airside (``roadstep.py --pad-air``)."""
 from __future__ import annotations
 
 import json
@@ -143,6 +144,80 @@ class GradedFaces:
                                  "at": self.ll(got[2]), "z": [round(got[3], 2), round(got[4], 2)],
                                  "between": sorted((self.cls[i], self.cls[j])), "refs": key}
         return sorted(best.values(), key=lambda s: -s["step_m"])
+
+    def pad_air_steps(self, site=None, weld_m: float = 0.05, weld_bar: float = 0.05,
+                      band_m: float = 6.0, band_bar: float = 0.5, step_m: float = 5.0,
+                      refs=None) -> list[dict]:
+        """THE PAD-TO-AIRSIDE STEPS (spec ``group-pads-respec-20261214`` §6;
+        RULINGS 2026-12-14b (3)): along every pad face's rim (``refs``: only
+        those base refs), every vertex and a sample each ``step_m``, against
+        the nearest airside rim.  Within ``weld_m`` (a shared vertex or edge)
+        a level difference over ``weld_bar`` is a ``weld`` step; out to
+        ``band_m`` (the keep-off band) one over ``band_bar`` is a ``band``
+        rise.  ``site``: ``(name, lat, lon, r)`` or ``None`` (the whole map)."""
+        zone = None if site is None else Point(self.local(site[1], site[2])).buffer(site[3])
+        air = [j for j, c in enumerate(self.cls) if c == "airside"]
+        if not air:
+            return []
+        atree = STRtree([self.polys[j] for j in air])
+        out: list[dict] = []
+        for i, c in enumerate(self.cls):
+            ref = str(self.faces[i]["ref"]).split("#", 1)[0]
+            if c != "pad" or (refs is not None and ref not in refs):
+                continue
+            if zone is not None and not zone.intersects(self.polys[i]):
+                continue
+            near = [air[int(k)] for k in atree.query(self.polys[i], predicate="dwithin",
+                                                     distance=band_m)]
+            if not near:
+                continue
+            row = self._pad_air(i, near, zone, weld_m, weld_bar, band_m, band_bar, step_m)
+            if row is not None:
+                out.append(row)
+        return sorted(out, key=lambda r: -r["step_m"])
+
+    def _edges(self, j: int):
+        """Face ``j``'s rim edges: ``(a, d, za, dz)`` arrays."""
+        ring = [v for h in (self.faces[j]["ring"], *self.faces[j]["holes"]) for v in
+                zip(h, [*h[1:], h[0]], strict=True)]
+        a = np.array([self.xy[u] for u, _w in ring])
+        za = np.array([self.z[u] for u, _w in ring])
+        return (a, np.array([self.xy[w] for _u, w in ring]) - a, za,
+                np.array([self.z[w] for _u, w in ring]) - za)
+
+    def _pad_air(self, i, near, zone, weld_m, weld_bar, band_m, band_bar, step_m):
+        """The worst weld step or band rise of pad face ``i`` (``None``: none)."""
+        a, d, za, dz = self._edges(i)
+        pts, zs = [], []
+        for k in range(len(a)):
+            n = max(1, int(math.hypot(*d[k]) // step_m))
+            for t in np.arange(n) / n:
+                pts.append(a[k] + t * d[k])
+                zs.append(za[k] + t * dz[k])
+        P, Z = np.array(pts), np.array(zs)
+        E = [self._edges(j) for j in near]
+        A = np.concatenate([e[0] for e in E])
+        D = np.concatenate([e[1] for e in E])
+        ZA = np.concatenate([e[2] for e in E])
+        DZ = np.concatenate([e[3] for e in E])
+        l2 = np.maximum((D * D).sum(axis=1), 1e-12)
+        worst = None
+        for p, z in zip(P, Z, strict=True):
+            if zone is not None and not zone.contains(Point(p)):
+                continue
+            t = np.clip(((p - A) * D).sum(axis=1) / l2, 0.0, 1.0)
+            run = np.hypot(*(A + t[:, None] * D - p).T)
+            k = int(run.argmin())
+            if run[k] > band_m:
+                continue
+            step = abs(z - float(ZA[k] + t[k] * DZ[k]))
+            kind = "weld" if run[k] <= weld_m else "band"
+            if step <= (weld_bar if kind == "weld" else band_bar):
+                continue
+            if worst is None or step > worst["step_m"]:
+                worst = {"step_m": round(step, 2), "kind": kind, "run_m": round(float(run[k]), 2),
+                         "at": self.ll(p), "ref": str(self.faces[i]["ref"])}
+        return worst
 
     def _worst(self, i: int, j: int, zone):
         """``(step, run, xy, z_i, z_j)``: the worst of face ``i``'s rim
