@@ -127,7 +127,7 @@ from .placement_file import named_body
 from .placement_targets import _zero
 
 __all__ = ["law_of", "warp_decks", "GRID_M", "END_M", "DECK_MIN_LENGTH_M",
-           "DECK_ELONGATION"]
+           "DECK_ELONGATION", "long_plan"]
 
 #: the centreline's raster step over the group's plan, metres
 GRID_M = 2.0
@@ -327,8 +327,16 @@ def _groups(pieces: _t.Sequence[_Piece], walled_m: float) -> dict[str, list[int]
 
 def _is_long(pieces: _t.Sequence[_Piece], ks: _t.Sequence[int], xy: _t.Callable) -> bool:
     """The deck's sampled plan is long (module doc)."""
-    pts = np.asarray([xy(float(q[0]), float(q[1])) for k in ks
-                      for q in getattr(pieces[k].body, "geom_pts", ()) or ()])
+    return long_plan(np.asarray([xy(float(q[0]), float(q[1])) for k in ks
+                                 for q in getattr(pieces[k].body, "geom_pts", ()) or ()]))
+
+
+def long_plan(pts: np.ndarray) -> bool:
+    """A plan (metre points ``(k, 2)``) is a DECK'S: at least
+    :data:`DECK_MIN_LENGTH_M` along its principal axis and
+    :data:`DECK_ELONGATION` times its spread across it (module doc; the
+    outline groups' deck link reads the same, ``outline_decks``)."""
+    pts = np.asarray(pts, dtype=float).reshape(-1, 2)
     if pts.shape[0] < 3:
         return False
     c = pts - pts.mean(axis=0)

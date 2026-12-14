@@ -272,6 +272,7 @@ CODE_MODULES: tuple[str, ...] = (
     "auto_patch_v2.airport.one_building",
     "auto_patch_v2.airport.one_zero",
     "auto_patch_v2.airport.open_frame_seat",
+    "auto_patch_v2.airport.outline_decks",
     "auto_patch_v2.airport.outline_groups",
     "auto_patch_v2.airport.outline_links",
     "auto_patch_v2.airport.outline_nodes",

@@ -23,6 +23,9 @@ their seams.  Then, per part:
 * a SHEET part rides the group of its file's bodies when they are all in
   one; else, as a sheet-only file's part, today's contents rule
   (``footprint_view._contents``, ``[placement] contents_min_fraction``);
+* A LONG ELEVATED DECK (a people mover's or a railway's, RULINGS
+  2026-12-14c; ``outline_decks``) is drawn on its own and joins a group only
+  where it meets one; meeting two or more it is a group of its own;
 * A LOOSE PIECE (spec §2.5 as RULINGS 2026-12-13d (2) answered it:
   "everything in the group stays together"): a group whose bodies are all
   one file's rides that file's largest group (same file, never cut); a
@@ -310,17 +313,34 @@ def _strays(nd: "_on._Nodes", node_lab: np.ndarray, area: np.ndarray) -> np.ndar
     return final
 
 
+def _drawn(nd: "_on._Nodes", grid: Grid, q: np.ndarray,
+           units: _t.Sequence[_t.Any] = ()) -> tuple[Raster, np.ndarray]:
+    """``(raster, final[raw])``: every body drawn and labelled, the stray
+    rule applied; a long elevated deck of ``units`` drawn on its own and
+    joined only where it meets one group (``outline_decks``, RULINGS
+    2026-12-14c)."""
+    from . import outline_decks as _od
+    deck = _od.deck_nodes(nd, units) if units else np.zeros(len(nd.place), bool)
+    if not deck.any():
+        ras = _raster(nd, grid, q)
+        return ras, _strays(nd, ras.node, ras.area)
+    ras, first = _od.merged(_raster(_od.subset(nd, ~deck), grid, q),
+                            _raster(_od.subset(nd, deck), grid, q), ~deck, deck)
+    return ras, _od.join(_strays(nd, ras.node, ras.area), ras, first)
+
+
 def derive(airport: _t.Any, cache: _t.Any, law: _t.Any, ground: _t.Collection[str] = (),
-           queries: "np.ndarray | None" = None, memo: "dict | None" = None) -> _Derived:
+           queries: "np.ndarray | None" = None, memo: "dict | None" = None,
+           units: _t.Sequence[_t.Any] = ()) -> _Derived:
     """Every body of ``airport`` drawn and grouped, the stray rule applied
     (module doc); ``queries`` frame points ``(k, 2)`` whose group is read
-    on the way (:attr:`Raster.query`)."""
+    on the way (:attr:`Raster.query`); ``units`` name the long elevated
+    decks drawn on their own (:func:`_drawn`)."""
     og = law.tables.structures.outline_groups
     nd = _on.nodes(airport, cache, law, ground, memo)
     grid = _grid(nd.tri, law)
     q = np.zeros((0, 2)) if queries is None else np.asarray(queries, float).reshape(-1, 2)
-    ras = _raster(nd, grid, q)
-    final = _strays(nd, ras.node, ras.area)
+    ras, final = _drawn(nd, grid, q, units)
     n_r = (int(ras.rows.max()) + 1 if len(ras.rows) else 1) // grid.level + 1
     n_c = (int(ras.cols.max()) + 1 if len(ras.cols) else 1) // grid.level + 1
     level = _level(nd, grid, (n_r, n_c), float(og.link_level_piece_max_m2))
@@ -500,8 +520,7 @@ def labels(airport: _t.Any, units: _t.Sequence[_t.Any], objects: _t.Sequence[_t.
         qown.append(np.full(len(pts), n + len(qown)))     # placeholder owner, below
     grid = _grid(nd.tri, law)
     q = np.concatenate(qs) if qs else np.zeros((0, 2))
-    ras = _raster(nd, grid, q)
-    final = _strays(nd, ras.node, ras.area)
+    ras, final = _drawn(nd, grid, q, units)
     node_lab = final[ras.node]
     q_lab = final[ras.query]
     lab = np.zeros(n, np.int64)
