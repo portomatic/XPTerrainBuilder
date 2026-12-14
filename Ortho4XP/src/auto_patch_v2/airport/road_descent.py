@@ -351,7 +351,10 @@ def descent_line(rep: _t.Mapping[str, _t.Any]) -> str:
             f"{rep.get('cuts', 0)} ({rep.get('cuts_steepened', 0)} steepened, "
             f"{rep.get('cuts_at_cap', 0)} at the cap), {rep.get('on_cut', 0)} "
             f"vertices on a cut up to {rep.get('max_below_dem_m', 0.0):.2f} m "
-            f"under the DEM")
+            f"under the DEM / ground lifts: "
+            f"{rep.get('public_road_lifted', 0)} public road faces "
+            f"(steepest {100.0 * (rep.get('public_road_steepest') or 0.0):.1f} %), "
+            f"{rep.get('steep_road_lifted', 0)} steep road faces")
 
 
 def deck_ramp_lines(rep: _t.Mapping[str, _t.Any], to_ll) -> list[str]:
