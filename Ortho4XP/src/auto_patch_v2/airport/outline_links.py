@@ -30,11 +30,11 @@ import typing as _t
 
 import numpy as np
 
-__all__ = ["LinkRules", "link_rules", "Link", "split"]
+__all__ = ["link_rules", "split"]
 
 
 @_dc.dataclass(frozen=True)
-class LinkRules:
+class _LinkRules:
     """The link test's numbers in GRID CELLS (module doc)."""
 
     grid_m: float
@@ -50,12 +50,12 @@ class LinkRules:
     storey_m: float
 
 
-def link_rules(law: _t.Any) -> LinkRules:
-    """The bound law's :class:`LinkRules`."""
+def link_rules(law: _t.Any) -> _LinkRules:
+    """The bound law's :class:`_LinkRules`."""
     from ..law.tables import storey_m
     og = law.tables.structures.outline_groups
     g = float(og.link_grid_m)
-    return LinkRules(g, float(og.link_half_width_m) / g, float(og.link_min_gap_m) / g,
+    return _LinkRules(g, float(og.link_half_width_m) / g, float(og.link_min_gap_m) / g,
                      float(og.link_group_min_m2) / (g * g),
                      float(og.link_core_min_m2) / (g * g),
                      float(og.link_core_min_radius_m) / g,
@@ -66,7 +66,7 @@ def link_rules(law: _t.Any) -> LinkRules:
 
 
 @_dc.dataclass(frozen=True)
-class Link:
+class _Link:
     """One link found: the two buildings (labels of :func:`split`'s map, or
     the building set they joined), each one's need, the gap (m), whether
     it split the group, and where it is (global grid row, column)."""
@@ -87,7 +87,7 @@ class Link:
                 else float(self.need_a - self.need_b))
 
 
-def _needs(ol: np.ndarray, ids: _t.Sequence[int], r: LinkRules, oy: int, ox: int,
+def _needs(ol: np.ndarray, ids: _t.Sequence[int], r: _LinkRules, oy: int, ox: int,
            level: np.ndarray, ground: _t.Callable) -> dict[int, "float | None"]:
     """Each building's need (module doc)."""
     from scipy import ndimage as ndi
@@ -113,7 +113,7 @@ def _needs(ol: np.ndarray, ids: _t.Sequence[int], r: LinkRules, oy: int, ox: int
 
 def split(mask: np.ndarray, oy: int, ox: int, level: np.ndarray,
           ground: _t.Callable[[np.ndarray, np.ndarray], np.ndarray],
-          r: LinkRules) -> "tuple[np.ndarray | None, list[Link]]":
+          r: _LinkRules) -> "tuple[np.ndarray | None, list[_Link]]":
     """``(map, links)`` of one group's ``mask`` (its box on the global
     grid, top-left cell ``(oy, ox)``): ``map`` the box's cells labelled
     1.. by the new groups (0 outside the mask) or ``None`` when the group
@@ -177,7 +177,7 @@ def split(mask: np.ndarray, oy: int, ox: int, level: np.ndarray,
         if gap <= r.min_gap:
             continue
         ys, xs = np.nonzero(rl == reg)
-        links.append(Link(1 + roots.index(f(i)), 1 + roots.index(f(j)), need[i], need[j],
+        links.append(_Link(1 + roots.index(f(i)), 1 + roots.index(f(j)), need[i], need[j],
                           gap * r.grid_m, f(i) != f(j),
                           (float(ys.mean() + oy), float(xs.mean() + ox)),
                           cut_label.get(reg, 0) if f(i) != f(j) else 0))

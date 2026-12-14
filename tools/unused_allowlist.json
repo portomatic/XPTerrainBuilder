@@ -630,11 +630,6 @@
   "reason": "the result record write_groups returns (spec beta12-seating-core \u00a75, R3 G4); placement_write reads its fields, and the twin and rigidity check build on it"
  },
  {
-  "path": "Ortho4XP/src/auto_patch_v2/airport/group_attach.py",
-  "name": "Attached",
-  "reason": "the I6 verdict record attach returns (architecture review 2026-12-08 I6); group_record and tools/underside_frame read its fields; public as the seam test_group_frame pins"
- },
- {
   "path": "Ortho4XP/src/auto_patch_v2/geom/water_line.py",
   "name": "WaterLayers",
   "reason": "the water map record rasterise_water returns (Airport.water); unit_underside, underside_levels and model/airport read its fields by annotation and attribute only"

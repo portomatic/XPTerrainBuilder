@@ -21,7 +21,7 @@ THE CLASSES (one per solid component of a file, ``[outline_groups]``):
 NOT A NODE (§2.4): a draped triangle (X-Plane lays it on the ground), a
 range hidden at rest, a file with no solid triangle; an ``.agp``'s
 ``OBJ_DRAPED`` pieces.  A file with no solid triangle and lights
-(:attr:`FileShape.lights`) is LIGHT-ONLY: the group pass may make it a
+(:attr:`_FileShape.lights`) is LIGHT-ONLY: the group pass may make it a
 content.  A terrain model (the GROUND class of the footprint view) is no
 node either: it is the ground.
 
@@ -36,15 +36,14 @@ import typing as _t
 
 import numpy as np
 
-__all__ = ["BODY", "SHEET", "FENCE", "RAILING", "Rules", "rules", "FileShape",
-           "file_shape", "Rows", "rows_of", "Nodes", "nodes"]
+__all__ = ["BODY", "SHEET", "FENCE", "RAILING", "nodes"]
 
 #: component classes (module doc)
 BODY, SHEET, FENCE, RAILING = 0, 1, 2, 3
 
 
 @_dc.dataclass(frozen=True)
-class Rules:
+class _Rules:
     """The numbers the classes and the drawing read (module doc)."""
 
     cell_m: float
@@ -60,11 +59,11 @@ class Rules:
     railing_links: bool
 
 
-def rules(law: _t.Any) -> Rules:
-    """The bound law's :class:`Rules`."""
+def _rules(law: _t.Any) -> _Rules:
+    """The bound law's :class:`_Rules`."""
     from . import line_object as _lo
     og = law.tables.structures.outline_groups
-    return Rules(float(og.outline_cell_m), float(og.vertical_face_area_m2),
+    return _Rules(float(og.outline_cell_m), float(og.vertical_face_area_m2),
                  float(og.sheet_top_max_m), float(og.sheet_thin_max_m),
                  float(og.sheet_aspect_cap_m),
                  float(law.tables.structures.placement.isolated_sheet_max_aspect),
@@ -73,7 +72,7 @@ def rules(law: _t.Any) -> Rules:
 
 
 @_dc.dataclass(frozen=True)
-class FileShape:
+class _FileShape:
     """One file at rest: per solid component its class, its y range and (a
     body) its plan triangles ``(m, 6)`` authored ``x0 z0 x1 z1 x2 z2`` and a
     point on it ``(x, z)``; ``same`` whether the components are the
@@ -133,7 +132,7 @@ def _geometry(path: str, cache: _t.Any) -> "tuple[_t.Any, list, bool, bytes] | N
     return g, _obj8.solid_components(g), same, raw
 
 
-def _classes(g: _t.Any, comps: _t.Sequence[_t.Any], r: Rules) -> np.ndarray:
+def _classes(g: _t.Any, comps: _t.Sequence[_t.Any], r: _Rules) -> np.ndarray:
     """Each component's class (module doc)."""
     from . import line_object as _lo
     shp = [_lo.component_shape(g, c, r.line.ribbon, r.line.line_object_max_h) for c in comps]
@@ -173,7 +172,7 @@ def _plan(g: _t.Any, c: _t.Any, face_m2: float) -> tuple[np.ndarray, np.ndarray]
     return tri, np.asarray(pick, dtype=float)
 
 
-def file_shape(path: str, cache: _t.Any, r: Rules, memo: dict) -> "FileShape | None":
+def _file_shape(path: str, cache: _t.Any, r: _Rules, memo: dict) -> "_FileShape | None":
     """``path`` read at rest and classed (module doc), memoised in ``memo``;
     ``None`` for a file that cannot be read."""
     if path in memo:
@@ -191,7 +190,7 @@ def file_shape(path: str, cache: _t.Any, r: Rules, memo: dict) -> "FileShape | N
             else:
                 tris.append(np.zeros((0, 6)))
         lights = _lights(raw) if not comps and not len(g.draped) else np.zeros((0, 2))
-        out = FileShape(kind, np.array([c.min_y for c in comps], dtype=float),
+        out = _FileShape(kind, np.array([c.min_y for c in comps], dtype=float),
                         np.array([c.max_y for c in comps], dtype=float), tuple(tris),
                         pick, bool(same), lights)
     memo[path] = out
@@ -199,7 +198,7 @@ def file_shape(path: str, cache: _t.Any, r: Rules, memo: dict) -> "FileShape | N
 
 
 @_dc.dataclass(frozen=True)
-class Rows:
+class _Rows:
     """Every placement drawn: per placement its DSF row (index into
     ``ids``), its file, its frame anchor ``xy`` (``place_matrix`` placed
     point), heading and the authored lift of its zero over its ground
@@ -227,7 +226,7 @@ def _agp_pieces(o: _t.Any, to_ll: _t.Any, place_at: _t.Any, memo: dict) -> list:
             for pc in _ap.placed_pieces(agp, lon, lat, float(o.heading_deg))]
 
 
-def rows_of(airport: _t.Any, ground: _t.Collection[str] = ()) -> Rows:
+def _rows_of(airport: _t.Any, ground: _t.Collection[str] = ()) -> _Rows:
     """Every drawn placement of ``airport.dsf_objects`` (module doc): an
     ``.obj`` row itself, an ``.agp`` row (not ``OBJECT_MSL``) its pieces;
     the rows of ``ground`` (terrain models) left out."""
@@ -261,20 +260,20 @@ def rows_of(airport: _t.Any, ground: _t.Collection[str] = ()) -> Rows:
             xy.append(at)
             hdg.append(h)
             lift.append(up + agl)
-    return Rows(tuple(ids), np.asarray(row, dtype=np.int64), tuple(path), tuple(xy),
+    return _Rows(tuple(ids), np.asarray(row, dtype=np.int64), tuple(path), tuple(xy),
                 np.asarray(hdg, dtype=float), np.asarray(lift, dtype=float))
 
 
 @_dc.dataclass(frozen=True)
-class Nodes:
+class _Nodes:
     """The placed BODIES (module doc), one per (placement, component): its
     placement, component, frame plan box ``e0 n0 e1 n1``, a frame point on
     its outline, and its bottom over its anchor's ground in the pack's own
     frame (authored ``min_y`` + lift); ``tri`` the frame triangles ``(t, 6)``
     of every body, ``owner`` each one's node.  ``shapes`` per placement its
-    :class:`FileShape` (``None``: unreadable)."""
+    :class:`_FileShape` (``None``: unreadable)."""
 
-    rows: Rows
+    rows: _Rows
     shapes: tuple
     place: np.ndarray
     comp: np.ndarray
@@ -286,14 +285,14 @@ class Nodes:
 
 
 def nodes(airport: _t.Any, cache: _t.Any, law: _t.Any,
-          ground: _t.Collection[str] = (), memo: "dict | None" = None) -> Nodes:
+          ground: _t.Collection[str] = (), memo: "dict | None" = None) -> _Nodes:
     """The placed bodies of ``airport`` (module doc).  ``memo`` keeps the
     files' readings across calls."""
     from ..geom.place_matrix import place
-    r = rules(law)
-    rows = rows_of(airport, ground)
+    r = _rules(law)
+    rows = _rows_of(airport, ground)
     memo = {} if memo is None else memo
-    shapes = tuple(file_shape(p, cache, r, memo) for p in rows.path)
+    shapes = tuple(_file_shape(p, cache, r, memo) for p in rows.path)
     place_i, comp_i, picks, bottoms, tris, owners = [], [], [], [], [], []
     n = 0
     for k, fs in enumerate(shapes):
@@ -318,7 +317,7 @@ def nodes(airport: _t.Any, cache: _t.Any, law: _t.Any,
         n += len(body)
     if not n:
         z = np.zeros(0)
-        return Nodes(rows, shapes, z.astype(np.int64), z.astype(np.int64),
+        return _Nodes(rows, shapes, z.astype(np.int64), z.astype(np.int64),
                      np.zeros((0, 4)), np.zeros((0, 2)), z, np.zeros((0, 6)),
                      z.astype(np.int64))
     tri = np.concatenate(tris)
@@ -331,5 +330,5 @@ def nodes(airport: _t.Any, cache: _t.Any, law: _t.Any,
     np.maximum.at(hi_e, owner, xs.max(axis=1))
     np.maximum.at(hi_n, owner, ys.max(axis=1))
     box = np.column_stack((lo_e, lo_n, hi_e, hi_n))
-    return Nodes(rows, shapes, np.concatenate(place_i), np.concatenate(comp_i), box,
+    return _Nodes(rows, shapes, np.concatenate(place_i), np.concatenate(comp_i), box,
                  np.concatenate(picks), np.concatenate(bottoms), tri, owner)

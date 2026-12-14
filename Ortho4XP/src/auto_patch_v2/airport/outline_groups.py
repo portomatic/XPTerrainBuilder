@@ -54,8 +54,7 @@ from PIL import Image, ImageDraw
 from . import outline_nodes as _on
 from .footprint_view import FREE, LINE, SHEET, SOLID, THIN, FootprintView
 
-__all__ = ["Outline", "Derived", "derive", "labels", "split_links", "split_masks",
-           "masks_of"]
+__all__ = ["Outline", "derive", "labels", "split_links", "split_masks", "masks_of"]
 
 #: cells per tile side (a memory knob only: the groups do not depend on it);
 #: a whole multiple of every pooling factor
@@ -179,7 +178,7 @@ def _read(lab: np.ndarray, r: np.ndarray, c: np.ndarray) -> np.ndarray:
     return v
 
 
-def _raster(nd: "_on.Nodes", grid: Grid, qxy: np.ndarray) -> Raster:
+def _raster(nd: "_on._Nodes", grid: Grid, qxy: np.ndarray) -> Raster:
     """Draw the bodies, label the cells, read back the nodes and the query
     points ``qxy`` (frame ``(k, 2)``) (module doc)."""
     from scipy import ndimage as ndi
@@ -252,7 +251,7 @@ def _raster(nd: "_on.Nodes", grid: Grid, qxy: np.ndarray) -> Raster:
     return Raster(to[node_lab], area, rows, cols, lab, to[q_lab])
 
 
-def _level(nd: "_on.Nodes", grid: Grid, shape: tuple[int, int], max_m2: float) -> np.ndarray:
+def _level(nd: "_on._Nodes", grid: Grid, shape: tuple[int, int], max_m2: float) -> np.ndarray:
     """The pack's own level on the level grid (``outline_links`` module
     doc): per cell the lowest bottom of the bodies under ``max_m2`` (plan
     box) whose box reaches it; ``inf`` where none."""
@@ -278,12 +277,12 @@ def _level(nd: "_on.Nodes", grid: Grid, shape: tuple[int, int], max_m2: float) -
 
 
 @_dc.dataclass(frozen=True)
-class Derived:
+class _Derived:
     """One reading of the airport's outlines, before any part is placed in
     a group: the nodes, the grid, the raster, each group's FINAL group
     after the loose-piece rule (``final[raw]``), the pack's own level grid."""
 
-    nodes: "_on.Nodes"
+    nodes: "_on._Nodes"
     grid: Grid
     raster: Raster
     final: np.ndarray
@@ -291,7 +290,7 @@ class Derived:
     queries: np.ndarray
 
 
-def _strays(nd: "_on.Nodes", node_lab: np.ndarray, area: np.ndarray) -> np.ndarray:
+def _strays(nd: "_on._Nodes", node_lab: np.ndarray, area: np.ndarray) -> np.ndarray:
     """``final[raw]`` (module doc, A LOOSE PIECE, RULINGS 2026-12-13d (2)):
     a group whose bodies are all one file's joins that file's largest
     group."""
@@ -312,7 +311,7 @@ def _strays(nd: "_on.Nodes", node_lab: np.ndarray, area: np.ndarray) -> np.ndarr
 
 
 def derive(airport: _t.Any, cache: _t.Any, law: _t.Any, ground: _t.Collection[str] = (),
-           queries: "np.ndarray | None" = None, memo: "dict | None" = None) -> Derived:
+           queries: "np.ndarray | None" = None, memo: "dict | None" = None) -> _Derived:
     """Every body of ``airport`` drawn and grouped, the stray rule applied
     (module doc); ``queries`` frame points ``(k, 2)`` whose group is read
     on the way (:attr:`Raster.query`)."""
@@ -325,7 +324,7 @@ def derive(airport: _t.Any, cache: _t.Any, law: _t.Any, ground: _t.Collection[st
     n_r = (int(ras.rows.max()) + 1 if len(ras.rows) else 1) // grid.level + 1
     n_c = (int(ras.cols.max()) + 1 if len(ras.cols) else 1) // grid.level + 1
     level = _level(nd, grid, (n_r, n_c), float(og.link_level_piece_max_m2))
-    return Derived(nd, grid, ras, final, level, q)
+    return _Derived(nd, grid, ras, final, level, q)
 
 
 @_dc.dataclass(frozen=True)
@@ -430,7 +429,7 @@ def _part_points(parts: _t.Sequence[_t.Any], frame: _t.Any) -> np.ndarray:
     return np.column_stack((x, y)).reshape(-1, 2)
 
 
-def _placements(nd: "_on.Nodes") -> dict[str, int]:
+def _placements(nd: "_on._Nodes") -> dict[str, int]:
     """DSF row id -> its first placement (an ``.obj`` row has one)."""
     out: dict[str, int] = {}
     for k, r in enumerate(nd.rows.row.tolist()):
@@ -438,7 +437,7 @@ def _placements(nd: "_on.Nodes") -> dict[str, int]:
     return out
 
 
-def _railing_points(nd: "_on.Nodes", k: int, comp: int) -> np.ndarray:
+def _railing_points(nd: "_on._Nodes", k: int, comp: int) -> np.ndarray:
     """A railing's placed plan vertices (frame ``(m, 2)``)."""
     from ..geom.place_matrix import place
     t = nd.shapes[k].tris[comp]
@@ -449,7 +448,7 @@ def _railing_points(nd: "_on.Nodes", k: int, comp: int) -> np.ndarray:
     return np.column_stack((e, n))
 
 
-def _light_points(nd: "_on.Nodes", k: int) -> np.ndarray:
+def _light_points(nd: "_on._Nodes", k: int) -> np.ndarray:
     """A light-only placement's anchor and light points (frame)."""
     from ..geom.place_matrix import place
     xy = nd.rows.xy[k]
