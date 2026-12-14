@@ -399,3 +399,18 @@ def test_a_contact_in_a_sliver_reads_the_nearest_face_edge():
     z, face, role = rd.at(10.05, 5.0)          # 5 cm past the edge y = 10
     assert abs(z - 20.0) < 1e-9 and face is False and role is None
     assert rd.at(10.5, 5.0) == (14.0, False, None)
+
+
+def test_a_floor_zero_picks_the_wall_level_that_stands_the_group_on_it():
+    """Rule 1 under ONE HEIGHT (owner RULINGS 2026-12-13d (1)): a group
+    owning rows written whole at their cut's floor zero ``F`` reads its door
+    line at the airside-facing wall level that stands ``z0`` on ``F`` (KATL's
+    terminal E: the modal wall level 4.322 stood it 4.3 m under its own floor
+    rows at 305.512); with no wall level within the bar the door line stands."""
+    rec = SimpleNamespace(door_line=SimpleNamespace(
+        y=4.322, others=((0.002, 2549), (16.523, 875), (7.0, 2))))
+    door = (301.19, "airside", 249, [])
+    got = gs._floor_door(door, rec, 305.512)
+    assert round(got[0], 3) == 305.51 and got[1:] == door[1:]
+    assert gs._floor_door(door, rec, 301.19)[0] == 301.19      # the door line itself
+    assert gs._floor_door(door, rec, 298.5) is None             # 7.0 has too few cells
