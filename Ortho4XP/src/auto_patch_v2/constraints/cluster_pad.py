@@ -109,7 +109,7 @@ _AIRSIDE_MEMO: list[tuple[int, _t.Any, _t.Any]] = []
 def cluster_polys(airport: Airport | None, min_m2: float = 0.0,
                   law_touch: float | None = None, airside=None,
                   bridge_m: float = 0.0, admission=None, slab_law=None,
-                  slope=None) -> list[tuple[str, _t.Any, Polygon]]:
+                  slope=None, outline=None) -> list[tuple[str, _t.Any, Polygon]]:
     """§30 (4): each CLUSTER carried on ``Airport.clusters``
     (``planar/cluster.py``, computed once at load beside the pack
     partition and the groups) with its FOOTPRINT UNION as one plan
@@ -136,7 +136,11 @@ def cluster_polys(airport: Airport | None, min_m2: float = 0.0,
 
     ``constraints`` may not import ``planar`` (the layering twin), which
     is why the derivation travels on the airport and only its GEOMETRY
-    is taken here."""
+    is taken here.
+
+    ``outline`` (an ``outline_pads.OutlineArm``) appends the group outline
+    additions the mint made (spec group-pads-respec R4): their pads are their
+    clusters' by provenance (``constraints/group_pads``)."""
     cl = getattr(airport, "clusters", None) or ()
     NO_OUTLINE.clear()
     if not cl or airport is None:
@@ -144,7 +148,7 @@ def cluster_polys(airport: Airport | None, min_m2: float = 0.0,
     touch = float(law_touch) if law_touch is not None else 0.0
     got = counts = None
     akey = (id(airside), min_m2, float(bridge_m), admission, slab_law,
-            None if slope is None else float(slope[1]))
+            None if slope is None else float(slope[1]), id(outline))
     for k, ap, t0, cached in _POLY_MEMO:
         if k == id(airport) and ap is airport and t0 == (touch, akey):
             got, counts = cached, {}
@@ -183,7 +187,8 @@ def cluster_polys(airport: Airport | None, min_m2: float = 0.0,
             # owner RULINGS 2026-10-19w: the SAME slope pads the mint gave
             slope=slope,
             # owner RULINGS 2026-11-19k (2): the SAME route guard
-            routes=RouteWitness(airport))
+            routes=RouteWitness(airport),
+            outline=outline)
         _POLY_MEMO.append((id(airport), airport, (touch, akey), got))
         del _POLY_MEMO[:-2]
     if counts.get("no_rings"):
@@ -251,6 +256,24 @@ def _base_ref(ref: object) -> str:
     return unit_ref_of(base)
 
 
+_OUTLINE_MEMO: list = []
+
+
+def _outline(planar: PlanarMap, law: Law, airport: Airport | None):
+    """The mint's outline-addition arm (``model/outline_pad``) around
+    this map's airside faces, once per map; ``None`` when unarmed."""
+    from ..model.outline_pad import armed, outline_arm
+    if airport is None or not armed(law):
+        return None
+    for pm, ap, got in _OUTLINE_MEMO:
+        if pm is planar and ap is airport:
+            return got
+    got = outline_arm(airport, law, airside_union(planar, law), airport.frame.entry())
+    _OUTLINE_MEMO.append((planar, airport, got))
+    del _OUTLINE_MEMO[:-2]
+    return got
+
+
 def _face_map(planar: PlanarMap, law: Law, airport: Airport | None,
               min_m2: float
               ) -> "tuple[dict[str, list[int]], dict[str, list[str]], dict[str, tuple[int, ...]]]":
@@ -283,7 +306,8 @@ def _face_map(planar: PlanarMap, law: Law, airport: Airport | None,
         None if bool(law.tables.structures.placement.pad_airside_clip)
         else airside_union(planar, law), _bridge_m(law),
         pad_admission(law), base_slab_law(law),
-        slope_witness(airport, law))       # 19w: the mint's own slope pads
+        slope_witness(airport, law),       # 19w: the mint's own slope pads
+        _outline(planar, law, airport))    # the mint's outline additions
     # §16g (10) (11) A PIECE THE MINT NEVER PADDED IS NOT A PAD.  The
     # mint drops every piece under ``[building_pad] min_area_m2``
     # (``classify/evidence._pads``), so a 7 m2 sliver of a cluster's

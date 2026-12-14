@@ -479,6 +479,8 @@ CODE_MODULES: dict[str, tuple[str, ...]] = {
         "auto_patch_v2.model.structures",
         "auto_patch_v2.model.wall_reach",
         "auto_patch_v2.model.walled_plate",
+        "auto_patch_v2.model.outline_pad",
+        "auto_patch_v2.geom.outline_pads",
     ),
     "planar": (
         "auto_patch_v2",
@@ -1014,6 +1016,8 @@ CODE_MODULES: dict[str, tuple[str, ...]] = {
         "auto_patch_v2.planar.wing_cut",
         "auto_patch_v2.planar.zone_pass",
         "auto_patch_v2.planar.zones",
+        "auto_patch_v2.model.outline_pad",
+        "auto_patch_v2.geom.outline_pads",
     ),
     "flat_site": (
         "auto_patch_v2",
@@ -1298,6 +1302,7 @@ CODE_MODULES: dict[str, tuple[str, ...]] = {
         "auto_patch_v2.model.structures",
         "auto_patch_v2.model.wall_reach",
         "auto_patch_v2.model.walled_plate",
+        "auto_patch_v2.geom.outline_pads",
     ),
     "channels": (
         "auto_patch_v2",
@@ -1609,6 +1614,9 @@ CODE_MODULES: dict[str, tuple[str, ...]] = {
         "auto_patch_v2.model.structures",
         "auto_patch_v2.model.wall_reach",
         "auto_patch_v2.model.walled_plate",
+        "auto_patch_v2.model.outline_pad",
+        "auto_patch_v2.geom.outline_pads",
+        "auto_patch_v2.model.group_record",
     ),
     "shapes": (
         "auto_patch_v2",
@@ -2062,6 +2070,8 @@ CODE_MODULES: dict[str, tuple[str, ...]] = {
         "auto_patch_v2.planar.shape_pad_corner",
         "auto_patch_v2.planar.shapes",
         "auto_patch_v2.planar.strip_keepout",
+        "auto_patch_v2.model.outline_pad",
+        "auto_patch_v2.geom.outline_pads",
     ),
 }
 
@@ -2179,6 +2189,7 @@ _GENERATOR_CLOSURES: dict[str, tuple[str, ...]] = {
         airport airport.frame_entry airport.pool airport.pool_memory airport.pool_slots model.pulse
         geom.base_slab geom.cluster_outline geom.containment geom.pad_evidence geom.slope_pad
         geom.triangulate geom.union_find model.islands model.map_memo model.platform
+        model.outline_pad geom.outline_pads geom.parts model.group_record model.planar
     """),
     "channel": _mods(_GENERATOR_CORE + """
         geom.channel_declared
@@ -2244,7 +2255,8 @@ _GENERATOR_CLOSURES: dict[str, tuple[str, ...]] = {
         constraints.deck_lines
         model.stage_one
     geom.plate_bands
-"""),
+        model.outline_pad geom.outline_pads geom.parts model.group_record model.planar
+    """),
     "fill_bank": _mods(_GENERATOR_CORE + """
     geom.agp_plate
     model.deck_stack
@@ -2281,6 +2293,7 @@ _GENERATOR_CLOSURES: dict[str, tuple[str, ...]] = {
         constraints.routes constraints.stretches constraints.taxi constraints.taxi_route_yield
         airport airport.frame_entry airport.pool airport.pool_memory airport.pool_slots model.pulse
         constraints.mouth_back geom.plates model.mouth_back
+        model.outline_pad geom.outline_pads geom.parts model.group_record model.planar
     """),
     "groundside": _mods(_GENERATOR_CORE + """
         geom.exact
@@ -2304,6 +2317,7 @@ _GENERATOR_CLOSURES: dict[str, tuple[str, ...]] = {
         constraints.route_work
         constraints.routes constraints.stretches constraints.taxi constraints.taxi_route_yield
         airport airport.frame_entry airport.pool airport.pool_memory airport.pool_slots model.pulse
+        model.outline_pad geom.outline_pads geom.parts model.group_record model.planar
     """),
     "door_pad": _mods(_GENERATOR_CORE + """
         geom.exact
@@ -2317,6 +2331,7 @@ _GENERATOR_CLOSURES: dict[str, tuple[str, ...]] = {
         airport airport.frame_entry airport.pool airport.pool_memory airport.pool_slots model.pulse
         geom.base_slab geom.cluster_outline geom.containment geom.pad_evidence geom.triangulate
         geom.union_find model.islands model.map_memo model.platform
+        model.outline_pad geom.outline_pads geom.parts model.group_record model.planar
     """),
     "junction_mesh": _mods(_GENERATOR_CORE + """
         geom.exact
@@ -2330,6 +2345,7 @@ _GENERATOR_CLOSURES: dict[str, tuple[str, ...]] = {
         model.airport model.islands model.map_memo model.platform
         geom.slope_pad
         constraints.taxi_route_yield
+        model.outline_pad geom.outline_pads geom.parts model.group_record model.planar
     """),
     "no_step": _mods(_GENERATOR_CORE + """
         geom.runway_contact
@@ -2351,6 +2367,7 @@ _GENERATOR_CLOSURES: dict[str, tuple[str, ...]] = {
         model.islands model.map_memo model.platform model.threshold_datum
         geom.slope_pad
         constraints.taxi constraints.taxi_route_yield
+        model.outline_pad geom.outline_pads geom.parts model.group_record model.planar
     """),
     "pad_frontage_gs": _mods(_GENERATOR_CORE + """
         geom.exact
@@ -2364,6 +2381,7 @@ _GENERATOR_CLOSURES: dict[str, tuple[str, ...]] = {
         constraints.route_work
         constraints.routes constraints.stretches constraints.taxi constraints.taxi_route_yield
         airport airport.frame_entry airport.pool airport.pool_memory airport.pool_slots model.pulse
+        model.outline_pad geom.outline_pads geom.parts model.group_record model.planar
     """),
     "pad_fronting": _mods(_GENERATOR_CORE + """
         geom.exact geom.parts model.wall_reach
@@ -2376,6 +2394,7 @@ _GENERATOR_CLOSURES: dict[str, tuple[str, ...]] = {
         constraints.route_work
         constraints.routes constraints.stretches constraints.taxi constraints.taxi_route_yield
         airport airport.frame_entry airport.pool airport.pool_memory airport.pool_slots model.pulse
+        model.outline_pad geom.outline_pads model.group_record model.planar
     """),
     "pads": _mods(_GENERATOR_CORE + """
         geom.exact
@@ -2388,6 +2407,7 @@ _GENERATOR_CLOSURES: dict[str, tuple[str, ...]] = {
         constraints.route_work
         constraints.routes constraints.stretches constraints.taxi constraints.taxi_route_yield
         airport airport.frame_entry airport.pool airport.pool_memory airport.pool_slots model.pulse
+        model.outline_pad geom.outline_pads geom.parts model.group_record model.planar
     """),
     "platform": _mods(_GENERATOR_CORE + """
         geom.exact
@@ -2400,6 +2420,7 @@ _GENERATOR_CLOSURES: dict[str, tuple[str, ...]] = {
         constraints.route_work
         constraints.routes constraints.stretches constraints.taxi constraints.taxi_route_yield
         airport airport.frame_entry airport.pool airport.pool_memory airport.pool_slots model.pulse
+        model.outline_pad geom.outline_pads geom.parts model.group_record model.planar
     """),
     "proximity": _mods(_GENERATOR_CORE + """
         geom.exact
@@ -2429,6 +2450,7 @@ _GENERATOR_CLOSURES: dict[str, tuple[str, ...]] = {
     constraints.contiguity constraints.end_lip constraints.public_road_release constraints.roads
     constraints.strips model.end_area law.inset_class model.threshold_datum
         constraints.mouth_back geom.plates model.mouth_back
+        model.outline_pad geom.outline_pads geom.parts model.group_record model.planar
     """),
     "road_ramp": _mods(_GENERATOR_CORE + """
     constraints.deck_runout geom.deck_ground constraints.agp_level model.level_pads model.agp_group
@@ -2448,6 +2470,7 @@ _GENERATOR_CLOSURES: dict[str, tuple[str, ...]] = {
     constraints.contiguity constraints.end_lip constraints.public_road_release constraints.roads
     constraints.strips model.end_area law.inset_class model.threshold_datum
         constraints.mouth_back geom.plates model.mouth_back
+        model.outline_pad geom.outline_pads geom.parts model.group_record model.planar
     """),
     "edge_deck": _mods(_GENERATOR_CORE + """
         geom.exact
@@ -2489,7 +2512,8 @@ _GENERATOR_CLOSURES: dict[str, tuple[str, ...]] = {
         model.stage_one
         constraints.taxi constraints.taxi_route_yield
     geom.plate_bands
-"""),
+        model.outline_pad geom.outline_pads geom.parts model.group_record model.planar
+    """),
     "runway_chord": _mods(_GENERATOR_CORE + """
         geom.runway_contact
         geom.exact
@@ -2511,7 +2535,8 @@ _GENERATOR_CLOSURES: dict[str, tuple[str, ...]] = {
         model.stage_one
         constraints.taxi constraints.taxi_route_yield
     geom.plate_bands
-"""),
+        model.outline_pad geom.outline_pads geom.parts model.group_record model.planar
+    """),
     "runway_mean_slope": _mods(_GENERATOR_CORE + """
         geom.runway_contact
         geom.exact
@@ -2533,7 +2558,8 @@ _GENERATOR_CLOSURES: dict[str, tuple[str, ...]] = {
         model.stage_one
         constraints.taxi constraints.taxi_route_yield
     geom.plate_bands
-"""),
+        model.outline_pad geom.outline_pads geom.parts model.group_record model.planar
+    """),
     "runway_profile": _mods(_GENERATOR_CORE + """
         geom.runway_contact
         geom.exact
@@ -2577,6 +2603,7 @@ _GENERATOR_CLOSURES: dict[str, tuple[str, ...]] = {
         constraints.routes constraints.stretches constraints.taxi constraints.taxi_route_yield
         airport airport.frame_entry airport.pool airport.pool_memory airport.pool_slots model.pulse
         constraints.mouth_back geom.plates model.mouth_back
+        model.outline_pad geom.outline_pads geom.parts model.group_record model.planar
     """),
     "shell_datum": _mods(_GENERATOR_CORE + """
     constraints.airside_top
@@ -2596,6 +2623,7 @@ _GENERATOR_CLOSURES: dict[str, tuple[str, ...]] = {
         constraints.routes constraints.stretches constraints.taxi constraints.taxi_route_yield
         airport airport.frame_entry airport.pool airport.pool_memory airport.pool_slots model.pulse
         constraints.mouth_back geom.plates model.mouth_back
+        model.outline_pad geom.outline_pads geom.parts model.group_record model.planar
     """),
     "taxi": _mods(_GENERATOR_CORE + """
         geom.exact
@@ -2608,6 +2636,7 @@ _GENERATOR_CLOSURES: dict[str, tuple[str, ...]] = {
         model.airport model.islands model.map_memo model.platform
         geom.slope_pad
         constraints.taxi_route_yield
+        model.outline_pad geom.outline_pads geom.parts model.group_record model.planar
     """),
     "transverse": _mods(_GENERATOR_CORE + """
         geom.exact
@@ -2622,6 +2651,7 @@ _GENERATOR_CLOSURES: dict[str, tuple[str, ...]] = {
         constraints.routes constraints.taxi constraints.taxi_route_yield geom.base_slab
         airport airport.frame_entry airport.pool airport.pool_memory airport.pool_slots model.pulse
         geom.cluster_outline geom.pad_evidence geom.slope_pad geom.triangulate geom.union_find
+        model.outline_pad geom.outline_pads geom.parts model.group_record model.planar
     """),
     "terrain_shaped": _mods(_GENERATOR_CORE + """
         constraints.terrain_shaped geom.terrain_deck model.airport
@@ -2835,6 +2865,7 @@ CODE_MODULES["constraints.assembly"] = _mods("""
     constraints.road_bridge_ceiling model.road_clearance
     model.clocks
         constraints.mouth_back geom.plates model.mouth_back
+        model.outline_pad geom.outline_pads
     """)
 CODE_MODULES["jetway_strip"] = _mods("""
     airport.cut_portal_seat
@@ -2938,7 +2969,8 @@ CODE_MODULES["jetway_strip"] = _mods("""
     airport.connector_warp airport.tilt_float airport.split_bar
     airport.deck_plates airport.obj8_band geom.plate_bands model.floor_ground
     airport.trench_bands
-""")
+        model.outline_pad geom.outline_pads model.group_record
+    """)
 
 #: THE SOLVE AND THE LAST STAGE (spec §4b.4, §4b.5; #843 step 9b): the solve
 #: is entered at ``solve.design`` / ``solve.api`` AND at the callback
@@ -3183,6 +3215,7 @@ CODE_MODULES["solve"] = _mods("""
     model.road_clearance
     model.clocks
         constraints.mouth_back geom.plates model.mouth_back airport.hung_face planar.mouth_strip
+        model.outline_pad geom.outline_pads
     """)
 CODE_MODULES["late_cut"] = CODE_MODULES["late_solve"] = _mods("""
     constraints.helipad model.helipad
@@ -3444,6 +3477,7 @@ CODE_MODULES["late_cut"] = CODE_MODULES["late_solve"] = _mods("""
     constraints.road_bridge_ceiling model.road_clearance
     model.clocks
         constraints.mouth_back geom.plates model.mouth_back airport.hung_face planar.mouth_strip
+        model.outline_pad geom.outline_pads
     """)
 CODE_MODULES["emit"] = _mods("""
     model.helipad
@@ -3659,6 +3693,7 @@ CODE_MODULES["emit"] = _mods("""
     model.road_clearance
     model.clocks
         constraints.mouth_back geom.plates model.mouth_back
+        model.outline_pad geom.outline_pads
     """)
 CODE_MODULES["verify"] = _mods("""
     model.helipad
@@ -3833,6 +3868,7 @@ CODE_MODULES["verify"] = _mods("""
     verify.nearest
     model.clocks
         constraints.mouth_back geom.plates model.mouth_back
+        model.outline_pad geom.outline_pads
     """)
 
 #: #2188: the held terrace's level reads the pads' own derivations
@@ -3855,6 +3891,7 @@ _GENERATOR_CLOSURES["kerb_frontage"] = _mods(_GENERATOR_CORE + """
     model.end_area model.islands model.map_memo model.platform model.threshold_datum
     model.wall_reach
         constraints.mouth_back geom.plates model.mouth_back
+        model.outline_pad geom.outline_pads geom.parts model.group_record model.planar
     """)
 _GENERATOR_CLOSURES["pad_sunk_level"] = tuple(sorted(
     {*_GENERATOR_CLOSURES["pads"], "auto_patch_v2.constraints.pad_sunk_level"}))
@@ -4332,6 +4369,7 @@ for _stages, _names in (
         geom.sunk_cluster geom.trend geom.triangulate geom.union_find
         geom.wall_lines geom.walled_trench law.inset_class model.islands
         model.map_memo model.platform model.pulse model.stage_one
+        geom.outline_pads geom.parts model.group_record model.outline_pad
      """),
     ("""
         constraints.door_pad_level

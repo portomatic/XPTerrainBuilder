@@ -576,6 +576,9 @@ def build_arrangement(airport: Airport, classification: Classification,
                                             upper=upper_pad_reads(cells),
                                             past=past, seat=seat)
         _pad_clip.update(_plat)
+        # spec group-pads-respec R8: no group outline addition is planned
+        from ..model.outline_pad import fronting
+        _pad_clip["outline_pads_fronting"] = fronting(cells, reg)
         _store_floor_yards(cells, reg)
         # #2279 step 2: a unit's landside kerb line on its block
         from .kerb_frontage import publish_kerbs

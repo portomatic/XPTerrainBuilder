@@ -1,6 +1,6 @@
 """``structures.toml [outline_groups]`` — OBJECT GROUPS ARE DRAWN FROM
-ABOVE (owner RULINGS 2026-12-13a, first pass ruled 02:38Z; 13b for the two
-pad limits; spec ``docs/specs/outline-groups-spec-20261213.md`` §3.5).
+ABOVE (owner RULINGS 2026-12-13a, first pass ruled 02:38Z; 13b/14a/14b for
+the outline pad; spec ``docs/specs/outline-groups-spec-20261213.md`` §3.5).
 
 One key per number the owner's reviewed prototype used, so the owner's map
 corrections land here and nowhere else.  Existing keys are read at their
@@ -69,7 +69,7 @@ class OutlineGroupsLaw:
     #: ``"flat"``: inside a group heights are the pack's own (spec §3.4);
     #: ``"drawn"``: each family on our ground under its own anchor (today)
     frame: str = "flat"
-    #: 13b limit 1: no pad under parts well above the ground
-    pad_skip_aloft: bool = True
-    #: 13b limit 2: aprons and taxiways win where an outline reaches over
-    pad_yield_airside: bool = True
+    #: EXPERIMENT KNOB (spec group-pads-respec R7, 13b/14a/14b): a group's
+    #: outline beyond every root pad is extra pad pieces of its cluster
+    #: (``geom/outline_pads``); false: the root pads alone
+    pad_outline: bool = True

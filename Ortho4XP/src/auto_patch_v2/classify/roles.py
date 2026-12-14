@@ -123,6 +123,7 @@ from .open_default import (DEFAULT_ROAD_KEY, apron_witness, narrow_road, open_pa
 from .pad_touch import (EVIDENCE_KEY, HELD_KEY, STRIP_KEY, WELD_KEY, dem_step_m, gridded,
                         is_held_step, is_touching, part_evidence,
                         touch_distances)
+from ..model.outline_pad import OUTLINE_PAD_KEY
 from .rules import Rules, load_rules
 from .taxi_letter import letter_faces_by_neighbour, strongest_letter
 from .throat import split_throats
@@ -982,7 +983,9 @@ def _classify(airport: Airport, law: Law, rules: Rules, cache,
     laps.section("pads")
     # ── pads ───────────────────────────────────────────────────────
     for ref, poly in ev.pads:
-        add("building", ref, poly, "building", evidence=upper.get(ref))
+        add("building", ref, poly, "building", evidence=(
+            dict(upper.get(ref) or {}, **{OUTLINE_PAD_KEY: 1.0})
+            if ref in ev.outline_refs else upper.get(ref)))
     stats["pads_dropped"] = ev.dropped_pads
     # owner RULINGS 2026-09-10ag: the pads a SKIRT made unnecessary
     stats["pads_skirted"] = len(ev.skirted_pads)
@@ -1002,7 +1005,8 @@ def _classify(airport: Airport, law: Law, rules: Rules, cache,
     from .frontage_wall import frontage_walls
     walls = frontage_walls(airport, law, cells)
     stats["frontage_walls"] = len(walls)
-    cells, n_cut = _cut_back_groundside(cells, law, rules, airport, walls=walls)
+    cells, n_cut = _cut_back_groundside(cells, law, rules, airport, walls=walls,
+                                        unheld=ev.outline_refs)
     stats["mixed_pad_cutbacks"] = n_cut
     stats["pad_rim_welds"] = sum(1 for c in cells if c.evidence.get(WELD_KEY))
     # §52 (RULINGS 2026-10-04d (3)): the facade strips and lots — after §27
@@ -1352,7 +1356,8 @@ def _cut_back_groundside(cells: list[Cell], law: Law, rules: Rules,
                          airport: Airport | None = None,
                          only: _t.Iterable[int] | None = None,
                          hold: bool = True,
-                         walls: _t.Mapping[str, _t.Any] | None = None
+                         walls: _t.Mapping[str, _t.Any] | None = None,
+                         unheld: _t.Collection[str] = frozenset()
                          ) -> tuple[list[Cell], int]:
     """THE PAD'S GROUNDSIDE EDGE (owner RULINGS 2026-10-09j, spec §63;
     before it the pad set-back of 2026-09-01g/i and 2026-09-04u).  Each
@@ -1385,6 +1390,10 @@ def _cut_back_groundside(cells: list[Cell], law: Law, rules: Rules,
     two-floor unit -- a cell touching such a pad within ``pad_frontage_m``
     of its face is HELD (knifed) whatever ``hold`` says: its frontage
     stands at the groundside floor, the step to the pad is a wall.
+
+    ``unheld``: pad refs never hillside-held (a group outline addition, spec
+    group-pads-respec B2: a road welds to the pad edge unconditionally,
+    12-12j, and carries any descent outside it).
 
     Returns the cells and the number the KNIFE cut (the held terraces)."""
     back = law.tables.structures.building_pad.groundside_cutback_m
@@ -1451,7 +1460,7 @@ def _cut_back_groundside(cells: list[Cell], law: Law, rules: Rules,
             if STOREY_Y_KEY not in c.evidence and c.evidence.get(ARM_PAD_KEY) != ref and (
                     (wall is not None and g.distance(wall) <= float(
                         law.tables.emit.design.pad_frontage_m))
-                    or (hold and is_held_step(
+                    or (hold and ref not in unheld and is_held_step(
                         law, dem_step_m(g, pads[ref], knives[ref], airside, dem, law)))):
                 held.append(ref)
                 cutters.append(knives[ref])    # HELD: the terrace's knife
