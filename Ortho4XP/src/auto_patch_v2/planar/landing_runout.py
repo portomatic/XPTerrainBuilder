@@ -33,6 +33,19 @@ for the ramp's sides"), its END meets what lies ahead at the DEM's level.
 A foot whose landing has no predicted datum, whose ground ahead is held
 (another pad, the airside) within the run, or that already stands within
 ``[cockpit] visual_m`` of its ground asks nothing; each is counted.
+
+THE MAPPED ROAD IS THE RUN-OUT (owner RULINGS 2026-10-14i: "Ramp landings:
+road carries the run-out"; architecture review lrampsarch Q4 (b)).  Where a
+mapped at-grade road with pavement under it (a ribbon-class way: its own
+ribbon, or the lot or road page it runs in) LEAVES a foot at its lip -- its
+carriageway meets the lip, the foot's own width across its direction of
+travel, and runs on ahead of it -- no strip is laid at that foot (counted
+``road``): the road leaves the landing at the landing's level and the one
+road network carries the descent.  :func:`lip_carriageways` gives that
+road's carriageway AHEAD of the lip, within the landings' bank reach, which
+no landing bank takes (``planar/landing`` PASS 2).  A foot with no such
+road keeps its strip (14i: "where no mapped road continues, the run-out
+strip applies").
 """
 from __future__ import annotations
 
@@ -45,7 +58,7 @@ from shapely.ops import unary_union
 from ..geom.parts import nonempty_polygon_parts as _parts
 from ..model.platform import widest_reach
 
-__all__ = ["RUNOUT_REF_PREFIX", "runout_ref", "landing_runouts"]
+__all__ = ["RUNOUT_REF_PREFIX", "runout_ref", "landing_runouts", "lip_carriageways"]
 
 #: the strip's ref: ``runout:<landing ref>`` (the last stage's object-ramp
 #: run-outs are ``runout:<k>``, ``classify/ramp_runout``)
@@ -59,6 +72,75 @@ def runout_ref(landing_ref: str) -> str:
     return f"{RUNOUT_REF_PREFIX}{landing_ref}"
 
 
+def _feet_on_landings(plats, airport, law, near_m: float):
+    """``[(foot, landing tuple)]``: every ramp foot whose lip stands within
+    ``near_m`` of its nearest landing of ``plats``."""
+    from ..airport.ramp_feet import ramp_feet
+    frame = getattr(airport, "frame", None)
+    if frame is None or not plats:
+        return []
+    out = []
+    for f in ramp_feet(airport, law, frame.entry()):
+        lip = Point(f.lip)
+        land = min(plats, key=lambda p: p[2].distance(lip))
+        if land[2].distance(lip) <= near_m:
+            out.append((f, land))
+    return out
+
+
+def _ahead(f, far: float) -> Polygon:
+    """The half-plane AHEAD of ``f``'s lip, ``far`` deep and wide."""
+    (lx, ly), (dx, dy) = f.lip, f.direction
+    nx, ny = -dy, dx
+    return Polygon([(lx - nx * far, ly - ny * far), (lx + nx * far, ly + ny * far),
+                    (lx + nx * far + dx * far, ly + ny * far + dy * far),
+                    (lx - nx * far + dx * far, ly - ny * far + dy * far)])
+
+
+def _leaving_roads(f, roads, far: float) -> list:
+    """The carriageways (each way's ribbon half-width) of the mapped roads
+    that LEAVE ``f`` at its lip: the part of the way ahead of the lip whose
+    carriageway meets the lip line (the foot's own width across its
+    direction of travel), up to ``far`` on."""
+    (lx, ly), (dx, dy), h = f.lip, f.direction, 0.5 * f.width_m
+    lip_line = LineString([(lx + dy * h, ly - dx * h), (lx - dy * h, ly + dx * h)])
+    ahead = _ahead(f, far)
+    out = []
+    for line, half in roads:
+        if line.distance(lip_line) > half:
+            continue
+        piece = line.intersection(ahead)
+        parts = [q for q in getattr(piece, "geoms", [piece])
+                 if q.geom_type == "LineString" and q.distance(lip_line) <= half]
+        if parts:
+            out.append(unary_union([q.buffer(half) for q in parts]).intersection(ahead))
+    return out
+
+
+def _mapped_roads(airport, law):
+    from .road_yield import road_carriageways
+    return road_carriageways(getattr(airport, "osm_ways", ()) or (), law)
+
+
+def lip_carriageways(plats: _t.Sequence[tuple], airport, law, near_m: float,
+                     reach_m: float) -> list:
+    """The carriageway AHEAD of the lip of every mapped road that leaves a
+    ramp foot standing on a landing of ``plats`` (module docstring, 14i),
+    clipped to the landings' bank reach (``reach_m`` around them): ground no
+    landing bank takes."""
+    roads = _mapped_roads(airport, law)
+    feet = _feet_on_landings(plats, airport, law, near_m) if roads else []
+    if not feet:
+        return []
+    reach = unary_union([p[2] for p in plats]).buffer(reach_m, join_style=2)
+    out = []
+    for f, _land in feet:
+        far = reach.hausdorff_distance(Point(f.lip))
+        out.extend(q for c in _leaving_roads(f, roads, far)
+                   for q in _parts(c.intersection(reach)))
+    return out
+
+
 def landing_runouts(plats: _t.Sequence[tuple], held: _t.Mapping[str, dict], airport, law,
                     taken, near_m: float, grid: float, counts: dict
                     ) -> dict[str, dict[str, _t.Any]]:
@@ -70,15 +152,15 @@ def landing_runouts(plats: _t.Sequence[tuple], held: _t.Mapping[str, dict], airp
     polygons (``polys``), the lip, the direction, the landing / block / y,
     and the long section relative to the landing's level (``profile``:
     ``[(s, dz)]``)."""
-    from ..airport.ramp_feet import ramp_feet
     from ..geom.ramp_profile import runout_profile
     from ..law.tables import role_cap
     frame, dem = getattr(airport, "frame", None), getattr(airport, "dem", None)
     if frame is None or dem is None or not plats:
         return {}
-    feet = ramp_feet(airport, law, frame.entry())
+    feet = _feet_on_landings(plats, airport, law, near_m)
     if not feet:
         return {}
+    roads = _mapped_roads(airport, law)
     g = float(law.tables.emit.road_contact.ramp_grade)
     rc = role_cap(law, "service_road")
     cap = float(rc.longitudinal) if rc is not None else g
@@ -86,15 +168,15 @@ def landing_runouts(plats: _t.Sequence[tuple], held: _t.Mapping[str, dict], airp
     step = float(law.tables.emit.chords.station_spacing_m)
     out: dict[str, dict[str, _t.Any]] = {}
     held_ground = taken
-    stat = {"feet": 0, "no_datum": 0, "at_grade": 0, "held_ahead": 0, "taken": 0}
-    for f in feet:
+    stat = {"feet": 0, "road": 0, "no_datum": 0, "at_grade": 0, "held_ahead": 0, "taken": 0}
+    for f, land in feet:
         (lx, ly), (dx, dy), h = f.lip, f.direction, 0.5 * f.width_m
-        lip = Point(lx, ly)
-        land = min(plats, key=lambda p: p[2].distance(lip))
         ref, _Ls, Lu, y_land, _key, bref = land[:6]
-        if Lu.distance(lip) > near_m:
-            continue
         stat["feet"] += 1
+        if _leaving_roads(f, roads, near_m + h):
+            # 14i: the mapped road that leaves the lip IS the run-out
+            stat["road"] += 1
+            continue
         hb = held.get(bref) or {}
         datum = hb.get("datum_pred")
         if datum is None:

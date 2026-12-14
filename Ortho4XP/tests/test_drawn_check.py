@@ -877,10 +877,53 @@ def test_the_mapped_road_on_a_bank_is_read_off_the_map(tmp_path, monkeypatch):
         "faces": [{"ref": "runout:u/landing0#collar", "role": "building",
                    "ring": [0, 1, 2, 3], "holes": []},
                   {"ref": "lot", "role": "parking_lot", "ring": [1, 4, 5, 2], "holes": []}]}),
-        encoding="utf-8")
+        encoding="utf-8", newline="")
     monkeypatch.setattr(DR, "road_lines", lambda *_a, **_k: [
         ("t:-1", "service", [_ll(5.0, 10.0), _ll(35.0, 10.0)], False),
         ("t:-2", "service", [_ll(5.0, 20.0), _ll(35.0, 20.0)], True)])
     got = GradedFaces(str(graded)).roads_on_banks([("s", LAT, LON, 400.0)], str(tmp_path))
     assert list(got) == ["runout:u/landing0#collar"]
     assert got["runout:u/landing0#collar"] == {-1: pytest.approx(15.0, abs=0.2)}
+
+
+def test_a_tunnel_way_going_under_its_ramps_end_cap_is_no_step(tmp_path, monkeypatch):
+    """HECA -1206 / -1207 (7.7 m, RULINGS 2026-12-12v): the tunnel way is
+    underground past the ramp's end; the open road on the same line is
+    judged."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools" / "harness"))
+    import drawn_roads as DR
+    import roadstep
+    patch = _face_patch(tmp_path / "faces.osm")
+    patch.write_text(patch.read_text(encoding="utf-8").replace("v='apron'", "v='tunnel_ramp'"),
+                     encoding="utf-8", newline="\n")
+    site = ("s", LAT, LON, 200.0)
+
+    def row(tunnel):
+        road = ("w", "motorway", [_ll(0.0, 0.0), _ll(150.0, 0.0)], tunnel)
+        monkeypatch.setattr(DR, "road_lines", lambda *_a, **_k: [road])
+        return roadstep.site_row(str(patch), site, "", {}, dem=lambda _la, _lo: 107.0)
+    assert row(False)["verdict"] == "FAIL" and row(False)["max_step_m"] == pytest.approx(7.0)
+    got = row(True)
+    assert got["verdict"] == "PASS" and [f["step_m"] for f in got["mouth_faces"]] == [7.0]
+
+
+def test_roadstep_reads_the_neighbour_airports_patch_of_the_tile(tmp_path, monkeypatch):
+    """HECA site 5 (RULINGS 2026-12-12v): HEAZ's patch dug a pit in HECA's
+    level pad, and HECA's patch alone read no step."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools" / "harness"))
+    import drawn_roads as DR
+    import roadstep
+    patch = _face_patch(tmp_path / "AAAA_auto.patch.osm")
+    road = ("w", "tertiary", [_ll(-140.0, 0.0), _ll(90.0, 0.0)], False)
+    monkeypatch.setattr(DR, "road_lines", lambda *_a, **_k: [road])
+    site = ("s", LAT, LON, 80.0)
+
+    def worst():
+        return roadstep.site_row(str(patch), site, "", {}, dem=lambda _la, _lo: 100.0
+                                 ).get("max_step_m", 0.0)
+    assert worst() == pytest.approx(0.0)
+    pit = _face_patch(tmp_path / "BBBB_auto.patch.osm", z=92.0).read_text(encoding="utf-8")
+    import re as _re
+    moved = _re.sub(r"lon='([0-9.]+)'", lambda m: f"lon='{float(m.group(1)) - 0.0015:.9f}'", pit)
+    (tmp_path / "BBBB_auto.patch.osm").write_text(moved, encoding="utf-8", newline="\n")
+    assert worst() == pytest.approx(8.0)

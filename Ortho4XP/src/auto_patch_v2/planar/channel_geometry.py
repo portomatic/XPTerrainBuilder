@@ -337,8 +337,7 @@ def _lidar_cut(airport: Airport, law: Law, axis_fn, ss, cap: float,
     the condition costs: at CYXY, KCLT and KPHX, whose insets are credible
     lidar over ordinary sloping or flat ground, ``_bank_toe_half`` walked
     out to the cap (120 m) and the floor took the DTM's own surface, so a
-    road crossing a taxiway became a 120 m channel on a "depth witness"
-    that §45 (12)'s ``min_decks_without_depth`` then never got to test.
+    road crossing a taxiway became a 120 m channel on a "depth witness".
 
     BOTH SIDES is what separates a cut from a hillside: on a slope the
     uphill side rises and the downhill side falls, and only a channel has

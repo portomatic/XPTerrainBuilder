@@ -42,6 +42,7 @@ from .backup_state import pristine_dsf_path
 from . import facade as _facade
 from . import obj8 as _obj8
 from . import object_pack as _object_pack
+from . import neighbour_ground as _neighbour_ground
 from . import object_window as _window
 from . import object_pavement as _objpav
 from . import network_pages as _netpages
@@ -796,6 +797,8 @@ def load_with_report(icao: str, inputs: Inputs, law: Law | None = None
         boundaries, startups, tuple(osm_ways), tuple(buildings),
         tuple(dsf_objects), pack, dem, law.ruleset_key,
         gap_sheets=tuple(gap_sheets), edge_lines=tuple(polys.edge_lines))
+    airport = _dc.replace(airport, neighbours=_neighbour_ground.neighbour_grounds(
+        icao, inputs.xplane_root, to_xy, law.tables.emit.cockpit.approach_km * 1000.0))
     # THE THRESHOLD WITNESS (#1359; owner RULINGS 2026-10-26q / 26v): a CIFP
     # record the installed layout and the imagery both outvote is DROPPED
     # for its end before the pin rule judges it — ONE site

@@ -676,6 +676,7 @@ FRESHNESS_COMPARED_KEYS = (
     "o4_imagery",
     "o4_user_roles",
     "o4_terrain_hidden",
+    "o4_neighbours",
 )
 
 # Every stamp key written, in the order they appear on the root element.
@@ -712,6 +713,15 @@ def terrain_hidden_identity(apt_dat_path: str | None) -> str:
     if not paths:
         return "none"
     return hashlib.sha256("\n".join(paths).encode("utf-8")).hexdigest()[:16]
+
+
+def neighbours_identity(icao: str, xp_root: str | None) -> str:
+    """``o4_neighbours``: the apt.dat of every airport within this one's
+    approach corridor (``airport/neighbour_ground``; RULINGS 2026-12-12v)."""
+    from auto_patch_v2.airport.neighbour_ground import neighbour_stamp
+    from auto_patch_v2.law import Law
+    cockpit = Law.for_airport(icao).tables.emit.cockpit
+    return neighbour_stamp(icao, xp_root, cockpit.approach_km * 1000.0)
 
 
 def imagery_identity(paths) -> str:

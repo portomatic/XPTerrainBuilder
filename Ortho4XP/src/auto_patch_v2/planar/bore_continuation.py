@@ -99,9 +99,10 @@ def walked_m(path: _t.Sequence[XY], inward: XY, reach_m: float) -> float:
 
 
 def continues_underground(bore, inward: XY, path: _t.Sequence[XY], ends, law: Law,
-                          reach_m: float) -> str | None:
-    """Why the bore end whose approach is ``path`` is NO PORTAL (module
-    doc), or ``None``.  ``ends`` is :func:`tunnel_ends`."""
+                          reach_m: float) -> tuple[str, OsmWay] | None:
+    """``(why the bore end whose approach is ``path`` is NO PORTAL (module
+    doc), the tunnel way its road goes on as)``, or ``None``.  ``ends`` is
+    :func:`tunnel_ends`."""
     tn = law.tables.structures.tunnel
     got = _walked(path, inward, reach_m)
     if got is None:
@@ -121,7 +122,7 @@ def continues_underground(bore, inward: XY, path: _t.Sequence[XY], ends, law: La
             ids = "+".join(str(x.id) for x in bore.ways)
             return (f"bore {ids}: its end is no portal — the road goes on underground as "
                     f"tunnel way {w.id} {walked:.0f} m out (under the shortest lawful ramp "
-                    f"{tn.mouth_depth_m / tn.ramp_max_grade:.0f} m; #1028)")
+                    f"{tn.mouth_depth_m / tn.ramp_max_grade:.0f} m; #1028)", w)
     return None
 
 

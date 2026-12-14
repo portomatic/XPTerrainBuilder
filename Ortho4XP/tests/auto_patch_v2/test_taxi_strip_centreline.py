@@ -105,9 +105,10 @@ def test_an_unlettered_chain_takes_its_pavement_s_width(laws):
     from auto_patch_v2.classify.taxi_letter import letter_chains
     pave = box(0.0, -7.5, 300.0, 7.5)                   # a 15 m taxiway
     apron = box(0.0, 100.0, 300.0, 250.0)               # an apron, 150 m deep
-    chains = [Chain(0, LineString([(10, 0), (290, 0)]), (None,), frozenset(), (False, False), False),
-              Chain(1, LineString([(10, 900), (290, 900)]), ("E",), frozenset(), (False, False), False),
-              Chain(2, LineString([(10, 175), (290, 175)]), (None,), frozenset(), (False, False), False)]
+    off = (False, False)
+    chains = [Chain(0, LineString([(10, 0), (290, 0)]), (None,), frozenset(), off, False),
+              Chain(1, LineString([(10, 900), (290, 900)]), ("E",), frozenset(), off, False),
+              Chain(2, LineString([(10, 175), (290, 175)]), (None,), frozenset(), off, False)]
     out, counts = letter_chains(chains, pave.union(apron), laws["icao"], join_m=9.0)
     assert [c.letter for c in out] == ["C", "E", None]
     assert counts == {"1202": 1, "continued": 0, "width": 1, "default": 1}

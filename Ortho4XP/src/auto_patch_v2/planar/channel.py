@@ -61,8 +61,6 @@ from .channel_floor import (DATUM_CLEARANCE, DATUM_LIDAR, DATUM_PACK,
                             channel_floor as _floor, visible_rejoined)
 from .channel_ramp import crest_with_ramps, exit_ramps
 from .channel_stretch import witnessed_stretch
-from .channel_strip import strip_refusal, strips_crossed
-from .channel_building import building_polygons, building_refusal, buildings_on_floor
 from .channel_depth import VisibleFloor, crest_through_feet, extend_axis
 from .structure_underpass import aeroway_decks
 from ..airport.dem import dem_z_at
@@ -239,10 +237,6 @@ def _read_way(w: OsmWay, law: Law, union, holes, notch=None,
             # by owner RULINGS 2026-09-16g).  §45 (1) (b): "the neck is the
             # deck and its plan width the deck width" — a paved run of a
             # SINGLE station is 0 m wide and is a sample, not a crossing.
-            # Measured on the round-8 arm: HECA's `channel:0` and
-            # `channel:3` each took their SECOND crossing (the one §45
-            # (12)'s ``min_decks_without_depth`` asks for) from a
-            # zero-width neck at s 9590 / s 180.
             grid = law.tables.emit.identity.min_distinct_spacing_m
             if flanked and grid <= (s1 - s0) <= ch.deck_max_width_m:
                 necks.append((s0, s1))
@@ -308,9 +302,9 @@ def identify_channels(airport: Airport, classification, law: Law,
         neck, no pack, no lidar — is §34 (5)'s underpass and keeps the
         bore-with-mouths model; (1) (a) is a witness only in COMPANY
         (LGAV: bridge + pack).
-    (c) otherwise a channel needs a pack or lidar witness, or a neck
-        witness with at least ``min_decks_without_depth`` decks (§45
-        (12), ratified).
+    (c) otherwise a channel needs a pack or lidar witness, or a mapped
+        ``bridge=yes`` aeroway beside its neck: a neck alone never makes
+        one, at any count (owner RULINGS 2026-12-12v).
     (d) ``pit_shell_ids`` is ``airport/basin_witness.basin_member_ids``
         — the basin pass's OWN derivation of "this placement carries a
         floor witness", handed IN for the same reason ``claimed_ways``
@@ -415,19 +409,10 @@ def identify_channels(airport: Airport, classification, law: Law,
     # median between them is real fill the mesh must keep (scout §1b/§2a).
     groups = _merge(live, ch.merge_m, ch.corridor_max_half_width_m)
     channels: list[Channel] = []
-    pads = building_polygons(classification)
     for k, grp in enumerate(groups):
         c = _build_one(airport, law, f"channel:{k}", grp, union, objects, stats,
                        pit_shell_ids, cuts)
         if c is None:
-            continue
-        # §45 (23) PROPOSED (#2266): a neck never infers a cut under a building
-        on_floor = (buildings_on_floor(c, pads, law)
-                    if c.datum_source == DATUM_CLEARANCE and set(c.witnesses) == {WITNESS_NECK}
-                    else [])
-        if on_floor:
-            stats.refused.append(building_refusal(c, on_floor))
-            stats.datum_clearance -= 1
             continue
         channels.append(c)
     stats.channels = len(channels)
@@ -709,65 +694,22 @@ def _build_one(airport: Airport, law: Law, cid: str, grp: list[_Cand], union,
             f"bore-with-mouths model; §45 (1) (a) is a witness only in company "
             f"(§45 (13) (a)). Ways {'+'.join(str(int(c.way.id)) for c in grp)}")
         return None
-    # §45 (21) PROPOSED (lane `kden`, #742): A SURVEY THAT SEES NO CUT
-    # REFUTES A NECK.  A neck states only that the airside pavement
-    # crosses the road; the DEPTH under it is inferred by (3) (iii).
-    # Where the airport's inset is CREDIBLE lidar (the inset's own class,
-    # :func:`_lidar_credible`) and that lidar reads NO cut along the
-    # corridor (:func:`channel_geometry._lidar_cut` false — the same
-    # reading that makes it the floor witness (3) (ii) where it does),
-    # the survey shows the road at grade between its crossings: it is a
-    # road crossing taxiways AT GRADE, not a channel under decks.  Only a
-    # neck-ONLY group is refuted — a pack wall/floor object (1) (c) or an
-    # aeroway bridge (1) (a) states the structure itself, and a coarse
-    # DEM (KPHX's 30 m Copernicus, §45 (7)) is never read against one.
-    # Measured at KDEN: way -3675 (highway=unclassified) crosses taxiways
-    # E-EC and E-ED at grade 920 m apart; the 1 m 3DEP DTM reads the road
-    # 1635.8-1639.7 m with no bank either side, and (3) (iii) built a
-    # 950 m `tunnel_trench` with 1:2 banks the owner read as a tunnel.
-    if (datum == DATUM_CLEARANCE and _wits(grp) == {WITNESS_NECK}
-            and not half_walls and _lidar_credible(airport, law)):
+    # §45 (1) (b) / (12) AMENDED (owner RULINGS 2026-12-12v): A ROAD CROSSING
+    # PAVEMENT IS NO EVIDENCE OF A CUT.  A neck states only that the airside
+    # pavement crosses the road; however many there are, the DEPTH under them
+    # was inferred by (3) (iii), "Cut the road down".  Something must state the
+    # cut itself: pack walls / floor (1) (c), a credible lidar reading it
+    # (3) (ii), or a mapped bridge over the way (1) (a); a way mapped
+    # ``tunnel=yes`` is a bore and never a candidate (``crossing_claims``).
+    # MEASURED HECA way -1700 (highway=service): two necks, nothing else, a
+    # 3.6 km trench.
+    if datum == DATUM_CLEARANCE and WITNESS_BRIDGE not in _wits(grp):
         stats.refused.append(
-            f"{cid}: witnessed by a paved neck alone and the airport's CREDIBLE lidar "
-            f"inset reads NO cut along the corridor — the survey shows the road at "
-            f"grade between its {len(decks)} crossing(s): a road crossing the airside "
-            f"pavement at grade, not a channel (§45 (21) proposed). Ways "
-            f"{'+'.join(str(int(c.way.id)) for c in grp)} at {ll(axis_fn(ss[0]))} -> "
+            f"{cid}: witnessed by a paved neck alone ({len(decks)} crossing(s)) — no mapped "
+            f"bridge, no pack wall/floor object, no credible lidar reading a cut: a road "
+            f"crossing the airside pavement at grade, not a channel (RULINGS 2026-12-12v). "
+            f"Ways {'+'.join(str(int(c.way.id)) for c in grp)} at {ll(axis_fn(ss[0]))} -> "
             f"{ll(axis_fn(ss[-1]))}")
-        return None
-    # §45 (22) PROPOSED (#2038): a neck never infers a cut in a runway's
-    # graded strip (``planar/channel_strip``)
-    if datum == DATUM_CLEARANCE and _wits(grp) == {WITNESS_NECK} and not half_walls:
-        crossed = strips_crossed(airport, law, axis_ln, ends, half_at)
-        if crossed:
-            stats.refused.append(strip_refusal(cid, (c.way.id for c in grp), crossed,
-                                               len(decks)))
-            return None
-    # §45 (12): a channel with NO DEPTH WITNESS — no pack walls (3) (i),
-    # no credible lidar (3) (ii), so the floor is (3) (iii)'s "Cut the
-    # road down" — needs more than one crossing, WHATEVER witnessed it.
-    # With one anchor the floor ramps away from it at ``ramp_max_grade``
-    # for the whole axis.
-    #
-    # The clause was written for a NECK-only channel (LGAV way −4003) and
-    # is generalised here by MEASUREMENT, not by preference: the six dry
-    # replays of round 3 found LEMD's `channel:0` claiming ways −5821 /
-    # −5820 on a BRIDGE witness with ONE crossing and no depth — those
-    # are taxiway F-6's service roads, §34 (5)'s own canonical underpass
-    # — and deleting the bore `tunnel:-5821+-5820@0` that the underpass
-    # pass had built.  One crossing with no depth is a CROSSING; §34 (5)
-    # already owns it.
-    if (datum == DATUM_CLEARANCE
-            and (WITNESS_NECK not in _wits(grp)
-                 or len(decks) < ch.min_decks_without_depth)):
-        stats.refused.append(
-            f"{cid}: witnessed by a paved neck alone and with {len(decks)} crossing(s) "
-            f"(< [channel] min_decks_without_depth {ch.min_decks_without_depth}) — a single "
-            f"neck is a CROSSING, not a channel; with one anchor \"Cut the road down\" "
-            f"ramps the floor away at {tn.ramp_max_grade:.0%} for the whole axis "
-            f"({profile[0][1]:.2f}..{max(z for _s, z in profile):.2f} m over "
-            f"{axis_ln.length:.0f} m). Ways {'+'.join(str(int(c.way.id)) for c in grp)} "
-            f"at {ll(axis_fn(ss[0]))} -> {ll(axis_fn(ss[-1]))} (§45 (12))")
         return None
     if datum == DATUM_PACK:
         stats.datum_pack += 1
@@ -934,14 +876,9 @@ def _decks(airport: Airport, law: Law, cid: str, grp: list[_Cand], axis_ln, axis
     THE AXIS, and with its plan midpoint standing within the corridor's
     own maximum half-width of the axis.  ``LineString.project`` CLAMPS a
     point past either end of the axis to that end, so a neck that is not
-    on the axis at all reads ``s0 == s1 == 0`` — a ZERO-LENGTH deck.
-    LEMD ``channel:5`` was admitted on exactly that: way −5832 is a
-    service loop 500 m north of way −5828, merged under ``merge_m`` 40,
-    and its neck projected to station 0.0 on both ends.  That degenerate
-    deck satisfied ``min_decks_without_depth`` 2 and the channel — whose
-    floor then climbed 11.90 m ABOVE the flat DTM (see
-    ``channel_floor``) — passed the (13) (c) guard its one-deck siblings
-    ``channel:3/4/6`` were refused by.  §45 (10) already names this
+    on the axis at all reads ``s0 == s1 == 0`` — a ZERO-LENGTH deck (LEMD
+    way −5832, a service loop 500 m north of way −5828, merged under
+    ``merge_m`` 40).  §45 (10) already names this
     clamp at :func:`channel_geometry._across` ("an end-clamped
     projection is an overhang, not a width"); this is the same reading
     carried to the STATION site, which is where it was missing."""
@@ -1003,9 +940,7 @@ def _decks(airport: Airport, law: Law, cid: str, grp: list[_Cand], axis_ln, axis
         t0, t1 = (t0, t1) if t0 <= t1 else (t1, t0)
         # §45 (1) (b) AMENDED (fix B): a POSITIVE SPAN on the axis and a
         # midpoint that really stands on the corridor.  Both refusals are
-        # NAMED — a degenerate deck is otherwise a silent +1 against
-        # ``min_decks_without_depth``, which is how LEMD ``channel:5``
-        # was born.
+        # NAMED.
         if (t1 - t0) < grid:
             degenerate.append(
                 f"way {wid} at s {t0:.1f}..{t1:.1f} m (span {t1 - t0:.2f} m < "

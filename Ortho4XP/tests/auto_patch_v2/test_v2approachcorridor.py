@@ -245,7 +245,7 @@ def test_a_mouth_beside_the_runway_is_built(law, ck):
     # inside the 250 m band; the approach corridors are off the ends only
     y = RWY_A[1] - (so + 50.0)
     assert so + 50.0 < half and y - 60.0 > so
-    cl2, tunnels, st = _run(law, ((0.0, y), (0.0, y + 30.0)))
+    cl2, tunnels, st = _run(law, ((0.0, y), (0.0, 2.0 * RWY_A[1] - y)))   # under it: both ends
     assert st.runway_bands == 1
     assert st.mouths >= 1 and st.tunnels >= 1
     named = " ".join(st.mouths_on_approach_named)
