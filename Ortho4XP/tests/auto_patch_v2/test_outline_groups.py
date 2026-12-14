@@ -274,25 +274,6 @@ def test_a_people_mover_deck_does_not_join_two_buildings(tmp_path, kind):
     assert (g[0] != g[1]) is (kind == "flag")
 
 
-PLATFORM = (0.0, 10.0, 10.0, 11.0, -10.0, 0.0)      # on building a's roof
-
-
-def test_a_platform_rides_its_station_and_the_track_between_stays_a_link(tmp_path):
-    """RULINGS 2026-12-14d: the deck body over one station joins it; the
-    guideway between two stations stays its own group."""
-    ap, units, who, cache = _scene(tmp_path, [("a", [BLD], (), (0, 0)),
-                                              ("b", [BLD], (), (190, 0)),
-                                              ("apm", [PLATFORM, GUIDEWAY], (), (0, 0))],
-                                   decks={"apm"})
-    v, _ = _groups(ap, units, cache)
-    g = v.group_of()
-    at = {w: i for i, w in enumerate(who[p] for p in sorted(who))}
-    a, b = g[at[("a", 0)]], g[at[("b", 0)]]
-    assert a != b
-    assert g[at[("apm", 0)]] == a
-    assert g[at[("apm", 1)]] not in (a, b)
-
-
 def test_a_deck_meeting_one_building_rides_it(tmp_path):
     ap, units, _w, cache = _scene(tmp_path, [("a", [BLD], (), (0, 0)),
                                              ("apm", [GUIDEWAY], (), (0, 0))],

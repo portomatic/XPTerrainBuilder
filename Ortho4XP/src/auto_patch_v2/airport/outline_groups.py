@@ -317,8 +317,8 @@ def _drawn(nd: "_on._Nodes", grid: Grid, q: np.ndarray,
            units: _t.Sequence[_t.Any] = ()) -> tuple[Raster, np.ndarray]:
     """``(raster, final[raw])``: every body drawn and labelled, the stray
     rule applied; a long elevated deck of ``units`` drawn on its own and
-    joined only where it meets one group, its station pieces riding their
-    station (``outline_decks``, RULINGS 2026-12-14c/d)."""
+    joined only where it meets one group (``outline_decks``, RULINGS
+    2026-12-14c)."""
     from . import outline_decks as _od
     deck = _od.deck_nodes(nd, units) if units else np.zeros(len(nd.place), bool)
     if not deck.any():
@@ -326,8 +326,6 @@ def _drawn(nd: "_on._Nodes", grid: Grid, q: np.ndarray,
         return ras, _strays(nd, ras.node, ras.area)
     ras, first = _od.merged(_raster(_od.subset(nd, ~deck), grid, q),
                             _raster(_od.subset(nd, deck), grid, q), ~deck, deck)
-    ras = _dc.replace(ras, node=_od.stations(nd, deck, ras, _strays(nd, ras.node, ras.area),
-                                             first, grid))
     return ras, _od.join(_strays(nd, ras.node, ras.area), ras, first)
 
 
