@@ -322,8 +322,8 @@ def _wide_lines(pm, rep: _t.Mapping, to_ll) -> _t.Iterator[str]:
     yield (f"  wide places (12-12o): {len(w['bodies'])} of "
            f"{sum(b.polygon.area for b in w['bodies']):.0f} m2, "
            f"{sum(len(b.vertices) for b in w['bodies'])} vertices, {w['pairs']} pairs at one "
-           f"grade; left out: {w['two_fixed']} between two fixed feet, {w['stub']} on a stub, "
-           f"{w['walls']} across a wall")
+           f"grade ({w['stub']} on a stub's vertex); left out: {w['two_fixed']} between two "
+           f"fixed feet, {w['walls']} across a wall")
     for r in (r for r in rep["released"] if "vertices" in r):
         lat, lon = to_ll(*pm.vertices[r["far_v"]].xy)
         yield (f"  WIDE PLACE released to {100 * r['grade']:.1f} % (12-12o (6)): {r['far']} over "

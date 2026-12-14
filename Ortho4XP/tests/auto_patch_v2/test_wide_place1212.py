@@ -116,7 +116,7 @@ def test_the_middle_of_four_roads_is_one_sheet_and_the_roads_keep_their_rows(law
     assert was == now and was
 
 
-def test_a_chord_that_leaves_the_place_a_fixed_pair_and_a_stub_take_no_row(law):
+def test_a_chord_that_leaves_the_place_and_a_fixed_pair_take_no_row_a_stub_takes_one(law):
     page = unary_union([box(300, 300, 400, 340), box(300, 300, 340, 400)])
     page = page.buffer(-15.0).buffer(15.0, quad_segs=4)         # an L with round corners
     airport, pm = CPT._world(law, [("service_road", "pav1", page)], {})
@@ -135,15 +135,23 @@ def test_a_chord_that_leaves_the_place_a_fixed_pair_and_a_stub_take_no_row(law):
     assert all(r.follows is None for k, r in _sheet(one).items() if a not in k)
     _cs, two, rep = _rows(law, airport, pm, fixed=(a, b))
     assert (a, b) not in _sheet(two) and rep["two_fixed"] == 1
+    # a stub's vertex inside the place is the sheet's: its pairs take the row,
+    # one-way where the stub's end is fixed
     _cs, stub, rep = _rows(law, airport, pm, stubs=(a,))
-    assert not [k for k in _sheet(stub) if a in k] and rep["stub"] == len(
-        [k for k in sheet if a in k])
+    assert set(_sheet(stub)) == set(sheet) and rep["stub"] == len([k for k in sheet if a in k])
+    _cs, held, _rep = _rows(law, airport, pm, fixed=(a,), stubs=(a,))
+    assert {r.follows for k, r in _sheet(held).items() if a in k} == {
+        (next(v for v in k if v != a),) for k in sheet if a in k}
 
 
 @pytest.mark.parametrize("grade, low, high, listed", [
-    (0.03, 0.0, 0.0, False), (0.08, 0.08, 0.10, False), (0.12, 0.0999, 0.10, True)])
+    (0.03, 0.0, 0.0, False), (0.08, 0.08, 0.10, False), (0.12, 0.08, 0.081, True),
+    (0.30, 0.0585, 0.06, True)])
 def test_two_holders_raise_the_place_to_what_they_need_and_no_more(law, grade, low, high, listed):
-    """Two pads 44 m apart with one 40 m wide piece between that no road touches."""
+    """Two pads 44 m apart with one 40 m wide piece between that no road touches.
+    Where even 10 % cannot join them the place rises only by the share of the
+    shortfall the release closes (12-12o (6) "only where needed"): 12 % apart
+    closes 2.0 of 3.25 m, 30 % apart 2.0 of 11.2 m."""
     airport, pm = CPT._world(law, [("building", "a", box(0, 300, 100, 400)),
                                    ("building", "b", box(144, 300, 244, 400)),
                                    ("groundside_pavement", "gap:0", box(102, 300, 142, 400))], {})
@@ -199,3 +207,19 @@ def test_the_published_bound_is_what_the_verify_stage_reads(law, plaza, grade, f
     assert all(r["cap_pct"] == pytest.approx(5.0, abs=0.02) for r in within)
     assert read(_dc.replace(patch, publication={k: r for k, r in patch.publication.items()
                                                 if k != "wide_place_pairs"}))[1]
+
+
+def test_a_sheet_row_a_pad_seat_holds_is_named_with_both_holders():
+    """12-12o (7): the windows read no pad seat; a relaxed sheet row whose
+    conflict a pad stands in is listed with the pad and the other holder."""
+    def rec(row, inputs, s, comp, pads=()):
+        return {"row": row, "inputs": inputs, "s_m": s, "stage": "stage2", "component": comp,
+                "pads": list(pads), "site": [30.1, 31.4], "against": {}}
+    got = W.pad_held_lines([
+        rec("pavement", ["wide:49"], 0.4, 3, ["building31"]),
+        rec("pavement", ["wide:49"], 1.2, 3, ["building31"]),
+        rec("road_cap", ["building31", "objpav394"], 3.7, 3, ["building31"]),
+        rec("pavement", ["wide:7"], 0.5, 4),                     # no pad: the windows' own
+        rec("road_cap", ["x"], 0.5, 5, ["building9"])])          # no sheet row
+    assert len(got) == 1 and "2 sheet row(s) of wide:49" in got[0]
+    assert "worst 1.20 m" in got[0] and "building31" in got[0] and "objpav394" in got[0]

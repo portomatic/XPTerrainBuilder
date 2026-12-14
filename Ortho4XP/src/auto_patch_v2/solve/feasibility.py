@@ -45,7 +45,8 @@ import scipy.sparse as sp
 
 from ..law import Law
 from ..law.tables import design as design_law
-from ..model.planar import PlanarMap
+from ..law.tables import is_rigid_role
+from ..model.planar import PlanarMap, pad_block
 from .design_report import row_metre_scale
 from .design_roles import HeadTest, ruling_head
 
@@ -437,6 +438,7 @@ def check_hard_set(planar: PlanarMap, law: Law, one: list, hard_i: np.ndarray,
         c[heads[i]] = c.get(heads[i], 0) + 1
         rep.support_by_head[heads[i]] = rep.support_by_head.get(heads[i], 0) + 1
     names_t = list(d.hard_conflict_tiers)
+    pads = _component_pads(planar, law, one, rows, sup, lab)
     for i in rel:
         i = int(i)
         k = int(rows[i])
@@ -454,8 +456,35 @@ def check_hard_set(planar: PlanarMap, law: Law, one: list, hard_i: np.ndarray,
             "stage": stage,
             "vertices": [list(planar.vertices[int(v)].key) for v, _c in terms
                          if int(v) in planar.vertices][:4],
-            "inputs": [str(t) for t in (row.source.inputs or ())][:3]})
+            "inputs": [str(t) for t in (row.source.inputs or ())][:3],
+            "component": comp_of.get(i, -1), "pads": pads.get(comp_of.get(i, -1), [])})
     return rows[rel], rep
+
+
+def _component_pads(planar: PlanarMap, law: Law, one: list, rows: np.ndarray,
+                    sup: np.ndarray, lab: np.ndarray) -> dict[int, list[str]]:
+    """``{component: the pad blocks its rows stand on}``: the rigid pads
+    (a seat of record) among a conflict's holders, so a relaxed row is named
+    with the pad that held it (``pipeline/wide_place.pad_held_lines``)."""
+    rigid: dict[str, bool] = {}
+    out: dict[int, set[str]] = {}
+    faces = getattr(planar, "faces", None) or {}
+    for j in range(sup.size):
+        for v, _c in one[int(rows[int(sup[j])])][0]:
+            q = planar.vertices.get(int(v))
+            for f in (faces.get(k) for k in getattr(q, "incident_faces", ())):
+                if f is not None and f.role not in rigid:
+                    rigid[f.role] = _rigid(law, f.role)
+                if f is not None and rigid[f.role]:
+                    out.setdefault(int(lab[j]), set()).add(pad_block(getattr(f, "ref", "")))
+    return {c: sorted(b)[:8] for c, b in out.items()}
+
+
+def _rigid(law: Law, role: str) -> bool:
+    try:
+        return is_rigid_role(law, role)
+    except (KeyError, AttributeError):
+        return False
 
 
 def shipped_conflicts(*reps: _t.Any) -> list[dict[str, _t.Any]]:

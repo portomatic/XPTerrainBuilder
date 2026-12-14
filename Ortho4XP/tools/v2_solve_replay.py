@@ -3115,6 +3115,9 @@ def replay(pkl: Path, resume: str, drop: list[str], json_out: Path | None,
         for _line in door_line_failures(hard_conflict, float(getattr(
                 law.tables.structures.placement, "door_airside_give_m", 0.0))):
             print(f"[{icao}] {_line}")
+        from auto_patch_v2.pipeline.wide_place import pad_held_lines
+        for _line in pad_held_lines(hard_conflict):
+            print(f"[{icao}] {_line}")
     except ImportError:                    # a tree that predates it
         pass
     if late_from is None and prob.get("stage1") is not None:
