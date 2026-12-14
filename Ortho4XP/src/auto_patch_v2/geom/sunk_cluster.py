@@ -28,14 +28,33 @@ from shapely.ops import unary_union
 
 from .pad_evidence import mostly_under_grade
 
-__all__ = ["closed_outline", "is_sunk", "sunk_ground"]
+__all__ = ["closed_outline", "is_sunk", "outline_polygon", "sunk_ground"]
 
 
 def closed_outline(c: _t.Any, to_xy: _t.Callable[[float, float], tuple[float, float]],
                    touch_m: float, simplify_m: float = 0.0):
     """The union of cluster ``c``'s footprint rings (``(lat, lon)``) in the
     planar frame, closed at the touch tolerance (a mitred dilate/erode) and
-    simplified back; ``None`` where it has no ring."""
+    simplified back; ``None`` where it has no ring.
+
+    A cluster carrying its GROUP'S OUTLINE drawn from above
+    (``PlanCluster.outline``, owner RULINGS 2026-12-13a/b, 14a (1)) is that
+    outline, holes kept, with its member rings: the one flat pad of the
+    group covers its whole plan, under raised parts too.  The rings stay
+    in it: MEASURED KATL, the terminal's cluster (2,318 members) holds
+    142,602 m2 of rings (the north garage, 71,790 m2) its group's outline
+    mask does not, and the outline alone dropped their pads."""
+    drawn = outline_polygon(c, to_xy)
+    u = _rings_closed(c, to_xy, touch_m, simplify_m)
+    if drawn is None or u is None:
+        return drawn if u is None else u
+    u = unary_union([drawn, u])
+    return u if u.is_valid else u.buffer(0.0)
+
+
+def _rings_closed(c: _t.Any, to_xy: _t.Callable[[float, float], tuple[float, float]],
+                  touch_m: float, simplify_m: float):
+    """The union of ``c``'s rings, closed at ``touch_m`` (:func:`closed_outline`)."""
     ps: list[Polygon] = []
     for r in (getattr(c, "rings", ()) or ()):
         if len(r) < 3:
@@ -60,6 +79,27 @@ def closed_outline(c: _t.Any, to_xy: _t.Callable[[float, float], tuple[float, fl
         if not u.is_valid:
             u = u.buffer(0.0)
     return u
+
+
+def outline_polygon(c: _t.Any, to_xy: _t.Callable[[float, float], tuple[float, float]]):
+    """Cluster ``c``'s group outline (``outline``: polygons of ``(lat, lon)``
+    rings, the first of each its exterior) in the planar frame; ``None``
+    where it carries none."""
+    ps: list[Polygon] = []
+    for poly in (getattr(c, "outline", ()) or ()):
+        if not poly or len(poly[0]) < 4:
+            continue
+        g = Polygon([to_xy(lo, la) for la, lo in poly[0]],
+                    [[to_xy(lo, la) for la, lo in h] for h in poly[1:] if len(h) >= 4])
+        ps.extend(q for q in _polys(g if g.is_valid else g.buffer(0.0)))
+    return unary_union(ps) if ps else None
+
+
+def _polys(g: _t.Any) -> list[Polygon]:
+    """The non-empty polygons of ``g``."""
+    if isinstance(g, Polygon):
+        return [] if g.is_empty else [g]
+    return [q for q in getattr(g, "geoms", ()) if isinstance(q, Polygon) and not q.is_empty]
 
 
 def is_sunk(c: _t.Any, admission: _t.Any) -> "bool | None":

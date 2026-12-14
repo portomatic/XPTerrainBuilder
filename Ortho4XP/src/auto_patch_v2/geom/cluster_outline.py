@@ -384,6 +384,7 @@ def cluster_outlines(clusters: _t.Sequence[_t.Any],
                      refused=None,
                      slope=None,
                      routes=None,
+                     aloft=None,
                      ) -> "tuple[list[tuple[str, _t.Any, Polygon]], dict[str, int]]":
     """``([(pad id, cluster, its pad polygon), ...], counts)`` in the
     planar frame's metres — one entry per PIECE, and each PIECE IS ITS
@@ -550,6 +551,16 @@ def cluster_outlines(clusters: _t.Sequence[_t.Any],
     population must never be read as a refused one, the same discipline
     ``plan_clusters`` keeps for a plan with no solid heights.
 
+    THE GROUP OUTLINE (owner RULINGS 2026-12-13b, 2026-12-14a (1)): a
+    cluster carrying its group's outline drawn from above
+    (``PlanCluster.outline``) mints that outline (``closed_outline``), and
+    rule 8 leaves the ground under the group's OWN raised decks in it
+    (``aloft``, the welded decks' shades): there is no hole in a group's
+    pad under a road deck, a people mover or a canopy -- the pad carries
+    the roads through the complex (14b (1)).  Counted ``outline_pads`` and
+    ``aloft_kept_m2``.  The other shades (base slabs, sunken ramps, walls,
+    tunnel mouths, deck stacks) still leave it.
+
     ``touch_m <= 0`` disarms the close (rule 2); ``bridge_m <= 0``
     disarms (2a); ``airside=None``
     disarms the clip (rule 4); ``walled_only=False`` and ``min_m2=0``
@@ -570,7 +581,9 @@ def cluster_outlines(clusters: _t.Sequence[_t.Any],
               "taxi_route_over": 0, "taxi_route_touch": 0,
               "unmeasured": 0, "osm_vouched": 0, "cache_vouched": 0,
               # owner RULINGS 2026-10-19w: under the bar but floating
-              "slope_padded": 0}
+              "slope_padded": 0,
+              # 2026-12-13b / 14a (1): group outlines and their decks' ground
+              "outline_pads": 0, "aloft_kept_m2": 0.0}
     if not clusters:
         return [], counts
     order = sorted(
@@ -702,9 +715,15 @@ def cluster_outlines(clusters: _t.Sequence[_t.Any],
                 # (a ``True`` from a caller's own predicate reads as OSM)
                 counts["cache_vouched" if vouch == CACHE_VOUCHED_SOURCE
                        else "osm_vouched"] += 1
-        if shades is not None and not shades.is_empty and u.intersects(shades):
+        drawn = bool(getattr(c, "outline", ()))
+        shade = shades
+        if drawn and shade is not None and aloft is not None and u.intersects(aloft):
+            # 14a (1): the group's own decks keep their ground in its pad
+            shade = shade.difference(aloft.intersection(u))
+            counts["aloft_kept_m2"] += u.intersection(aloft).area
+        if shade is not None and not shade.is_empty and u.intersects(shade):
             # rule 8: the welded deck's shade leaves the outline
-            u = u.difference(shades)
+            u = u.difference(shade)
             if not u.is_valid:
                 u = u.buffer(0.0)
             if u.is_empty or u.area <= 0.0:
@@ -738,10 +757,12 @@ def cluster_outlines(clusters: _t.Sequence[_t.Any],
         counts["still_in_pieces"] += len(pieces) - 1
         cid = str(getattr(c, "id", i))
         pieces.sort(key=lambda g: (round(g.bounds[1], 3), round(g.bounds[0], 3)))
+        counts["outline_pads"] += len(pieces) if drawn else 0
         for k, piece in enumerate(pieces):
             out.append((cid if len(pieces) == 1 else f"{cid}/{k}", c, piece))
             taken.append(piece)
     counts["pads"] = len(out)
+    counts["aloft_kept_m2"] = round(counts["aloft_kept_m2"], 1)
     return out, counts
 
 

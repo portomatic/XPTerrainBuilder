@@ -690,6 +690,8 @@ def cluster_pad_pieces(airport: Airport, law, airside=None, slope: bool = True,
     # the same ``Airport.buildings``), so a cluster this site refuses is a
     # cluster ``constraints/cluster_pad`` refuses.
     _refused: list[dict] = []
+    from ..geom.cluster_outline import deck_shades as _deck_shades
+    _raw = _deck_shades(getattr(airport, "partition", None), to_xy)
     got, counts = cluster_outlines(cl, to_xy, float(st.footprint_touch_m),
                                    airside=_mint_airside,
                                    # §16g (10) (7): LEAVES GET NO PAD
@@ -710,15 +712,16 @@ def cluster_pad_pieces(airport: Airport, law, airside=None, slope: bool = True,
                                    slope=slope_witness(airport, law) if slope else None,
                                    # owner RULINGS 2026-11-19k (2): a taxi
                                    # route never crosses a building
-                                   routes=RouteWitness(airport))
+                                   routes=RouteWitness(airport),
+                                   # owner RULINGS 2026-12-14a (1): a group's
+                                   # own decks keep their ground in its pad
+                                   aloft=_raw)
     CLUSTER_PADS.update(counts)
     # the refusals, LISTED with ref + gate + measured value (and the
     # footprint's length/width, which issue #229 reads)
     CLUSTER_PADS["refused"] = _refused
     CLUSTER_PADS["deck_shade_m2"] = round(shades.area, 1) if shades is not None else 0.0
     # #2091 R3: the welded decks' own ground slabs left IN the outlines
-    from ..geom.cluster_outline import deck_shades as _deck_shades
-    _raw = _deck_shades(getattr(airport, "partition", None), to_xy)
     CLUSTER_PADS["deck_floor_m2"] = (0.0 if _raw is None else round(
         _raw.area if shades is None else _raw.difference(shades).area, 1))
     CLUSTER_PADS["base_slab_m2"] = round(sum(
