@@ -255,17 +255,20 @@ def test_the_outline_is_the_groups_plan(tmp_path):
     assert 100.0 <= poly.area <= 150.0
 
 
-# RULINGS 2026-12-14c: a long elevated deck (a people mover's) never joins two
-# groups; one meeting ONE group joins it (a road deck at its terminal)
+# RULINGS 2026-12-14c as narrowed by the owner 2026-12-14T23:22Z: a long
+# elevated deck joins the groups it meets, but a SPAN (a long free run
+# between two buildings, a people mover's) is a group of its own
 GUIDEWAY = (8.0, 192.0, 8.0, 9.0, -15.0, 5.0)        # 184 m x 20 m, 8 m up
+BIG = (0.0, 40.0, 0.0, 10.0, -40.0, 0.0)             # 40 x 40 m: a building
 
 
 @pytest.mark.parametrize("kind", ["flag", "signature", None])
 def test_a_people_mover_deck_does_not_join_two_buildings(tmp_path, kind):
-    """The author's hard-deck object cuts; a building the signature pass
-    found a deck plate in is a building and joins (outline_decks doc)."""
-    ap, units, _w, cache = _scene(tmp_path, [("a", [BLD], (), (0, 0)),
-                                             ("b", [BLD], (), (190, 0)),
+    """The author's hard-deck object spanning 150 m between two buildings
+    cuts; a building the signature pass found a deck plate in is a building
+    and joins (outline_decks doc)."""
+    ap, units, _w, cache = _scene(tmp_path, [("a", [BIG], (), (0, 0)),
+                                             ("b", [BIG], (), (190, 0)),
                                              ("apm", [GUIDEWAY], (), (0, 0))],
                                   parted={"a", "b"}, decks={"apm"} if kind else (),
                                   kind=kind or "flag")
@@ -280,3 +283,42 @@ def test_a_deck_meeting_one_building_rides_it(tmp_path):
                                   decks={"apm"})
     v, _ = _groups(ap, units, cache)
     assert _same(v, 0, 1)
+
+
+@pytest.mark.parametrize("b_at, deck", [
+    (60.0, (30.0, 70.0, 8.0, 9.0, -15.0, 5.0)),      # a platform: free run 20 m < 30 m
+    (80.0, (0.0, 85.0, 8.0, 9.0, -15.0, 5.0)),       # free run 40 m, not over its 40 m stretch
+])
+def test_a_platform_between_two_buildings_joins_them(tmp_path, b_at, deck):
+    """No span: the deck joins every group it meets (the owner: the station
+    is part of the main terminal group)."""
+    ap, units, _w, cache = _scene(tmp_path, [("a", [BIG], (), (0, 0)),
+                                             ("b", [BIG], (), (b_at, 0)),
+                                             ("apm", [deck], (), (0, 0))],
+                                  decks={"apm"})
+    v, _ = _groups(ap, units, cache)
+    assert _same(v, 0, 1) and _same(v, 0, 2)
+
+
+def test_a_deck_between_two_small_groups_joins_them(tmp_path):
+    """Only groups passing the building test bound a span."""
+    ap, units, _w, cache = _scene(tmp_path, [("a", [BLD], (), (0, 0)),
+                                             ("b", [BLD], (), (190, 0)),
+                                             ("apm", [GUIDEWAY], (), (0, 0))],
+                                  decks={"apm"})
+    v, _ = _groups(ap, units, cache)
+    assert _same(v, 0, 1)
+
+
+def test_a_span_keeps_its_supports(tmp_path):
+    """A post under the span's free run, meeting nothing else, is the
+    span's; the span is neither building's."""
+    post = (99.0, 101.0, 0.0, 8.0, -6.0, -4.0)
+    ap, units, _w, cache = _scene(tmp_path, [("a", [BIG], (), (0, 0)),
+                                             ("b", [BIG], (), (190, 0)),
+                                             ("apm", [GUIDEWAY], (), (0, 0)),
+                                             ("post", [post], (), (0, 0))],
+                                  decks={"apm"})
+    v, _ = _groups(ap, units, cache)
+    g = v.group_of()
+    assert _same(v, 2, 3) and g[2] != g[0] and g[2] != g[1] and g[0] != g[1]
