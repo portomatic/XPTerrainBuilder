@@ -280,3 +280,90 @@ def test_a_deck_meeting_one_building_rides_it(tmp_path):
                                   decks={"apm"})
     v, _ = _groups(ap, units, cache)
     assert _same(v, 0, 1)
+
+
+# RULINGS 2026-12-14d (spec station-rule-spec-20261214.md §5): a deck meeting
+# two or more groups rides its station; only a span between stations is a link
+STATION_A = (0.0, 40.0, 0.0, 10.0, -40.0, 0.0)       # 40 x 40 m: a station
+STATION_B = (80.0, 120.0, 0.0, 10.0, -40.0, 0.0)
+
+
+def _who(who, name):
+    return sorted(p for p, (n, _b) in who.items() if n == name)
+
+
+def test_t1_a_deck_along_a_station_that_grazes_another_rides_the_first(tmp_path):
+    a = (0.0, 80.0, 0.0, 10.0, -40.0, 0.0)
+    b = (82.0, 122.0, 0.0, 10.0, -40.0, 0.0)
+    deck = (5.0, 85.0, 8.0, 9.0, -22.0, -18.0)
+    ap, units, who, cache = _scene(tmp_path, [("a", [a], (), (0, 0)), ("b", [b], (), (0, 0)),
+                                              ("plat", [deck], (), (0, 0))], decks={"plat"})
+    v, _ = _groups(ap, units, cache)
+    g = v.group_of()
+    pa, pb, pd = _who(who, "a")[0], _who(who, "b")[0], _who(who, "plat")[0]
+    assert g[pd] == g[pa] and g[pb] != g[pa]
+
+
+def _spanned(tmp_path):
+    span = (30.0, 90.0, 8.0, 9.0, -22.0, -18.0)        # 10 m at each, 40 m free
+    piers = [(50.0, 52.0, 0.0, 7.0, -21.0, -19.0), (68.0, 70.0, 0.0, 7.0, -21.0, -19.0)]
+    return _scene(tmp_path, [("a", [STATION_A], (), (0, 0)), ("b", [STATION_B], (), (0, 0)),
+                             ("rail", [span] + piers, (), (0, 0))], decks={"rail"})
+
+
+def test_t2_a_span_between_two_stations_is_its_own_group_with_its_piers(tmp_path):
+    ap, units, who, cache = _spanned(tmp_path)
+    v, _ = _groups(ap, units, cache)
+    g = v.group_of()
+    pa, pb = _who(who, "a")[0], _who(who, "b")[0]
+    rail = _who(who, "rail")
+    assert len(rail) == 3 and len({g[p] for p in rail}) == 1
+    assert len({g[pa], g[pb], g[rail[0]]}) == 3
+    # T6: the masks follow the relabelled raster: the span's own outline
+    poly = v.outline.polygon(int(g[rail[0]]))
+    assert 200.0 <= poly.area <= 320.0
+
+
+def test_t3_absorb_beats_the_loose_piece_rule(tmp_path):
+    """A lamp of a file whose larger group stands far away meets the
+    platform: it rides the platform's station, not its file's group."""
+    deck = (5.0, 70.0, 8.0, 9.0, -22.0, -18.0)
+    lamp = (60.0, 62.0, 0.0, 12.0, -21.0, -19.0)
+    far = (300.0, 320.0, 0.0, 5.0, -20.0, 0.0)
+    ap, units, who, cache = _scene(tmp_path, [("a", [STATION_A], (), (0, 0)),
+                                              ("lamp", [lamp, far], (), (0, 0)),
+                                              ("plat", [deck], (), (0, 0))], decks={"plat"})
+    v, _ = _groups(ap, units, cache)
+    g = v.group_of()
+    pa, pd = _who(who, "a")[0], _who(who, "plat")[0]
+    pl, pf = sorted(_who(who, "lamp"), key=lambda p: who[p][1])
+    assert g[pd] == g[pa] == g[pl] and g[pf] != g[pa]
+    # T6: the station's outline holds the platform past its building
+    assert v.outline.polygon(int(g[pa])).area >= 1600.0 + 25.0 * 4.0
+
+
+def test_t4_small_groups_are_never_stations(tmp_path):
+    """A deck between two 20 m2 groups meets no station: round 3 (its own)."""
+    small = (0.0, 4.0, 0.0, 3.0, -5.0, 0.0)
+    deck = (2.0, 80.0, 8.0, 9.0, -4.0, -1.0)
+    ap, units, who, cache = _scene(tmp_path, [("s1", [small], (), (0, 0)),
+                                              ("s2", [small], (), (76, 0)),
+                                              ("plat", [deck], (), (0, 0))], decks={"plat"})
+    v, _ = _groups(ap, units, cache)
+    g = v.group_of()
+    p1, p2, pd = _who(who, "s1")[0], _who(who, "s2")[0], _who(who, "plat")[0]
+    assert len({g[p1], g[p2], g[pd]}) == 3
+
+
+@pytest.mark.parametrize("objs", ["one", "none"])
+def test_t5_one_or_no_group_is_round_3(tmp_path, monkeypatch, objs):
+    from auto_patch_v2.airport import outline_decks as od
+    scene = [("apm", [GUIDEWAY], (), (0, 0))]
+    if objs == "one":
+        scene.insert(0, ("a", [STATION_A], (), (0, 0)))
+    ap, units, _w, cache = _scene(tmp_path, scene, decks={"apm"})
+    v, _ = _groups(ap, units, cache)
+    monkeypatch.setattr(od, "ride", lambda nd, deck, ras, final, *a, **k: (ras, final))
+    v3, _ = _groups(ap, units, cache)
+    assert np.array_equal(v.gids, v3.gids)
+    assert v.outline.masks == v3.outline.masks

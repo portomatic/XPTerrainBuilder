@@ -25,7 +25,9 @@ their seams.  Then, per part:
   (``footprint_view._contents``, ``[placement] contents_min_fraction``);
 * A LONG ELEVATED DECK (a people mover's or a railway's, RULINGS
   2026-12-14c; ``outline_decks``) is drawn on its own and joins a group only
-  where it meets one; meeting two or more it is a group of its own;
+  where it meets one; meeting two or more, its platforms ride their
+  stations and only its spans between stations are groups of their own
+  (RULINGS 2026-12-14d);
 * A LOOSE PIECE (spec §2.5 as RULINGS 2026-12-13d (2) answered it:
   "everything in the group stays together"): a group whose bodies are all
   one file's rides that file's largest group (same file, never cut); a
@@ -313,12 +315,13 @@ def _strays(nd: "_on._Nodes", node_lab: np.ndarray, area: np.ndarray) -> np.ndar
     return final
 
 
-def _drawn(nd: "_on._Nodes", grid: Grid, q: np.ndarray,
-           units: _t.Sequence[_t.Any] = ()) -> tuple[Raster, np.ndarray]:
+def _drawn(nd: "_on._Nodes", grid: Grid, q: np.ndarray, units: _t.Sequence[_t.Any],
+           rules: _t.Any) -> tuple[Raster, np.ndarray]:
     """``(raster, final[raw])``: every body drawn and labelled, the stray
     rule applied; a long elevated deck of ``units`` drawn on its own and
-    joined only where it meets one group (``outline_decks``, RULINGS
-    2026-12-14c)."""
+    joined only where it meets one group; one meeting two or more rides its
+    stations (``outline_decks``, RULINGS 2026-12-14c/d; ``rules`` the link
+    law's, ``outline_links.link_rules``)."""
     from . import outline_decks as _od
     deck = _od.deck_nodes(nd, units) if units else np.zeros(len(nd.place), bool)
     if not deck.any():
@@ -326,7 +329,8 @@ def _drawn(nd: "_on._Nodes", grid: Grid, q: np.ndarray,
         return ras, _strays(nd, ras.node, ras.area)
     ras, first = _od.merged(_raster(_od.subset(nd, ~deck), grid, q),
                             _raster(_od.subset(nd, deck), grid, q), ~deck, deck)
-    return ras, _od.join(_strays(nd, ras.node, ras.area), ras, first)
+    return _od.ride(nd, deck, ras, _od.join(_strays(nd, ras.node, ras.area), ras, first),
+                    first, grid, rules, q)
 
 
 def derive(airport: _t.Any, cache: _t.Any, law: _t.Any, ground: _t.Collection[str] = (),
@@ -336,11 +340,12 @@ def derive(airport: _t.Any, cache: _t.Any, law: _t.Any, ground: _t.Collection[st
     (module doc); ``queries`` frame points ``(k, 2)`` whose group is read
     on the way (:attr:`Raster.query`); ``units`` name the long elevated
     decks drawn on their own (:func:`_drawn`)."""
+    from . import outline_links as _ol
     og = law.tables.structures.outline_groups
     nd = _on.nodes(airport, cache, law, ground, memo)
     grid = _grid(nd.tri, law)
     q = np.zeros((0, 2)) if queries is None else np.asarray(queries, float).reshape(-1, 2)
-    ras, final = _drawn(nd, grid, q, units)
+    ras, final = _drawn(nd, grid, q, units, _ol.link_rules(law))
     n_r = (int(ras.rows.max()) + 1 if len(ras.rows) else 1) // grid.level + 1
     n_c = (int(ras.cols.max()) + 1 if len(ras.cols) else 1) // grid.level + 1
     level = _level(nd, grid, (n_r, n_c), float(og.link_level_piece_max_m2))
@@ -486,6 +491,7 @@ def labels(airport: _t.Any, units: _t.Sequence[_t.Any], objects: _t.Sequence[_t.
     as the footprint view's relation; ``objects`` name the pack's terrain
     models (the GROUND class, left out)."""
     from . import footprint_view as _fv
+    from . import outline_links as _ol
     from .free_line import free_law
     t0 = time.perf_counter()
     og = law.tables.structures.outline_groups
@@ -520,7 +526,7 @@ def labels(airport: _t.Any, units: _t.Sequence[_t.Any], objects: _t.Sequence[_t.
         qown.append(np.full(len(pts), n + len(qown)))     # placeholder owner, below
     grid = _grid(nd.tri, law)
     q = np.concatenate(qs) if qs else np.zeros((0, 2))
-    ras, final = _drawn(nd, grid, q, units)
+    ras, final = _drawn(nd, grid, q, units, _ol.link_rules(law))
     node_lab = final[ras.node]
     q_lab = final[ras.query]
     lab = np.zeros(n, np.int64)
