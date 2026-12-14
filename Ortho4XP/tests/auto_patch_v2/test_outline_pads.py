@@ -101,3 +101,16 @@ def test_the_airside_wins_under_an_outline():
     drawn = _drawn("unit:0#5", [_sq(0, 0, 80, 30)], (_poly_ll(0, 0, 80, 30),))
     got, n = CO.cluster_outlines([drawn], ident, 0.5, airside=air)
     assert abs(got[0][2].area - 1800.0) < 1.0 and n["clipped"] == 1
+
+
+def test_the_outline_additions_yield_to_the_pavement():
+    """14a (2): what the outline adds beyond the rings keeps off the
+    pavement it is handed (the mint hands the airport's pavement grown by
+    the design's frontage); the rings themselves keep their pad."""
+    rings = [_sq(0, 0, 40, 30)]
+    c = _drawn("unit:0#7", rings, (_poly_ll(0, 0, 100, 30),))
+    pave = box(70, -10, 120, 40)
+    assert abs(closed_outline(c, ident, 0.5).area - 3000.0) < 1.0
+    assert abs(closed_outline(c, ident, 0.5, yield_to=pave).area - 2100.0) < 1.0
+    over = box(20, -10, 120, 40)          # pavement under a member too
+    assert abs(closed_outline(c, ident, 0.5, yield_to=over).area - 1200.0) < 1.0

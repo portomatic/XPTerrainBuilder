@@ -32,7 +32,7 @@ __all__ = ["closed_outline", "is_sunk", "outline_polygon", "sunk_ground"]
 
 
 def closed_outline(c: _t.Any, to_xy: _t.Callable[[float, float], tuple[float, float]],
-                   touch_m: float, simplify_m: float = 0.0):
+                   touch_m: float, simplify_m: float = 0.0, yield_to: _t.Any = None):
     """The union of cluster ``c``'s footprint rings (``(lat, lon)``) in the
     planar frame, closed at the touch tolerance (a mitred dilate/erode) and
     simplified back; ``None`` where it has no ring.
@@ -43,11 +43,20 @@ def closed_outline(c: _t.Any, to_xy: _t.Callable[[float, float], tuple[float, fl
     group covers its whole plan, under raised parts too.  The rings stay
     in it: MEASURED KATL, the terminal's cluster (2,318 members) holds
     142,602 m2 of rings (the north garage, 71,790 m2) its group's outline
-    mask does not, and the outline alone dropped their pads."""
+    mask does not, and the outline alone dropped their pads.
+
+    ``yield_to`` (owner RULINGS 2026-12-14a (2), 14b (3)): what the
+    OUTLINE adds beyond the rings never takes it -- the airport's pavement
+    kept a frontage off, so the apron or taxiway wins there and the pad
+    meets the airside only where its footprint did before.  MEASURED KATL
+    without it: the outline's additions met 3,170 more airside vertices
+    and moved 1,927 solve-owned airside vertices (worst 0.86 m)."""
     drawn = outline_polygon(c, to_xy)
     u = _rings_closed(c, to_xy, touch_m, simplify_m)
     if drawn is None or u is None:
         return drawn if u is None else u
+    if yield_to is not None and not yield_to.is_empty:
+        drawn = drawn.difference(yield_to)
     u = unary_union([drawn, u])
     return u if u.is_valid else u.buffer(0.0)
 

@@ -1850,8 +1850,8 @@ link_level_piece_max_m2 = 2500.0  # larger pieces (plan box) do not vote for the
 railing_links           = false   # 13a first pass: a railing on a deck moves with the group it stands in and links nothing; true = a body, as the prototype drew it
 light_contents          = true    # spec §2.4: a light-only object inside ONE group's outline moves with that group
 frame                   = "flat"  # spec §3.4 (owner question 1, lane L2): "flat" = the pack's own relative heights inside a group; "drawn" = each family on our ground under its own anchor
-pad_skip_aloft          = true    # 13b limit 1 (proposed, lane L3): no pad under parts a storey or more above the root, away from contacts
-pad_yield_airside       = true    # 13b limit 2 (proposed, lane L3): aprons and taxiways win where an outline reaches over them
+pad_skip_aloft          = false   # 13b limit 1 (proposed, lane L3) RULED OUT by owner RULINGS 2026-12-14a (1): everything inside a group gets pad, under raised parts too (geom/cluster_outline rule 8 keeps the group's own decks' ground)
+pad_yield_airside       = true    # owner RULINGS 2026-12-14a (2): what a group outline adds beyond its member rings keeps [design] pad_frontage_m off the airport's pavement, so aprons and taxiways win there (geom/sunk_cluster.closed_outline yield_to)
 
 [deck_gen]                          # spec docs/specs/2123.md Part A (#2123; owner RULINGS 2026-11-16y): a taxiway over a road the pack draws only as pavement gets a GENERATED deck
 max_cover_m       = 100.0   # A1 (3) / Q2: a road covered longer than this is a tunnel (its covered length, not the deck's)

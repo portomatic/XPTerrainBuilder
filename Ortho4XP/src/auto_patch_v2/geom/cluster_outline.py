@@ -374,6 +374,7 @@ def cluster_outlines(clusters: _t.Sequence[_t.Any],
                      touch_m: float,
                      simplify_m: float = OUTLINE_SIMPLIFY_M,
                      airside=None,
+                     yield_to=None,
                      walled_only: bool = False,
                      min_m2: float = 0.0,
                      thin_m: float = THIN_PIECE_WIDTH_M,
@@ -559,7 +560,9 @@ def cluster_outlines(clusters: _t.Sequence[_t.Any],
     pad under a road deck, a people mover or a canopy -- the pad carries
     the roads through the complex (14b (1)).  Counted ``outline_pads`` and
     ``aloft_kept_m2``.  The other shades (base slabs, sunken ramps, walls,
-    tunnel mouths, deck stacks) still leave it.
+    tunnel mouths, deck stacks) still leave it.  What the outline adds
+    beyond the member rings stays off ``yield_to`` (14a (2): the apron or
+    taxiway wins; ``closed_outline``).
 
     ``touch_m <= 0`` disarms the close (rule 2); ``bridge_m <= 0``
     disarms (2a); ``airside=None``
@@ -649,7 +652,7 @@ def cluster_outlines(clusters: _t.Sequence[_t.Any],
                 _refuse(refused, counts, "below_grade", c, "above_grade_min_m",
                         float(getattr(ev, "tallest_extent_m", 0.0)), None, ev)
                 continue
-        u = closed_outline(c, to_xy, touch_m, simplify_m)
+        u = closed_outline(c, to_xy, touch_m, simplify_m, yield_to=yield_to)
         if u is None:
             counts["no_rings"] += 1
             continue

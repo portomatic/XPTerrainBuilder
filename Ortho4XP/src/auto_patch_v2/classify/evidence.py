@@ -602,6 +602,18 @@ def _cluster_pads(airport: Airport, law, airside=None,
     return [g for _i, _c, g in cluster_pad_pieces(airport, law, airside, slope)]
 
 
+def _outline_yield(law, airside):
+    """What a group outline's additions keep off (owner RULINGS 2026-12-14a
+    (2), 14b (3); ``[outline_groups] pad_yield_airside``): the airport's
+    pavement grown by the design's ``pad_frontage_m``; ``None`` disarmed
+    or with no pavement."""
+    og = getattr(law.tables.structures, "outline_groups", None)
+    if airside is None or airside.is_empty or not bool(getattr(og, "pad_yield_airside", False)):
+        return None
+    from ..law.tables import design as _design
+    return airside.buffer(float(_design(law).pad_frontage_m), join_style=2)
+
+
 def cluster_pad_pieces(airport: Airport, law, airside=None, slope: bool = True,
                        bridge_m: "float | None" = None) -> list[tuple]:
     """THE MINT's own pieces ``(piece id, cluster, polygon)``
@@ -694,6 +706,9 @@ def cluster_pad_pieces(airport: Airport, law, airside=None, slope: bool = True,
     _raw = _deck_shades(getattr(airport, "partition", None), to_xy)
     got, counts = cluster_outlines(cl, to_xy, float(st.footprint_touch_m),
                                    airside=_mint_airside,
+                                   # owner RULINGS 2026-12-14a (2): an
+                                   # outline yields to the airport's pavement
+                                   yield_to=_outline_yield(law, airside),
                                    # §16g (10) (7): LEAVES GET NO PAD
                                    walled_only=True,
                                    min_m2=float(st.cluster_pad_min_m2),
