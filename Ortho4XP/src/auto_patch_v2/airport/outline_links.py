@@ -133,7 +133,7 @@ def split(mask: np.ndarray, oy: int, ox: int, level: np.ndarray,
     idx = np.arange(1, k + 1)
     sz = np.bincount(ol.ravel(), minlength=k + 1)[1:]
     deep = np.asarray(ndi.maximum(d, ol, idx), dtype=float)
-    ids = [int(i) for i, s, q in zip(idx, sz, deep) if s >= r.core_min and q >= r.core_radius]
+    ids = [int(i) for i, s, q in zip(idx, sz, deep, strict=True) if s >= r.core_min and q >= r.core_radius]
     if len(ids) < 2:
         return None, []
     keep = np.isin(ol, ids)
@@ -142,7 +142,7 @@ def split(mask: np.ndarray, oy: int, ox: int, level: np.ndarray,
     grown = ndi.grey_dilation(np.where(keep, ol, 0), size=(2 * r.touch + 1,) * 2)
     q = (grown > 0) & (rl > 0)
     touch: dict[int, set[int]] = {}
-    for a, b in set(zip(rl[q].tolist(), grown[q].tolist())):
+    for a, b in set(zip(rl[q].tolist(), grown[q].tolist(), strict=True)):
         touch.setdefault(a, set()).add(b)
     need = _needs(ol, ids, r, oy, ox, level, ground)
     par = {i: i for i in ids}

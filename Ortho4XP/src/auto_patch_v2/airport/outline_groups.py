@@ -137,7 +137,7 @@ def _seams(edges: dict) -> np.ndarray:
     """``(k, 2)`` global label pairs touching across tile seams (corners
     included)."""
     out = []
-    for (ti, tj), (top, bot, left, right) in edges.items():
+    for (ti, tj), (_top, bot, _left, right) in edges.items():
         nb = edges.get((ti, tj + 1))
         if nb is not None:
             for s in (-1, 0, 1):
@@ -477,7 +477,7 @@ def labels(airport: _t.Any, units: _t.Sequence[_t.Any], objects: _t.Sequence[_t.
     nd = _on.nodes(airport, cache, law, ground, memo)
     at = _placements(nd)
     node_of = {(int(k), int(c)): i for i, (k, c) in enumerate(zip(nd.place.tolist(),
-                                                                   nd.comp.tolist()))}
+                                                                   nd.comp.tolist(), strict=True))}
     own = _part_points(parts, airport.frame)
     kind = np.full(n, -1, np.int8)
     qs: list[np.ndarray] = [own]

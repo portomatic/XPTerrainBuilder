@@ -95,7 +95,7 @@ def compare(eng: np.ndarray, pro: np.ndarray, e_area: np.ndarray, p_area: np.nda
     """Both partitions over the nodes both read (module doc)."""
     ok = (eng > 0) & (pro > 0)
     e, p = eng[ok], pro[ok]
-    pairs = collections.Counter(zip(e.tolist(), p.tolist()))
+    pairs = collections.Counter(zip(e.tolist(), p.tolist(), strict=True))
     by_e: dict = collections.defaultdict(dict)
     by_p: dict = collections.defaultdict(dict)
     for (a, b), n in pairs.items():
@@ -290,7 +290,7 @@ def census(stage: str, proto_dir: str, sites=(), probes=(), radius: float = 15.0
             links = []
             sub = raw.copy() * 0
             nxt = int(raw.max()) + 1 if len(raw) else 1
-            for g, (lm, lk) in found.items():
+            for g, (_lm, lk) in found.items():
                 for q in lk:
                     e, n = d.grid.centre(np.array([q.at[0]]), np.array([q.at[1]]), d.grid.step)
                     la, lo = to_ll(float(e[0]), float(n[0]))
@@ -321,7 +321,7 @@ def census(stage: str, proto_dir: str, sites=(), probes=(), radius: float = 15.0
             row = nd.rows.row[nd.place]
             fin = d.final[raw]
             per = collections.defaultdict(set)
-            for r_, g_ in zip(row.tolist(), fin.tolist()):
+            for r_, g_ in zip(row.tolist(), fin.tolist(), strict=True):
                 if g_:
                     per[r_].add(g_)
             multi = [r_ for r_, gs in per.items() if len(gs) > 1]
@@ -339,7 +339,7 @@ def census(stage: str, proto_dir: str, sites=(), probes=(), radius: float = 15.0
             # prototype's reading
             t = rep["arms"]["railing_links_true"]
             at = {k: i for i, k in enumerate(t["_key"])}
-            both = [(i, at[k]) for i, k in enumerate(zip(nd.place.tolist(), nd.comp.tolist()))
+            both = [(i, at[k]) for i, k in enumerate(zip(nd.place.tolist(), nd.comp.tolist(), strict=True))
                     if k in at]
             mine = np.array([i for i, _j in both], dtype=np.int64)
             theirs = np.array([j for _i, j in both], dtype=np.int64)
@@ -351,7 +351,7 @@ def census(stage: str, proto_dir: str, sites=(), probes=(), radius: float = 15.0
                                                                (la, lo), radius)
                              for nm, (la, lo) in probes}
         arm["_raw"], arm["_area"] = raw, d.raster.area
-        arm["_key"] = list(zip(nd.place.tolist(), nd.comp.tolist()))
+        arm["_key"] = list(zip(nd.place.tolist(), nd.comp.tolist(), strict=True))
         rep.setdefault("arms", {})["railing_links_%s" % str(railing).lower()] = arm
     for a in rep["arms"].values():
         a.pop("_raw", None)
