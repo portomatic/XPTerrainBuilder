@@ -268,6 +268,14 @@ def _classes(airport: _t.Any, seat: _t.Any, members_of: _t.Mapping[int, list]) -
     return out
 
 
+def _pids_by_group(groups: _t.Mapping[int, int]) -> dict[int, list[int]]:
+    """``gid -> [pid]`` of a ``pid -> gid`` relation."""
+    out: dict[int, list[int]] = {}
+    for q, g in groups.items():
+        out.setdefault(int(g), []).append(int(q))
+    return out
+
+
 def _members_of(part: _t.Any, groups: _t.Mapping[int, int]
                 ) -> tuple[dict[int, list], dict[int, float], dict[int, bool]]:
     """``(gid -> [(member, its pids in the group)], pid -> its unit's AGL,
@@ -490,15 +498,21 @@ def build(airport: _t.Any, law: _t.Any, *, framed: bool = True
     groups = dict(seat.groups)
     members_of, _agl, feet = _members_of(part, groups)
     cls = _classes(airport, seat, members_of)
-    from .group_frame import pid_p, references
+    from .group_frame import flat_lifts, member_zeros, pid_p, references
     p_of, u_of = pid_p(airport)
     area = {int(p.pid): float(p.area_m2) for u in part.units for m in u.members for p in m.parts}
     refs = references(groups, area, p_of, u_of)
     ref = refs if framed else None
+    # THE FLAT FRAME, ONE DATUM (owner RULINGS 2026-12-13d (1); ``group_frame``)
+    zeros = member_zeros(part.units)
+    steps: dict = {}
+    lifts = {gid: flat_lifts(qs, area, p_of, u_of, zeros, steps)
+             for gid, qs in _pids_by_group(groups).items()}
+    stats["steps"] = steps
 
     def lift(gid: int, q: int) -> float:
-        """Part ``q``'s move into group ``gid``'s frame (I1)."""
-        return (p_of.get(q, 0.0) - refs[gid]) if framed and gid in refs else 0.0
+        """Part ``q``'s move into group ``gid``'s frame (I1, flat: 13d)."""
+        return lifts.get(gid, {}).get(q, 0.0) if framed else 0.0
     kw = _ul.water_law(law)
     split, storey = float(kw["split_m"]), float(kw["storey"])
     cells_min = int(law.tables.structures.building_pad.level_cells_min)
@@ -618,8 +632,8 @@ def build(airport: _t.Any, law: _t.Any, *, framed: bool = True
             rel = ("inside" if all(p in contents for p in ps) else
                    f"connects:{en.a.gid},{en.b.gid}" if en is not None else
                    f"rides:{rides}" if rides is not None else "rigid")
-            # I1/I2: the row's file origin over the group's frame zero
-            # (``P_u - P_ref - zero_y``): the row stands at ``z0 + offset_m``
+            # I1/I2 on the flat frame (13d): the row's file origin over the
+            # group's ONE datum (``lift - zero_y``): it stands at ``z0 + offset_m``
             members.append(Member(str(m.id), tuple(ps), rel,
                                   "exact" if len(rows) == 1 or zy != 0.0 else "assumed",
                                   round(lift(gid, ps[0]) - zy, 4)))

@@ -112,6 +112,20 @@ def test_a_row_x_plane_already_stands_right_is_left_on_the_ground():
     assert sorted(s.index for s in gw.msl) == [0, 2]
 
 
+def test_a_row_inside_a_group_is_never_left_on_its_own_ground():
+    """RULINGS 2026-12-13f: every row inside a group's outline moves with
+    the group (a car on a garage deck), so it is written at ``z0 + offset``
+    even where X-Plane's own placement stands it within the bar; a lone
+    object (its group's only row) sits on the ground (13f (2))."""
+    plan = _plan([Unit("unit:0", _LL, 0.0, (_member(0, [_part(1, area=90.0)]),
+                                             _member(1, [_part(2)])))],
+                 [_rec(1, (1, 2), z0=100.3, off=((0, 0.0), (1, 0.0)))])
+    gw = G.write_groups(plan, _dump(2), _flat(100.0), tol_m=0.25, reach_m=50.0)
+    assert not gw.kept and sorted((s.index, s.elevation) for s in gw.msl) == [(0, 100.3),
+                                                                             (1, 100.3)]
+    assert gw.counts["g4_rows_in_group"] == 2
+
+
 def test_soft_only_row_is_one_row_seat_never_cut():
     """LDSP's approach-light row: one anchor, kept whole as authored."""
     parts = [_part(i, i) for i in range(1, 6)]
@@ -176,12 +190,10 @@ def test_soft_row_anchored_far_off_its_plates_goes_to_their_own_ground():
     assert [(k.index, k.reason) for k in gw.kept] == [(0, "g4_row_seat")] and not gw.msl
 
 
-def test_detached_piece_far_below_leaves_a_touching_one_rides():
-    """RULINGS 2026-12-10e / 12-08l: a piece 20 m under its row's building
-    with a visible gap to it is a separate object on its own ground; the
-    same piece touching the building is held by it -- unless it is a
-    ground SHEET, which links nothing (footprint view L1) and lies on its
-    own ground."""
+def test_detached_piece_far_below_leaves_on_its_own_ground():
+    """RULINGS 2026-12-10e / 12-08l: a piece of another group 20 m under its
+    row's building with a visible gap to it is a separate object on its own
+    ground; a piece of no group authored a storey up is held however far."""
     def ground(la, lo):
         return 50.0 if la < _LL[0] + 5e-4 else 30.0
 
@@ -207,9 +219,11 @@ def test_detached_piece_far_below_leaves_a_touching_one_rides():
         return _plan([Unit("unit:0", _LL, 0.0, (_member(0, [
             dataclasses.replace(_part(1, area=90.0), height_m=5.0), side]),))],
             [_rec(1, (1,), z0=50.0, off=((0, 0.0),)), _rec(2, (2,), cls="soft", z0=None)])
+    # another group's piece (a soft group) is never held by touching: two
+    # outlines that touch are one group (RULINGS 2026-12-13a), so a piece
+    # still in another group stands on its own ground
     gw = G.write_groups(touching(2.0), _dump(1), low, **kw)
-    assert [(k.index, k.reason) for k in gw.kept] == [(0, "g4_on_ground")] and not gw.splits
-    assert gw.counts["g4_pieces_carried"] == 1
+    assert [b.msl_z for b in gw.splits[0].bodies] == [50.0, 30.0]
     gw = G.write_groups(touching(0.2), _dump(1), low, **kw)        # a sheet
     (s,) = gw.splits
     assert [b.msl_z for b in s.bodies] == [50.0, 30.0]
@@ -219,24 +233,6 @@ def test_detached_piece_far_below_leaves_a_touching_one_rides():
     gw = G.write_groups(_plan([Unit("unit:0", _LL, 0.0, (_member(0, [_part(1, area=90.0), up]),))],
                               [_rec(1, (1,), z0=50.0, off=((0, 0.0),))]),
                         _dump(1), ground, **kw)
-    assert not gw.splits and gw.counts["g4_pieces_carried"] == 1
-
-
-def test_a_piece_touches_its_group_in_another_row():
-    """``group_touch`` reads the group WHOLE: a sign standing against the
-    building's wall, drawn by ANOTHER row of the group (its own row holds
-    only a slab 200 m off), touches it and is held over the ground 20 m
-    down; read on its own row alone it would leave."""
-    wall = dataclasses.replace(_part(1, area=90.0), height_m=8.0)
-    slab = _part(2, area=90.0, dlat=0.002, feet=((_LL[0] + 0.002, _LL[1], 0.0),))
-    sign = dataclasses.replace(_part(3, 1, feet=((_LL[0], _LL[1], 0.0),)), height_m=2.0)
-    plan = _plan([Unit("unit:0", _LL, 0.0, (_member(0, [wall]), _member(1, [slab, sign])))],
-                 [_rec(1, (1, 2), z0=50.0, off=((0, 0.0), (1, 0.0)))])
-
-    def ground(la, lo):
-        return 30.0 if la < _LL[0] + 5e-4 else 50.0
-    gw = G.write_groups(plan, _dump(2), ground, tol_m=0.3, reach_m=100.0,
-                        storey_m=3.0, touch_m=0.1, write=False)
     assert not gw.splits and gw.counts["g4_pieces_carried"] == 1
 
 
@@ -284,15 +280,23 @@ def test_groups_within_the_bar_share_a_body():
     assert not gw.msl and gw.cuts == ((0, (50.0, 50.4)),)
 
 
-def test_hanging_piece_rides_its_host_ground_piece_leaves():
-    """R2 review §4: a piece its host holds a storey or more above its own
-    ground is in the air and rides; one standing on lower ground leaves."""
+def test_a_piece_on_its_bodys_plan_moves_with_it_one_off_it_leaves():
+    """RULINGS 2026-12-13a/d/f: a piece of the row in no group whose plan
+    lies on the body's is IN it, whatever its own ground (nothing inside a
+    group is cut from it); one off every body's plan on its own lower
+    ground leaves (R2 review §4: held only a storey or more up)."""
     hang = dataclasses.replace(_part(2, 1, feet=((43.5, 16.3, 0.0),)), height_m=2.0)
     plan = _plan([Unit("unit:0", _LL, 0.0, (_member(0, [_part(1, area=90.0), hang]),))],
                  [_rec(1, (1,), z0=50.0, off=((0, 0.0),))])
-    gw = G.write_groups(plan, _dump(1), _flat(40.0), tol_m=0.25, reach_m=50.0,
-                        storey_m=3.0, write=False)
-    assert [s.elevation for s in gw.msl] == [50.0] and gw.counts["g4_pieces_carried"] == 1
+    for z in (40.0, 49.0):
+        gw = G.write_groups(plan, _dump(1), _flat(z), tol_m=0.25, reach_m=50.0,
+                            storey_m=3.0, write=False)
+        assert [s.elevation for s in gw.msl] == [50.0] and not gw.splits
+        assert gw.counts["g4_pieces_inside"] == 1
+    off = dataclasses.replace(_part(2, 1, dlat=0.001, feet=((43.501, 16.3, 0.0),)),
+                              height_m=2.0)
+    plan = _plan([Unit("unit:0", _LL, 0.0, (_member(0, [_part(1, area=90.0), off]),))],
+                 [_rec(1, (1,), z0=50.0, off=((0, 0.0),))])
     gw = G.write_groups(plan, _dump(1), _flat(49.0), tol_m=0.25, reach_m=50.0,
                         storey_m=3.0, write=False)
     (s,) = gw.splits
@@ -300,25 +304,21 @@ def test_hanging_piece_rides_its_host_ground_piece_leaves():
     assert [G.reason_of(b.anchor_reason) for b in s.bodies] == ["terrain_differs"] * 2
 
 
-def test_a_buried_piece_rides_its_host_as_authored():
-    """#2420: a piece drawn wholly under the row's zero (an LOD file's cube
-    51 m down) that its host holds a storey or more under its own ground
-    rides it, buried as authored, never a file of its own."""
+def test_a_buried_piece_on_its_bodys_plan_moves_with_it():
+    """#2420 under RULINGS 2026-12-13d: a piece drawn wholly under the row's
+    zero (an LOD file's cube 51 m down) on its body's plan is in the body,
+    buried as authored, never a file of its own; so is the same piece drawn
+    at its zero on ground a storey up."""
     cube = dataclasses.replace(_part(2, 1, feet=((43.5, 16.3, -51.0),)),
                                base_y=-51.0, height_m=2.0)
-    plan = _plan([Unit("unit:0", _LL, 0.0, (_member(0, [_part(1, area=90.0), cube]),))],
-                 [_rec(1, (1,), z0=50.0, off=((0, 0.0),))])
-    gw = G.write_groups(plan, _dump(1), _flat(40.0), tol_m=0.25, reach_m=50.0,
-                        storey_m=3.0, write=False)
-    assert [s.elevation for s in gw.msl] == [50.0] and not gw.splits
-    assert gw.counts["g4_pieces_carried"] == 1
-    # drawn at its zero, the same piece on ground a storey up leaves
     up = dataclasses.replace(cube, base_y=0.0, feet=((43.5, 16.3, 0.0),))
-    plan = _plan([Unit("unit:0", _LL, 0.0, (_member(0, [_part(1, area=90.0), up]),))],
-                 [_rec(1, (1,), z0=50.0, off=((0, 0.0),))])
-    gw = G.write_groups(plan, _dump(1), _flat(54.0), tol_m=0.25, reach_m=50.0,
-                        storey_m=3.0, write=False)
-    assert len(gw.splits) == 1
+    for piece, z in ((cube, 40.0), (up, 54.0)):
+        plan = _plan([Unit("unit:0", _LL, 0.0, (_member(0, [_part(1, area=90.0), piece]),))],
+                     [_rec(1, (1,), z0=50.0, off=((0, 0.0),))])
+        gw = G.write_groups(plan, _dump(1), _flat(z), tol_m=0.25, reach_m=50.0,
+                            storey_m=3.0, write=False)
+        assert [s.elevation for s in gw.msl] == [50.0] and not gw.splits
+        assert gw.counts["g4_pieces_inside"] == 1
 
 
 def test_two_groups_one_file_cut_once_and_reused(tmp_path):
