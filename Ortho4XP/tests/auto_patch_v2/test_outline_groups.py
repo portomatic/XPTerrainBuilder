@@ -51,12 +51,13 @@ class _Dem:
         return np.asarray(self.f(np.asarray(xs, float), np.asarray(ys, float)), dtype=float)
 
 
-def _scene(tmp_path, objs, ground=lambda x, y: 0.0 * x, parted=None, decks=()):
+def _scene(tmp_path, objs, ground=lambda x, y: 0.0 * x, parted=None, decks=(), kind="flag"):
     """``objs``: ``(name, boxes, lights, (east, north) of the anchor)``, each
     one file, one DSF row, one unit; every component of a file with boxes
     a part (``parted`` names the files that are partition members: all by
-    default; ``decks`` the files the object stage calls a deck, a member
-    with or without parts).  Returns ``(airport, units, pid -> (name, box index))``."""
+    default; ``decks`` the files the object stage calls a deck of verdict
+    ``kind``, a member with or without parts).  Returns
+    ``(airport, units, pid -> (name, box index))``."""
     frame = Frame("TEST", (LAT0, LON0), 7)
     to_xy, to_ll = frame.transformers()
     place_at = frame.placer()
@@ -71,7 +72,7 @@ def _scene(tmp_path, objs, ground=lambda x, y: 0.0 * x, parted=None, decks=()):
         if name in decks and parted is not None and name not in parted:
             units.append(Unit(f"unit:{len(units)}", (lat, lon), 0.0, (Member(
                 f"dsf:obj{i}", f"{name}.obj", path, path, 0.0, parts=(), origin=(lat, lon),
-                deck_kind="flag"),)))
+                deck_kind=kind),)))
             continue
         if parted is not None and name not in parted or not boxes:
             continue
@@ -89,7 +90,7 @@ def _scene(tmp_path, objs, ground=lambda x, y: 0.0 * x, parted=None, decks=()):
             who[pid] = (name, int(np.argmin([abs(b[0] - x0) + abs(b[4] - z0) for b in boxes])))
             pid += 1
         m = Member(f"dsf:obj{i}", f"{name}.obj", path, path, 0.0, parts=tuple(ps),
-                   origin=(lat, lon), deck_kind="flag" if name in decks else "")
+                   origin=(lat, lon), deck_kind=kind if name in decks else "")
         units.append(Unit(f"unit:{len(units)}", (lat, lon), 0.0, (m,)))
     airport = types.SimpleNamespace(frame=frame, dsf_objects=tuple(rows), dem=_Dem(ground))
     return airport, tuple(units), who, cache
@@ -259,15 +260,18 @@ def test_the_outline_is_the_groups_plan(tmp_path):
 GUIDEWAY = (8.0, 192.0, 8.0, 9.0, -15.0, 5.0)        # 184 m x 20 m, 8 m up
 
 
-@pytest.mark.parametrize("deck", [True, False])
-def test_a_people_mover_deck_does_not_join_two_buildings(tmp_path, deck):
+@pytest.mark.parametrize("kind", ["flag", "signature", None])
+def test_a_people_mover_deck_does_not_join_two_buildings(tmp_path, kind):
+    """The author's hard-deck object cuts; a building the signature pass
+    found a deck plate in is a building and joins (outline_decks doc)."""
     ap, units, _w, cache = _scene(tmp_path, [("a", [BLD], (), (0, 0)),
                                              ("b", [BLD], (), (190, 0)),
                                              ("apm", [GUIDEWAY], (), (0, 0))],
-                                  parted={"a", "b"}, decks={"apm"} if deck else ())
+                                  parted={"a", "b"}, decks={"apm"} if kind else (),
+                                  kind=kind or "flag")
     v, _ = _groups(ap, units, cache)
     g = v.group_of()
-    assert (g[0] != g[1]) is deck
+    assert (g[0] != g[1]) is (kind == "flag")
 
 
 def test_a_deck_meeting_one_building_rides_it(tmp_path):

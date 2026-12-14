@@ -14,7 +14,15 @@ WHICH DECK: the rail system's own recognition, read on the plan -- a member
 the object stage names a deck (``placement_family.member_is_deck``, the
 test ``deck_profile`` reads as ``body_class == "deck"``) whose drawn plan is
 LONG (``deck_profile.long_plan``: the deck warp's own length and
-elongation).
+elongation) -- and whose verdict is the author's hard-deck OBJECT
+(``deck_kind == "flag"``, the ``ATTR_hard_deck`` surface
+``overpass_deck`` reads), never a building the signature pass found a deck
+plate in (``"signature"``): a building carrying a deck is a building, and
+joins.  MEASURED: with the signature verdict in, KATL's Terminal F models
+(380-446 bodies each, a drive deck inside) were cut from their terminal (a
+new 15 m seat disagreement, post bottoms -10.5 m at 33.64100,-84.41682);
+KPHX shows the split the rule wants (``SkyTrain`` flag, ``Terminal4``
+signature).
 
 THE RULE: such decks are drawn on their own; a deck group whose outline
 meets no other group or ONE (a road deck at its terminal, 13a's wanted
@@ -37,7 +45,8 @@ def deck_nodes(nd: _t.Any, units: _t.Sequence[_t.Any]) -> np.ndarray:
     long elevated deck (module doc)?"""
     from .deck_profile import long_plan
     from .placement_family import member_is_deck
-    decks = {str(m.id) for u in units for m in u.members if member_is_deck(m)}
+    decks = {str(m.id) for u in units for m in u.members
+             if member_is_deck(m) and getattr(m, "deck_kind", "") == "flag"}
     out = np.zeros(len(nd.place), dtype=bool)
     if not decks or not len(out):
         return out
