@@ -3437,7 +3437,7 @@ CODE_MODULES["emit"] = _mods("""
     planar.basin_datum planar.basin_floor_width planar.basin_geometry planar.basin_rim
     planar.basins planar.channel_claims planar.channel_ramp planar.covered_cut
     planar.cut_runout planar.door_ramps planar.group_up
-    planar.landing_runout planar.low_level
+    planar.landing_runout planar.low_level planar.road_yield
     planar.split_level_pit planar.viaduct_road
     airport.cut_portal_seat airport.cut_bridge airport.cut_portal
     airport.hung_wall_seat airport.wall_top planar.index

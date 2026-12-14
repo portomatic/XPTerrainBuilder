@@ -2790,6 +2790,12 @@ def with_road_ramp(pm: PlanarMap, law: Law, airport: Airport,
     # (Q197): the side street leaves the main road's kerb over a car-smooth
     # transition
     pub_routes = public_routes(route_ways, law, airport)
+    # the routes' own frame, in which ``floor_of`` was read: the two ground
+    # lifts below read the ground on it.  ``junction_joints`` re-frames a side
+    # street's mouth onto the main road, and its floor read against the main
+    # road's floor is two roads, never one road's ground (HECA -1219: 25.8 %
+    # over 1.04 m released a flat road to the steep-ground cap)
+    floor_frame = frame
     targets, frame, junction_road, joint_rep = junction_joints(
         pm, law, frame, targets, route_ways, pub_routes)
     if report is not None:
@@ -2806,13 +2812,14 @@ def with_road_ramp(pm: PlanarMap, law: Law, airport: Airport,
     # demands it"): read off the road's floor, never off a ramp over it
     ground = {**cut_ground, **floor_of}
     lifted = public_road_lifts(pm, law, public_road_faces(pm, law, airport), ground,
-                               frame)
+                               floor_frame)
     if report is not None:
         report["public_road_lifted"] = len(lifted)
         report["public_road_steepest"] = max(lifted.values(), default=0.0)
     # 2026-11-17 (#2122): the other mapped roads on ground steeper than the
     # road cap — their cap rises with the ground, to the steep-ground cap
-    steep = steep_road_lifts(pm, law, steep_road_faces(pm, law, airport), ground, frame)
+    steep = steep_road_lifts(pm, law, steep_road_faces(pm, law, airport), ground,
+                             floor_frame)
     if report is not None:
         report["steep_road_lifted"] = len(steep)
     if steep:
