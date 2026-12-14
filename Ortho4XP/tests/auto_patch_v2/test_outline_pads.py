@@ -91,9 +91,9 @@ def test_t2_fronting_counts_a_planned_addition():
                                    evidence={ARM.OUTLINE_PAD_KEY: 1.0}),
              types.SimpleNamespace(role="building", ref="building3", evidence={})]
     reg = types.SimpleNamespace(held={"building3": {}}, platforms=[])
-    assert ARM.fronting(cells, reg) == 0
+    assert ARM.fronting(cells, reg) == []
     reg = types.SimpleNamespace(held={"building7/b0": {}}, platforms=[])
-    assert ARM.fronting(cells, reg) == 1
+    assert ARM.fronting(cells, reg) == ["building7"]
 
 
 def test_a_leaf_group_gets_its_whole_outline():
@@ -175,3 +175,45 @@ def test_t6_a_post_at_an_upper_height_off_that_levels_plan_is_not_judged():
     got = _posts(c, types.SimpleNamespace(s=0.25), rd,
                  [types.SimpleNamespace(accepted=False)], 0.5, 3.0)
     assert got.tolist() == [0, 1]
+
+
+def test_r3_an_addition_keeps_off_every_classified_airside_cell():
+    """R3 at classify: an addition is cut K off an airside cell the
+    evidence never saw (an OSM taxiway's width, a gap apron); a root is
+    never cut; a piece under the least area is dropped."""
+    pads = [("building1", box(0, 0, 50, 30)), ("building2", box(60, 0, 120, 30))]
+    taxi = [box(100, -50, 140, 80)]
+    got, dropped = ARM.keep_off_cells(pads, {"building2"}, taxi, K, 50.0)
+    assert got[0] == pads[0]
+    assert got[1][0] == "building2" and got[1][1].distance(taxi[0]) >= K - 1e-6
+    got, dropped = ARM.keep_off_cells(pads, {"building2"}, [box(61, -50, 140, 80)], K, 50.0)
+    assert len(got) == 1 and dropped == 1
+
+
+def test_t5_a_road_crossing_an_addition_is_clipped_at_its_edge_and_shares_the_rim():
+    """T5 (B1/B2): a road drawn across an outline addition on a hillside
+    (the DEM 6 m lower south of the pad) is clipped at the pad's footprint
+    and shares its rim -- the hillside hold that knifes a root's road never
+    stands at an addition (``unheld``)."""
+    from shapely.geometry import Polygon
+
+    from auto_patch_v2.classify import load_rules
+    from auto_patch_v2.classify.roles import Cell, _cut_back_groundside
+    from auto_patch_v2.law import Law
+    from tests.auto_patch_v2.test_pad_touch import _airport, _rect
+    from tests.auto_patch_v2.test_pad_touch import _Dem
+
+    class _Hill(_Dem):
+        def z(self, x: float, y: float) -> float:
+            return 700.0 - (6.0 if y < 100.0 else 0.0)
+    law = Law.for_airport("ZZZZ")
+    pad = Cell(0, "building", "building7", _rect(100.0, 100.0, 200.0, 200.0), (), None, None,
+               "airside", "pad", {ARM.OUTLINE_PAD_KEY: 1.0})
+    road = Cell(1, "service_road", "small_roads:-1", _rect(140.0, 40.0, 160.0, 150.0), (),
+                None, None, "groundside", "service_road", {"osm_ribbon": 1.0})
+    got, _n = _cut_back_groundside([pad, road], law, load_rules(), _airport(law, _Hill()),
+                                   unheld={"building7"})
+    p = Polygon(pad.ring)
+    r = [Polygon(c.ring, c.holes) for c in got if c.role == "service_road"]
+    assert r and all(q.intersection(p).area < 1e-6 for q in r)
+    assert min(q.distance(p) for q in r) < 1e-6           # the weld: the rim is shared

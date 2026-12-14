@@ -814,6 +814,7 @@ PATCH_CODE_MODULES: tuple[str, ...] = (
     "auto_patch_v2.classify.neck",
     "auto_patch_v2.classify.neck_road",
     "auto_patch_v2.classify.open_default",
+    "auto_patch_v2.classify.outline_cells",
     "auto_patch_v2.classify.pad_cut_corridor",
     "auto_patch_v2.classify.pad_gate_clip",
     "auto_patch_v2.classify.pad_road_exit",

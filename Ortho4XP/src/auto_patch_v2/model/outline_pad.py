@@ -28,7 +28,8 @@ from __future__ import annotations
 import typing as _t
 from collections import Counter
 
-__all__ = ["OUTLINE_PAD_KEY", "armed", "outline_arm", "excepted_clusters", "fronting"]
+__all__ = ["OUTLINE_PAD_KEY", "armed", "outline_arm", "excepted_clusters", "fronting",
+           "keep_off_cells", "cut_off", "keep_off_m"]
 
 #: the cell evidence key of an outline addition's pad cell
 OUTLINE_PAD_KEY = "outline_pad"
@@ -80,14 +81,53 @@ def outline_arm(airport: _t.Any, law: _t.Any, airside: _t.Any, to_xy: _t.Callabl
                       skip=excepted_clusters(airport))
 
 
-def fronting(cells: _t.Iterable[_t.Any], reg: _t.Any) -> int:
-    """R8: the additions the block planner planned or held (must be 0)."""
+def cut_off(poly: _t.Any, tree: _t.Any, air: _t.Sequence, k_m: float,
+            min_m2: float) -> list:
+    """``poly`` less every ``air`` polygon (indexed by ``tree``) within
+    ``k_m``, grown by ``k_m``: its parts of ``min_m2`` or more, largest
+    ground kept as drawn when nothing is near."""
+    from shapely.ops import unary_union
+
+    from ..geom.parts import nonempty_polygon_parts
+    hit = [air[int(j)] for j in tree.query(poly, predicate="dwithin", distance=k_m)]
+    if not hit:
+        return [poly]
+    g = poly.difference(unary_union([h.buffer(k_m, join_style="mitre", mitre_limit=2.0)
+                                     for h in hit]))
+    return [q for q in nonempty_polygon_parts(g if g.is_valid else g.buffer(0.0))
+            if q.area >= min_m2]
+
+
+def keep_off_cells(pads: _t.Sequence[tuple], refs: _t.Collection[str], air: _t.Sequence,
+                   k_m: float, min_m2: float) -> tuple[list[tuple], int]:
+    """R3 on the CLASSIFIED airside (``classify/outline_cells``): each
+    addition (``refs``) of ``pads`` less every airside polygon of ``air``
+    grown by ``k_m`` (:func:`cut_off`) -- the evidence's apt.dat pages are
+    not every face the block planner reads (an OSM taxiway's width, a gap
+    apron).  A piece under ``min_m2`` is dropped; the rest keep the ref, a
+    second piece as ``ref#j``.  Returns ``(pads, additions dropped)``."""
+    from shapely.strtree import STRtree
+    if not refs or not air:
+        return list(pads), 0
+    tree = STRtree(list(air))
+    out: list[tuple] = []
+    dropped = 0
+    for ref, poly in pads:
+        keep = cut_off(poly, tree, air, k_m, min_m2) if ref in refs else [poly]
+        dropped += 1 if not keep else 0
+        out.extend((ref if j == 0 else f"{ref}#{j}", q) for j, q in enumerate(keep))
+    return out, dropped
+
+
+def fronting(cells: _t.Iterable[_t.Any], reg: _t.Any) -> list[str]:
+    """R8: the refs of the additions the block planner planned or held
+    (must be none)."""
     from .planar import BLOCK_SEP, pad_base_ref
     refs = {str(c.ref) for c in cells
             if c.role == "building" and (c.evidence or {}).get(OUTLINE_PAD_KEY)}
     if not refs:
-        return 0
+        return []
     seen = [str(k) for k in getattr(reg, "held", {}) or {}]
     seen += [str(getattr(p, "ref", "")) for p in getattr(reg, "platforms", ()) or ()]
     units = {pad_base_ref(s).split(BLOCK_SEP, 1)[0] for s in seen}
-    return len(refs & units)
+    return sorted(refs & units)

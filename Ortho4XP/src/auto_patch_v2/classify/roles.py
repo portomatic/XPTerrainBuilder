@@ -103,7 +103,7 @@ from ..model.airport import Airport
 from ..model.end_area import end_area_lengths
 from ..model.frame import XY
 from ..model import clocks as _clocks
-from ..model.planar import is_late_ref, is_osm_ribbon_ref   # 30e (6): the ribbon ref; §52, §53
+from ..model.planar import is_late_ref, is_osm_ribbon_ref, pad_base_ref  # 30e (6): the ribbon ref; §52, §53
 from .airside_edge import airside_edge_flip
 from .apt_shoulder import mint_apt_shoulders, taxiway_entrances
 from .blast_pad import blast_pad_end
@@ -124,6 +124,7 @@ from .pad_touch import (EVIDENCE_KEY, HELD_KEY, STRIP_KEY, WELD_KEY, dem_step_m,
                         is_held_step, is_touching, part_evidence,
                         touch_distances)
 from ..model.outline_pad import OUTLINE_PAD_KEY
+from .outline_cells import is_addition_cell, kept_off, yield_to_gap_aprons
 from .rules import Rules, load_rules
 from .taxi_letter import letter_faces_by_neighbour, strongest_letter
 from .throat import split_throats
@@ -982,10 +983,10 @@ def _classify(airport: Airport, law: Law, rules: Rules, cache,
 
     laps.section("pads")
     # ── pads ───────────────────────────────────────────────────────
-    for ref, poly in ev.pads:
+    for ref, poly in kept_off(ev.pads, ev.outline_refs, cells, law, stats):
         add("building", ref, poly, "building", evidence=(
             dict(upper.get(ref) or {}, **{OUTLINE_PAD_KEY: 1.0})
-            if ref in ev.outline_refs else upper.get(ref)))
+            if pad_base_ref(ref) in ev.outline_refs else upper.get(ref)))
     stats["pads_dropped"] = ev.dropped_pads
     # owner RULINGS 2026-09-10ag: the pads a SKIRT made unnecessary
     stats["pads_skirted"] = len(ev.skirted_pads)
@@ -1006,7 +1007,7 @@ def _classify(airport: Airport, law: Law, rules: Rules, cache,
     walls = frontage_walls(airport, law, cells)
     stats["frontage_walls"] = len(walls)
     cells, n_cut = _cut_back_groundside(cells, law, rules, airport, walls=walls,
-                                        unheld=ev.outline_refs)
+                                        unheld={c.ref for c in cells if is_addition_cell(c)})
     stats["mixed_pad_cutbacks"] = n_cut
     stats["pad_rim_welds"] = sum(1 for c in cells if c.evidence.get(WELD_KEY))
     # §52 (RULINGS 2026-10-04d (3)): the facade strips and lots — after §27
@@ -1025,6 +1026,9 @@ def _classify(airport: Airport, law: Law, rules: Rules, cache,
     laps.section("gap pieces")
     from .gap_mint import mint_gap_pieces
     stats.update(mint_gap_pieces(airport, ev, cells, law, rules, add, notes))
+    # 14a: an apron the gap mint made wins an outline addition (outline_cells)
+    from .gap_mint import standoff_m
+    cells = yield_to_gap_aprons(cells, law, standoff_m(law), rules.cells.min_area_m2, stats)
     # THE ROAD REACH (RULINGS 2026-10-22g): after the gap pieces, so it re-cuts
     # no gap-apron part (stage-1 airside) and no piece the envelope minted;
     # then every road THROUGH a gap piece, the piece cut (RULINGS 2026-12-12a)
