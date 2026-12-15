@@ -37,13 +37,21 @@ def _min_m2(law: Law) -> float:
 
 
 def kept_off(pads: _t.Sequence[tuple], refs: _t.Collection[str], cells: _t.Sequence[_t.Any],
-             law: Law, stats: dict) -> list:
+             law: Law, stats: dict, runways: _t.Sequence = ()) -> list:
     """``pads`` (the evidence's ``(ref, polygon)``) with each addition
-    (``refs``) K off every airside value cell of ``cells``."""
+    (``refs``) K off every airside value cell of ``cells`` and off the
+    runway / taxi family's zone-2 GROUND (``ribbon_mint.ribbon_extent``:
+    the bands ``planar/zones`` draws later, at their un-trimmed extent --
+    the envelope the gap mint stands off for the same reason, airside is
+    king; measured KATL: an addition 6 m under the ground beside a taxi
+    strip carried the strip's end down 5.70 m)."""
     if not refs:
         return list(pads)
+    from .ribbon_mint import ribbon_extent   # lazy: it imports roles
+    from ..geom.parts import nonempty_polygon_parts
     air = [Polygon(c.ring, c.holes) for c in cells
            if c.side == "airside" and is_value_role(law, c.role) and c.role != "building"]
+    air += nonempty_polygon_parts(ribbon_extent(cells, law, Polygon(), runways))
     got, stats["outline_pads_dropped_off_air"] = keep_off_cells(
         pads, refs, air, keep_off_m(law), _min_m2(law))
     return got

@@ -983,7 +983,8 @@ def _classify(airport: Airport, law: Law, rules: Rules, cache,
 
     laps.section("pads")
     # ── pads ───────────────────────────────────────────────────────
-    for ref, poly in kept_off(ev.pads, ev.outline_refs, cells, law, stats):
+    for ref, poly in kept_off(ev.pads, ev.outline_refs, cells, law, stats,
+                              getattr(airport, "runways", ())):
         add("building", ref, poly, "building", evidence=(
             dict(upper.get(ref) or {}, **{OUTLINE_PAD_KEY: 1.0})
             if pad_base_ref(ref) in ev.outline_refs else upper.get(ref)))
