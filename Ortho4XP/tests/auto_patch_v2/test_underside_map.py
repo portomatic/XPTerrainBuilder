@@ -227,3 +227,14 @@ def test_the_sidecar_records_read_the_pad_under_the_unit():
     assert east["pad"] is None
     assert underside_records(planar, SimpleNamespace(undersides=None), z=None) == \
         {"unit_undersides": [], "perimeter_unserved": []}
+
+
+def test_levels_never_negative_zero():
+    """#2440: a 0.5 m bin holding -0.0 and 0.0 is ONE level, written 0.0
+    (the unstable sort may leave either first; the stage cache names a map
+    by its bytes)."""
+    import math
+
+    from auto_patch_v2.geom.underside_map import _levels
+    got = _levels(np.array([-0.1, -0.0, 0.0, 0.1, -0.2]), 3.0)
+    assert got == (0.0,) and math.copysign(1.0, got[0]) == 1.0
