@@ -22,6 +22,16 @@ check: the seats against its rebake plan's ``group_seats``
 (:func:`compare_surface`), and the airside census on the same faces at the
 two surfaces' heights (:func:`airside_census`).
 
+THE PRELUDE RECORD (:func:`prelude_load` / :func:`prelude_save`): the
+capture read and every re-derivation before classify (outline groups,
+connectors, the pack read, clusters, underside maps, group records) kept
+as one pickle in the judge's cache folder, keyed on the capture file, the
+arms and the hash seed, and witnessed by the code it ran (every engine
+module imported by then and every law table, by content:
+:func:`code_witness`) and the pack resources' stamps; its log lines are
+said again on a hit.  The OSM and mod-cache files the re-derivations read are
+not witnessed: delete the folder after changing them.
+
 Twin: ``tests/test_replay_judge.py`` (synthetic)."""
 from __future__ import annotations
 
@@ -33,7 +43,8 @@ from pathlib import Path
 __all__ = ["VALID", "NEEDS_FULL", "StageOneDone", "stopping", "without_clocks", "judge_cache",
            "seat_table", "seat_lines", "compare_seats", "known_heights",
            "airside_surface", "with_heights", "compare_surface", "airside_census",
-           "census_diff", "validity_lines", "load_full", "judge_read"]
+           "census_diff", "validity_lines", "load_full", "judge_read", "said", "prelude_key",
+           "code_witness", "prelude_load", "prelude_save"]
 
 #: what the judge read publishes, each with WHY it needs no stage-2 solve
 VALID: tuple[tuple[str, str], ...] = (
@@ -357,3 +368,149 @@ def judge_read(icao: str, pm: _t.Any, law: _t.Any, airport: _t.Any, done: StageO
     if json_out is not None:
         Path(json_out).write_text(json.dumps(out, indent=1, default=str))
     return out
+
+
+# ── the prelude record ──────────────────────────────────────────────────
+#: the judge's prelude records: one per capture, the newest kept
+_PRELUDE = "o4_judge_prelude_"
+_ENGINE = Path(__file__).resolve().parents[1]
+
+
+class said:
+    """Every line printed inside the ``with`` (still printed), kept in
+    ``lines``: a served prelude says them again."""
+
+    def __enter__(self) -> list[str]:
+        import contextlib
+        import io
+        import sys
+
+        class _Tee(io.TextIOBase):
+            def __init__(self, out, keep):
+                self.out, self.keep = out, keep
+
+            def write(self, s):
+                self.keep.append(s)
+                return self.out.write(s)
+
+            def flush(self):
+                self.out.flush()
+        self.lines: list[str] = []
+        self._cm = contextlib.redirect_stdout(_Tee(sys.stdout, self.lines))
+        self._cm.__enter__()
+        return self.lines
+
+    def __exit__(self, *exc) -> None:
+        self._cm.__exit__(*exc)
+
+
+def _stamps(airport: _t.Any) -> str:
+    """The pack resources the prelude read, by path, size and mtime
+    (``pipeline/front_cache``'s own witness)."""
+    from auto_patch_v2.pipeline.front_cache import _resource_stamps
+    return _resource_stamps(airport)
+
+
+def prelude_key(pkl: "str | Path", extra: _t.Mapping[str, _t.Any]) -> str:
+    """The prelude's key: the capture file (path, size, mtime), the arms
+    (``extra``) and the hash seed.  The CODE is the record's witness
+    (:func:`code_witness`), never its key."""
+    import hashlib
+    import os
+    st = os.stat(pkl)
+    return hashlib.sha256(json.dumps(
+        [str(Path(pkl).resolve()), st.st_size, st.st_mtime_ns, dict(extra),
+         os.environ.get("PYTHONHASHSEED")], sort_keys=True, default=str).encode()).hexdigest()
+
+
+def code_witness() -> dict[str, str]:
+    """Every engine module this process has imported (``src`` and
+    ``tools``) and every law / rules table under ``src``, by content --
+    what a prelude ran on: the modules are imported lazily, so a module a
+    later stage alone reads (the group seat) is not among them."""
+    import hashlib
+    import sys
+    files = {Path(m.__file__).resolve() for m in list(sys.modules.values())
+             if getattr(m, "__file__", None)}
+    files = {f for f in files if _ENGINE in f.parents and f.suffix == ".py"}
+    files |= {f.resolve() for f in (_ENGINE / "src").rglob("*.toml")}
+    return {str(f.relative_to(_ENGINE)): hashlib.sha256(f.read_bytes()).hexdigest()
+            for f in sorted(files) if f.exists()}
+
+
+def _witness_holds(witness: _t.Mapping[str, str]) -> "str | None":
+    """``None`` when every witnessed file reads as recorded, else the first
+    that does not."""
+    import hashlib
+    for rel, sha in witness.items():
+        f = _ENGINE / rel
+        if not f.exists() or hashlib.sha256(f.read_bytes()).hexdigest() != sha:
+            return rel
+    return None
+
+
+def _prelude_path(root: "str | Path", pkl: "str | Path", key: str) -> Path:
+    return Path(root) / f"{_PRELUDE}{Path(pkl).stem}_{key[:16]}.pkl"
+
+
+def prelude_load(root: "str | Path", pkl: "str | Path", extra: _t.Mapping[str, _t.Any],
+                 say: _t.Callable[[str], None] = print) -> "dict | None":
+    """The prelude :func:`prelude_save` recorded under this key, its lines
+    said again and ``t0`` restarted -- or ``None`` (no record, or a pack
+    resource changed since: the stamps are re-read)."""
+    import pickle
+    import time
+    key = prelude_key(pkl, extra)
+    path = _prelude_path(root, pkl, key)
+    if not path.exists():
+        say(f"[judge] prelude record: miss ({path.name})")
+        return None
+    t = time.perf_counter()
+    with path.open("rb") as fh:
+        rec = pickle.load(fh)
+    changed = _witness_holds(rec.get("code") or {"<none>": ""})
+    if changed:
+        say(f"[judge] prelude record: refused ({changed} changed): {path.name}")
+        return None
+    if rec.get("stamps") != _stamps(rec["value"]["airport"]):
+        say(f"[judge] prelude record: refused (a pack resource changed): {path.name}")
+        return None
+    value = dict(rec["value"])
+    if value.get("law") is None:
+        # the law is read again, never unpickled: a revived Law digests
+        # apart (``FrontCache.law_digest``), and every record keyed on it
+        # would miss
+        from auto_patch_v2.law import Law
+        value["law"] = Law.for_airport(value["icao"])
+    for ln in rec.get("lines") or ():
+        print(ln, end="")
+    say(f"[judge] prelude record: hit ({path.name}, {time.perf_counter() - t:.1f} s)")
+    return {**value, "t0": time.perf_counter()}
+
+
+def prelude_save(root: "str | Path", pkl: "str | Path", extra: _t.Mapping[str, _t.Any],
+                 value: _t.Mapping[str, _t.Any], lines: _t.Sequence[str],
+                 before: _t.Mapping[str, str] | None = None,
+                 say: _t.Callable[[str], None] = print) -> None:
+    """Record ``value`` (the capture's map, classification and shape stage
+    left out: ``--from classify`` re-derives all three; the law left out:
+    :func:`prelude_load` reads it again) under the prelude key, older
+    records of this capture removed.  ``before`` (:func:`code_witness`
+    taken before the prelude ran): a file that changed since is no record."""
+    import pickle
+    code = code_witness()
+    moved = sorted(k for k, v in (before or {}).items() if code.get(k) != v)
+    if moved:
+        say(f"[judge] prelude record: not written ({moved[0]} changed while it ran)")
+        return
+    key = prelude_key(pkl, extra)
+    path = _prelude_path(root, pkl, key)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    for old in path.parent.glob(f"{_PRELUDE}{Path(pkl).stem}_*.pkl"):
+        old.unlink(missing_ok=True)
+    keep = {**value, "cl": None, "pm": None, "stage": None, "law": None}
+    tmp = path.with_suffix(".tmp")
+    with tmp.open("wb") as fh:
+        pickle.dump({"value": keep, "lines": list(lines), "stamps": _stamps(value["airport"]),
+                     "code": code}, fh, protocol=5)
+    tmp.replace(path)

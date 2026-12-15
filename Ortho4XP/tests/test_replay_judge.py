@@ -103,3 +103,54 @@ def test_validity_lines_name_both_lists():
     assert any("VALID WITHOUT STAGE 2" in ln for ln in lines)
     assert any("NEEDS THE FULL REPLAY" in ln for ln in lines)
     assert len(lines) == 2 + len(J.VALID) + len(J.NEEDS_FULL)
+
+
+def test_prelude_record_round_trip(tmp_path, monkeypatch):
+    """The prelude is served under its key with its lines said again and
+    ``t0`` restarted; a pack-resource stamp change refuses it; a changed
+    capture file (its mtime) misses; the map, classification and shape
+    stage are never kept."""
+    import os
+    monkeypatch.setattr(J, "_stamps", lambda airport: airport["stamp"])
+    cap = tmp_path / "XXXX.pkl"
+    cap.write_bytes(b"capture")
+    root = tmp_path / "jc"
+    assert J.prelude_load(root, cap, {"placement": {}}, say=lambda m: None) is None
+    with J.said() as lines:
+        print("[XXXX] outline groups drawn")
+    value = {"airport": {"stamp": "s1"}, "cl": "CL", "pm": "PM", "stage": "ST", "t0": 1.0,
+             "law": "LAW", "icao": "XXXX"}
+    import auto_patch_v2.law as _law_mod
+    monkeypatch.setattr(_law_mod.Law, "for_airport", classmethod(lambda cls, icao: f"LAW:{icao}"))
+    J.prelude_save(root, cap, {"placement": {}}, value, lines)
+    got = J.prelude_load(root, cap, {"placement": {}}, say=lambda m: None)
+    assert got["law"] == "LAW:XXXX" and got["cl"] is None and got["pm"] is None
+    assert got["t0"] != 1.0
+    assert J.prelude_load(root, cap, {"placement": {"k": "v"}}, say=lambda m: None) is None
+    monkeypatch.setattr(J, "_stamps", lambda airport: "s2")
+    assert J.prelude_load(root, cap, {"placement": {}}, say=lambda m: None) is None
+    monkeypatch.setattr(J, "_stamps", lambda airport: airport["stamp"])
+    st = os.stat(cap)
+    os.utime(cap, ns=(st.st_atime_ns, st.st_mtime_ns + 10**9))
+    assert J.prelude_load(root, cap, {"placement": {}}, say=lambda m: None) is None
+    J.prelude_save(root, cap, {"placement": {}}, value, [])
+    assert len(list(root.glob("o4_judge_prelude_XXXX_*.pkl"))) == 1    # the newest kept
+    assert J.prelude_load(root, cap, {"placement": {}}, say=lambda m: None) is not None
+    monkeypatch.setattr(J, "_witness_holds", lambda w: "src/x.py")      # code changed
+    assert J.prelude_load(root, cap, {"placement": {}}, say=lambda m: None) is None
+
+
+def test_prelude_not_written_when_code_moved(tmp_path, monkeypatch):
+    cap = tmp_path / "XXXX.pkl"
+    cap.write_bytes(b"capture")
+    monkeypatch.setattr(J, "_stamps", lambda airport: "s")
+    monkeypatch.setattr(J, "code_witness", lambda: {"src/a.py": "new"})
+    J.prelude_save(tmp_path, cap, {}, {"airport": {}, "icao": "XXXX"}, [],
+                   before={"src/a.py": "old"}, say=lambda m: None)
+    assert not list(tmp_path.glob("o4_judge_prelude_*"))
+
+
+def test_code_witness_names_this_module():
+    w = J.code_witness()
+    assert "tools/replay_judge.py" in w and all(len(v) == 64 for v in w.values())
+    assert J._witness_holds(w) is None

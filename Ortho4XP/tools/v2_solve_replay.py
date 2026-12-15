@@ -2436,42 +2436,14 @@ def _group_records(icao: str, airport, law, always: bool = False):
     return airport
 
 
-def replay_problem(pkl: Path, resume: str, drop: list[str],
-                   design_weights: dict | None = None,
-                   chord_fill: tuple[str, ...] = (),
-                   placement: dict | None = None,
-                   sites: list[tuple[float, float]] | None = None,
-                   pad_read_only: bool = False, shape_dump: Path | None = None,
-                   rim_diagnostics: bool = False, late: dict | None = None,
-                   gap_free: bool = False, rule: dict | None = None,
-                   hand_role: dict | None = None, prefix_twice: str | None = None,
-                   judge_cache: Path | None = None) -> dict:
-    """THE REPLAY'S OWN PROBLEM, up to and including the constraint set —
-    the prelude ``--replay`` and ``--stage1-dump`` SHARE (a second copy of
-    it is the census-wrapper defect, RULINGS ``7e90032``): the capture, the
-    re-node reading, the channel backfills, the clusters, the target
-    channels in ``pipeline/build.py``'s order, the shape stage, the
-    ``[design]`` arm and ``shape_constraints`` with ``--drop-generator``
-    applied.  It solves nothing.  ``judge_cache`` (``--judge``, issue #2440):
-    classify, the planar map and the ribbon-free prefix go through the
-    judge's stage cache (``tools/replay_judge.judge_cache``), keyed as the
-    build keys them, so a repeat judge on unchanged code serves them."""
-    import numpy as np  # noqa: F401  (the prelude's imports are the replay's)
-    from auto_patch_v2.airport.road_profile import preferred_road_z
+def _replay_prelude(pkl, resume: str, placement: dict | None) -> dict:
+    """THE REPLAY'S PRELUDE (split from :func:`replay_problem`, #2440): the
+    capture read, its channel backfills and every re-derivation the current
+    tree makes before classify -- the part ``--judge`` keeps as ONE record
+    (``replay_judge.prelude_load``).  Returns the names ``replay_problem``
+    goes on with."""
     from auto_patch_v2.law import Law
-    from auto_patch_v2.pipeline.build import displacement_by_role
-    from auto_patch_v2.pipeline.shapes import joint_steps, shape_constraints, shape_stage
     from auto_patch_v2.planar.build import build as build_planar
-    from auto_patch_v2.solve import Options, solve_design
-    # REFUSED BEFORE THE (multi-GB) CAPTURE IS READ: a pad key is read at
-    # classify / planar, so a replay-time ``--placement`` arm — and the
-    # ``--pad-read`` of the arrangement — is honest only when the replay
-    # re-runs that stage.  A later resume re-uses the captured map and the
-    # override would be silently inert.
-    if (placement or pad_read_only or rim_diagnostics) and resume not in ("classify", "planar"):
-        raise SystemExit("--placement / --pad-read / --rim-diagnostics at replay need --from "
-                         "classify or --from planar (a later resume re-uses "
-                         "the captured arrangement and cannot see the key)")
     if isinstance(pkl, dict):
         # ``--replay-cache`` (issue #844): the capture's front half, served
         # from the stage cache in this process — no pickle was written
@@ -2605,7 +2577,6 @@ def replay_problem(pkl: Path, resume: str, drop: list[str],
         print(_under0.log_line(airport.icao, airport.undersides, _us0, _st0))
     t0 = time.perf_counter()
     _ocache = _objs = _orep = None
-    _fc, _fc_in, _cl_served = None, {}, None     # --judge: the stage cache
     if resume in ("classify", "planar"):
         # THE BUILD'S OWN PACK READ (``pipeline/build.pack_stage``): ONE
         # ``ResourceCache`` built exactly as the build builds it, the pack's
@@ -2718,6 +2689,72 @@ def replay_problem(pkl: Path, resume: str, drop: list[str],
                                _fe1.quantum(law)), cached=False)
         print(_under1.log_line(icao, airport.undersides, _us1, _st1))
         airport = _group_records(icao, airport, law, always=True)
+    return {"icao": icao, "airport": airport, "cl": cl, "pm": pm, "stage": stage,
+            "inputs": inputs, "overlay": _overlay, "law": law, "t0": t0,
+            "ocache": _ocache, "objs": _objs, "orep": _orep}
+
+
+def replay_problem(pkl: Path, resume: str, drop: list[str],
+                   design_weights: dict | None = None,
+                   chord_fill: tuple[str, ...] = (),
+                   placement: dict | None = None,
+                   sites: list[tuple[float, float]] | None = None,
+                   pad_read_only: bool = False, shape_dump: Path | None = None,
+                   rim_diagnostics: bool = False, late: dict | None = None,
+                   gap_free: bool = False, rule: dict | None = None,
+                   hand_role: dict | None = None, prefix_twice: str | None = None,
+                   judge_cache: Path | None = None) -> dict:
+    """THE REPLAY'S OWN PROBLEM, up to and including the constraint set —
+    the prelude ``--replay`` and ``--stage1-dump`` SHARE (a second copy of
+    it is the census-wrapper defect, RULINGS ``7e90032``): the capture, the
+    re-node reading, the channel backfills, the clusters, the target
+    channels in ``pipeline/build.py``'s order, the shape stage, the
+    ``[design]`` arm and ``shape_constraints`` with ``--drop-generator``
+    applied.  It solves nothing.  ``judge_cache`` (``--judge``, issue #2440):
+    classify, the planar map and the ribbon-free prefix go through the
+    judge's stage cache (``tools/replay_judge.judge_cache``), keyed as the
+    build keys them, so a repeat judge on unchanged code serves them."""
+    import numpy as np  # noqa: F401  (the prelude's imports are the replay's)
+    from auto_patch_v2.airport.road_profile import preferred_road_z
+    from auto_patch_v2.law import Law
+    from auto_patch_v2.pipeline.build import displacement_by_role
+    from auto_patch_v2.pipeline.shapes import joint_steps, shape_constraints, shape_stage
+    from auto_patch_v2.planar.build import build as build_planar
+    from auto_patch_v2.solve import Options, solve_design
+    # REFUSED BEFORE THE (multi-GB) CAPTURE IS READ: a pad key is read at
+    # classify / planar, so a replay-time ``--placement`` arm — and the
+    # ``--pad-read`` of the arrangement — is honest only when the replay
+    # re-runs that stage.  A later resume re-uses the captured map and the
+    # override would be silently inert.
+    if (placement or pad_read_only or rim_diagnostics) and resume not in ("classify", "planar"):
+        raise SystemExit("--placement / --pad-read / --rim-diagnostics at replay need --from "
+                         "classify or --from planar (a later resume re-uses "
+                         "the captured arrangement and cannot see the key)")
+    _fc, _fc_in, _cl_served = None, {}, None     # --judge: the stage cache
+    _pre = None
+    _judged = judge_cache is not None and resume == "classify" and not isinstance(pkl, dict)
+    if _judged:
+        # --judge (#2440): the prelude served whole when the capture, the
+        # tree and the arms are the ones it was recorded under
+        from replay_judge import prelude_load
+        _pre = prelude_load(judge_cache, pkl, {"placement": placement})
+    if _pre is None:
+        if _judged:
+            from replay_judge import code_witness, prelude_save, said
+            _w0 = code_witness()
+            with said() as _said:
+                _pre = _replay_prelude(pkl, resume, placement)
+            prelude_save(judge_cache, pkl, {"placement": placement}, _pre, _said, before=_w0)
+        else:
+            _pre = _replay_prelude(pkl, resume, placement)
+    icao, airport, cl, pm, stage, inputs = (
+        _pre[k] for k in ("icao", "airport", "cl", "pm", "stage", "inputs"))
+    _overlay, law, t0 = _pre["overlay"], _pre["law"], _pre["t0"]
+    _ocache, _objs, _orep = _pre["ocache"], _pre["objs"], _pre["orep"]
+    if resume == "classify":
+        from auto_patch_v2.classify import classify as _classify
+        from auto_patch_v2.classify import load_rules as _load_rules
+        from auto_patch_v2.classify.evidence import CLUSTER_PADS as _CP
         _ct = time.perf_counter()
         # ``--rule`` arms the re-run CLASSIFY stage too (a classify law key
         # as the one variable of a ``--from classify`` matched pair)
