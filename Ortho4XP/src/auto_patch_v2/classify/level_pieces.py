@@ -32,6 +32,16 @@ cuts it inside its pad and beyond it).  MEASURED LGAV: the within-storey
 levels minted as pieces at the trench mouth (g4576 -3.39 m) carried the
 runway strip beside the motorway 3.30 m off the control.
 
+A PIECE STANDS AT ITS LEVEL'S GROUND LINE (C1, owner RULINGS 2026-12-04i,
+read per level): a level's ``y`` is its floor SURFACE and its ``lift`` that
+surface over its own parts' base (``underside_levels``: ``u - ubase``); a
+floor raised less than a storey over its base stands on the ground at the
+base, as the root's raised at-grade floor stands over the ground line ``0``.
+MEASURED LGAV (lane lonepad2): the station level's platform floor -7.293
+lifts 0.673 over its base -7.966, where the group's posts stand (-7.97) and
+0.21 m from the author's trench floor (-7.76): pinned at the floor surface
+the piece stood 0.67 m over the posts.
+
 Armed with the outline additions (``[outline_groups] pad_outline``).
 
 Nothing here names a pack, an object or an airport."""
@@ -44,7 +54,7 @@ from shapely.ops import unary_union
 
 from ..geom.parts import nonempty_polygon_parts
 
-__all__ = ["level_pieces"]
+__all__ = ["level_ground", "level_pieces"]
 
 
 def _level_polygon(rings: _t.Sequence, to_xy: _t.Callable) -> "Polygon | None":
@@ -59,15 +69,24 @@ def _level_polygon(rings: _t.Sequence, to_xy: _t.Callable) -> "Polygon | None":
     return unary_union(ps) if ps else None
 
 
+def level_ground(y: float, lift: float, storey: float) -> float:
+    """The ground a level stands on (module doc): its floor ``y`` less its
+    ``lift`` when that lies in ``(0, storey)``, else ``y``."""
+    return float(y) - float(lift) if 0.0 < float(lift) < float(storey) else float(y)
+
+
 def level_pieces(airport: _t.Any, law: _t.Any, held: _t.Sequence[Polygon]
                  ) -> list[tuple[Polygon, int, float]]:
     """The accepted lower levels' footprints no pad of ``held`` holds
     (module doc), as ``(polygon, record gid, level y)``: the seat stands
-    each at its level (``constraints/group_pads``), never at the group's
-    root; ``[]`` when the outline additions are off."""
+    each at its level's ground (:func:`level_ground`; ``constraints/
+    group_pads``), never at the group's root; ``[]`` when the outline
+    additions are off."""
+    from ..law.tables import storey_m
     from ..model.outline_pad import armed
     if law is None or not armed(law):
         return []
+    storey = storey_m(law)
     to_xy = airport.frame.entry()
     min_m2 = float(law.tables.structures.building_pad.level_min_m2)
     taken = unary_union(list(held)) if held else None
@@ -86,6 +105,7 @@ def level_pieces(airport: _t.Any, law: _t.Any, held: _t.Sequence[Polygon]
             got = [q for q in nonempty_polygon_parts(g if g.is_valid else g.buffer(0.0))
                    if q.area >= min_m2]
             if got:
-                out.extend((q, int(rec.gid), float(lv.y)) for q in got)
+                y = round(level_ground(lv.y, lv.lift, storey), 3)
+                out.extend((q, int(rec.gid), y) for q in got)
                 taken = unary_union([taken, *got]) if taken is not None else unary_union(got)
     return out

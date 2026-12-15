@@ -73,9 +73,9 @@ def test_c_the_authors_ground_must_lie_under_the_level():
     assert not AG.AuthorGround(SimpleNamespace()).agrees(*far, -5.0, 0.5)
 
 
-def _rec(rings, accepted=True, kind="lower", cls="building", witness="author"):
+def _rec(rings, accepted=True, kind="lower", cls="building", witness="author", lift=0.0):
     from auto_patch_v2.model.group_record import Level
-    lv = Level(kind, -7.3, 600.0, 1, rings, 0.0, 0.0, 0.0, witness, accepted, witness, 7.3,
+    lv = Level(kind, -7.3, 600.0, 1, rings, lift, 0.0, 0.0, witness, accepted, witness, 7.3,
                rings[0][0])
     return SimpleNamespace(gid=7, cls=cls, levels=(lv,))
 
@@ -109,6 +109,24 @@ def test_an_accepted_level_no_pad_holds_is_a_pad_piece(law):
                 _rec((ring,), witness="none")):
         ap.group_records = (rec,)
         assert level_pieces(ap, law, []) == []
+
+
+def test_a_level_piece_stands_at_its_levels_ground_line(law):
+    """C1 per level (lane lonepad2, LGAV station): a floor raised less than
+    a storey over its own base pins the piece at the base (where the posts
+    stand), never at the floor surface; a lift of a storey or more, or
+    none, keeps the floor's ``y``."""
+    from auto_patch_v2.classify.level_pieces import level_ground, level_pieces
+    from auto_patch_v2.law.tables import storey_m
+    storey = storey_m(law)
+    assert level_ground(-7.293, 0.673, storey) == pytest.approx(-7.966)
+    assert level_ground(-7.3, 0.0, storey) == -7.3
+    assert level_ground(-7.3, storey, storey) == -7.3
+    ring = ((0.0, 0.0), (0.0, 40.0), (30.0, 40.0), (30.0, 0.0))
+    ap = SimpleNamespace(frame=SimpleNamespace(entry=lambda: (lambda lo, la: (lo, la))),
+                         group_records=(_rec((ring,), lift=0.67),))
+    got = level_pieces(ap, law, [])
+    assert len(got) == 1 and got[0][1:] == (7, -7.97)
 
 
 def _cell(i, role, ref, b):
