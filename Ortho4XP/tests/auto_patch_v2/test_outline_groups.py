@@ -388,3 +388,10 @@ def test_a_line_hanging_beyond_its_files_body_rides_its_files_group(tmp_path):
     g = v.group_of()
     assert g[1] != FREE and g[0] == g[1]
     assert v.kind[1] != SHEET                  # a line, read as thin: it keeps its floor
+
+
+def test_a_hanging_line_no_group_takes_is_free(tmp_path):
+    far = (0.0, 30.0, -8.0, -7.5, -60.05, -59.95)
+    ap, units, _w, cache = _scene(tmp_path, [("a", [BLD], (), (0, 0)), ("slab", [far], (), (0, 0))])
+    v, _ = _groups(ap, units, cache)
+    assert v.group_of()[1] == FREE

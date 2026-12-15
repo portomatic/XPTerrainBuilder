@@ -21,7 +21,7 @@ their seams.  Then, per part:
 * a FENCE part links nothing and is in no group (:data:`FREE`, 13a (4));
 * a RAILING part is in the group it stands in (13a, first pass); a
   HANGING part (a sunk platform) in its file's group, else the one it
-  stands in;
+  stands in, else in none (a fence's);
 * a SHEET part rides the group of its file's bodies when they are all in
   one; else, as a sheet-only file's part, today's contents rule
   (``footprint_view._contents``, ``[placement] contents_min_fraction``);
@@ -545,6 +545,7 @@ def labels(airport: _t.Any, units: _t.Sequence[_t.Any], objects: _t.Sequence[_t.
             rail[int(blk[0])] = got[got > 0].tolist()
         off += len(blk)
     lone = np.zeros(n, dtype=bool)
+    loose = np.zeros(n, dtype=bool)             # a hanging line no group takes
     for i, (p, m) in enumerate(zip(parts, owners, strict=True)):
         k = at.get(str(m.id))
         kd = int(kind[i])
@@ -567,6 +568,8 @@ def labels(airport: _t.Any, units: _t.Sequence[_t.Any], objects: _t.Sequence[_t.
             if got:
                 lab[i] = int(np.bincount(got).argmax())
                 contents[i] = True
+            elif kd == _on.HANGING:
+                loose[i] = True
             continue
         if kd == _on.SHEET:
             if len(mine) == 1:
@@ -576,7 +579,7 @@ def labels(airport: _t.Any, units: _t.Sequence[_t.Any], objects: _t.Sequence[_t.
                 lone[i] = True
             continue
         lab[i] = q_lab[i]                       # a file not read at rest: where it is
-    fence = kind == _on.FENCE
+    fence = (kind == _on.FENCE) | loose
     # a sheet-only file's part: today's contents rule over the outline groups
     if lone.any():
         polys, _r = _fv._outlines(parts, grid.cell)
