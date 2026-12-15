@@ -52,7 +52,9 @@ replacing core §3.2):
    median ``DEM - y`` of its contacts).
 3b. ``airside`` by CONTACT -- no door line, no held pad and no groundside
    contact, the group's largest contact touching the airside (12-04b (2)):
-   ``z0`` the median of stage 1's level there less the contact's ``y``; its
+   ``z0`` the median of stage 1's level there less the contact's ``y``,
+   when that contact holds ``group_pads.LEVEL_CELLS_MIN`` stations (fewer
+   is an overlap: rule 3 holds; pads review 2026-12-15 §4 stage 1); its
    pads take it (a pad never re-seats its group: the same seat a pad-less
    group reads on the solved surface at publication).  A pad-carrying group with no pavement contact is
    placed the same way (lane lb12r2b's reading: pins come only from rules
@@ -100,7 +102,7 @@ from ..law import Law
 from ..model.constraints import Linear, Source
 from ..model.group_record import root_levels
 from ..model.planar import PlanarMap
-from .group_pads import FEET_M, LEVEL_DZ
+from .group_pads import FEET_M, LEVEL_CELLS_MIN, LEVEL_DZ
 
 __all__ = ["TOUCH_M", "LEVEL_DZ", "REPORT_KEY", "GroupSeat", "seat_groups",
            "FREE", "pin_pads", "group_seat_rewrite", "log_line", "published", "record_seat",
@@ -416,7 +418,12 @@ def _seat_of(surf: _Surface, st: list, cs: list, door: "tuple | None", held: lis
         fl = float(np.min(h)) if floor is None else float(floor)
         hit = hit & (np.abs(h - fl) <= LEVEL_DZ)
         got = _contact_seat(e, n, h, hit, x, y, surf.airside_z)
-        if got is not None:
+        # ... and only with a level's worth of stations (LEVEL_CELLS_MIN,
+        # pads architecture review 2026-12-15 §4 stage 1 (2)): a sliver of
+        # a few cells over an apron is an overlap, not a contact (OMDB:
+        # all 7 airside seats were 2-20 station slivers); the group keeps
+        # rule 3
+        if got is not None and got[1] >= LEVEL_CELLS_MIN:
             return got[0], "airside", [(c, z) for c, z in got[2]], got[1]
     ce, cn, ch = (np.concatenate(a) for a in zip(*cs, strict=True))
     zs = [z - float(ch[i]) for i in _thin(np.arange(len(ce)))

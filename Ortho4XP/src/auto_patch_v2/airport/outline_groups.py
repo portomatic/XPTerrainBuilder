@@ -374,6 +374,9 @@ class Outline:
     unsplit: tuple = ()
     #: the frame's CRS (``model.frame.Frame.crs``): :meth:`rings_ll`
     crs: str = ""
+    #: what carries each cell: ``outline_support.lift``'s ``(keys, raised,
+    #: carried)`` and the hanging lines' own cells (keys); ``()``: not read
+    support: tuple = ()
 
     def mask(self, gid: int) -> "tuple[int, int, np.ndarray] | None":
         """``(r0, c0, bool mask)`` of group ``gid`` on the link grid."""
@@ -666,9 +669,13 @@ def labels(airport: _t.Any, units: _t.Sequence[_t.Any], objects: _t.Sequence[_t.
     n_r = (int(ras.rows.max()) + 1 if len(ras.rows) else 1) // grid.level + 1
     n_c = (int(ras.cols.max()) + 1 if len(ras.cols) else 1) // grid.level + 1
     level = _level(nd, grid, (n_r, n_c), float(og.link_level_piece_max_m2))
+    from .outline_decks import _key
+    from .outline_support import lift
+    hang = np.setdiff1d(_key(hr, hc), _key(ras.rows[keep], ras.cols[keep]))
     out = Outline(grid, masks, area, level.astype(np.float32), cells,
                   np.asarray(rcells, np.int64).reshape(-1, 2),
-                  crs=str(getattr(airport.frame, "crs", "") or ""))
+                  crs=str(getattr(airport.frame, "crs", "") or ""),
+                  support=(*lift(nd, cache, law, grid), hang))
     return FootprintView(pids, gids, kd, np.zeros(n, bool), contents, n_ground,
                          time.perf_counter() - t0, _star(pids, gids), bridged=True,
                          chains=(), outline=out, riders=tuple(riders))
@@ -687,7 +694,9 @@ def split_masks(outline: Outline, gids: _t.Iterable[int], airport: _t.Any, law: 
     of ``gids`` big enough to hold a link (module doc), on ``airport``'s
     DEM."""
     from . import outline_links as _ol
+    from .outline_support import reader
     r = _ol.link_rules(law)
+    support = reader(getattr(outline, "support", ()))
     g = outline.grid
     dem = airport.dem
     many = getattr(dem, "z_many", None)
@@ -706,7 +715,7 @@ def split_masks(outline: Outline, gids: _t.Iterable[int], airport: _t.Any, law: 
         r0, c0, m = got
         if m.sum() <= r.group_min:
             continue
-        lm, links = _ol.split(m, r0, c0, level, ground, r)
+        lm, links = _ol.split(m, r0, c0, level, ground, r, support)
         if links or lm is not None:
             out[int(gid)] = (lm, links)
     return out

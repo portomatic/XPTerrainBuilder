@@ -46,12 +46,13 @@ def test_a_contact_on_the_airside_seats_a_padded_group_and_its_pad_never_reseats
     """Owner 2026-12-15T13:33Z, 12-04b (2): a group with pads and no door
     line whose contacts stand on the airside is seated by stage 1's level
     there (rule 3), never by the DEM its pad would be graded to."""
-    e = np.array([0.0, 1.0, 2.0, 50.0])
-    n = np.zeros(4)
-    h = np.array([0.2, 0.2, 0.2, 0.0])
+    k = gp.LEVEL_CELLS_MIN                            # a level's worth of stations
+    e = np.append(np.arange(k, dtype=float) / 10.0, 50.0)
+    n = np.zeros(k + 1)
+    h = np.append(np.full(k, 0.2), 0.0)
     on_air = e < 10.0
 
-    on_gs = np.zeros(4, bool)
+    on_gs = np.zeros(k + 1, bool)
 
     def touching(x, y, kind):
         return (on_air if kind is AIR else on_gs), x, y
@@ -59,9 +60,9 @@ def test_a_contact_on_the_airside_seats_a_padded_group_and_its_pad_never_reseats
     surf = SimpleNamespace(air=AIR, gs=GS, touching=touching,
                            airside_z=lambda x, y: 12.5, ground=lambda x, y: 3.4)
     got = gs._seat_of(surf, [(e, n, h)], [(e, n, h)], None, [])
-    assert got[1] == "airside" and got[0] == pytest.approx(12.3) and got[3] == 3
+    assert got[1] == "airside" and got[0] == pytest.approx(12.3) and got[3] == k
     assert "airside" not in gs.FREE                   # its pads are pinned to it
-    on_gs[3] = True                                   # a groundside contact reads first
+    on_gs[k] = True                                   # a groundside contact reads first
     got = gs._seat_of(surf, [(e, n, h)], [(e, n, h)], None, [])
     assert got[1] == "groundside" and got[0] == pytest.approx(3.4)
     on_gs[:] = False
@@ -74,13 +75,14 @@ def test_a_raised_part_over_an_apron_is_no_airside_contact():
     """lonepad5 fix 4 (b): only the group's OWN floor (its root level)
     meeting the airside seats it; a deck hanging 11.34 m over an apron
     (lonepad4 OMDB g1935, re-seated +12.18 m) is no contact."""
-    e = np.array([0.0, 1.0, 2.0, 50.0])
-    n = np.zeros(4)
-    h = np.array([11.34, 11.34, 11.34, 0.0])
+    k = gp.LEVEL_CELLS_MIN
+    e = np.append(np.arange(k, dtype=float) / 10.0, 50.0)
+    n = np.zeros(k + 1)
+    h = np.append(np.full(k, 11.34), 0.0)
     on_air = e < 10.0
 
     def touching(x, y, kind):
-        return (on_air if kind is AIR else np.zeros(4, bool)), x, y
+        return (on_air if kind is AIR else np.zeros(k + 1, bool)), x, y
     AIR, GS = np.array([True]), np.array([False])
     surf = SimpleNamespace(air=AIR, gs=GS, touching=touching,
                            airside_z=lambda x, y: 12.5, ground=lambda x, y: 3.4)
@@ -88,6 +90,27 @@ def test_a_raised_part_over_an_apron_is_no_airside_contact():
     assert got[1] == "ground"
     got = gs._seat_of(surf, [(e, n, h)], [(e, n, h)], None, [], floor=11.3)
     assert got[1] == "airside" and got[0] == pytest.approx(12.5 - 11.34)
+
+
+@pytest.mark.parametrize("cells,source", [(20, "ground"), (60, "airside")])
+def test_a_sliver_over_an_apron_is_an_overlap_not_a_contact(cells, source):
+    """Pads review 2026-12-15 §4 stage 1 (2): rule 3b seats a group on the
+    airside only with ``LEVEL_CELLS_MIN`` root-level stations there (OMDB:
+    all 7 airside seats were 2-20 station slivers, g1940 +20.1 m); fewer
+    is an overlap and the group keeps rule 3."""
+    e = np.append(np.arange(cells, dtype=float) / 10.0, 50.0)
+    n = np.zeros(cells + 1)
+    h = np.zeros(cells + 1)
+    on_air = e < 10.0
+
+    def touching(x, y, kind):
+        return (on_air if kind is AIR else np.zeros(cells + 1, bool)), x, y
+    AIR, GS = np.array([True]), np.array([False])
+    surf = SimpleNamespace(air=AIR, gs=GS, touching=touching,
+                           airside_z=lambda x, y: 12.5, ground=lambda x, y: 3.4)
+    got = gs._seat_of(surf, [(e, n, h)], [(e, n, h)], None, [], floor=0.0)
+    assert got[1] == source
+    assert got[0] == pytest.approx(12.5 if source == "airside" else 3.4)
 
 
 def test_held_pad_seats_first():

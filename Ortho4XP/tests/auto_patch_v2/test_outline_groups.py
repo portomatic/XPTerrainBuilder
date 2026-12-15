@@ -367,6 +367,73 @@ def test_a_sunk_link_is_a_trench_and_keeps_its_buildings_one_group(tmp_path):
     assert _cells(out, g[0]) < whole           # the trench's cells left the outline
 
 
+def _carried(tmp_path, link, foot_y, top_y):
+    """Two 40 x 40 m buildings 60 m apart, our ground under the second 5 m
+    higher (a storey apart), joined by ``link`` (a box ``(x0, x1, y0, y1,
+    z0, z1)``) standing on 1 x 1 m feet down to ``foot_y`` every 5 m in two
+    rows: the pack's level under the link is its feet's (pads review
+    2026-12-15 §4 stage 1 (1))."""
+    a = (0.0, 40.0, 0.0, 10.0, -40.0, 0.0)
+    b = (100.0, 140.0, 0.0, 10.0, -40.0, 0.0)
+    feet = [(x, x + 1.0, foot_y, top_y, z, z + 1.0)
+            for x in np.arange(45.0, 96.0, 5.0) for z in (-8.0, -3.0)]
+    return _scene(tmp_path, [("a", [a], (), (0, 0)), ("link", [link, *feet], (), (0, 0)),
+                             ("b", [b], (), (0, 0))],
+                  lambda x, y: np.where(x > 70.0, 5.0, 0.0))
+
+
+def _unsupported(airport, v, law):
+    """``v`` split again with the link test blind to what carries a link
+    (the rule before the review): which links read sunk then."""
+    out = _dc.replace(v.outline, support=())
+    if out.split:
+        g0, r0, m0, a0 = out.unsplit
+        v = _dc.replace(v, gids=g0, riders=r0)
+        out = _dc.replace(out, masks=m0, area=a0, links=(), split=False, unsplit=())
+    w, _verdicts = og.split_links(airport, _dc.replace(v, outline=out), law)
+    return [q for _g, q in w.outline.links]
+
+
+def test_a_deck_carried_on_piers_over_its_zero_is_no_trench(tmp_path):
+    # the OMDB viaduct: its piers hang 10 m under its zero (its lowest
+    # bottom reads sunk), its plate 12.5 m over it (elevated_deck, plate
+    # over a storey): it stands over our ground and cuts by the storey
+    law = Law.load()
+    ap, units, _w, cache = _carried(tmp_path, (40.0, 100.0, 2.0, 12.5, -10.0, -1.0), -10.0, 2.0)
+    v, verdicts = _groups(ap, units, cache, law, split=True)
+    g = v.group_of()
+    assert len({g[0], g[1], g[max(g)]}) == 3 and len(verdicts) == 1
+    q = next(q for _g, q in v.outline.links if q.split)
+    assert q.need > 3.0 and q.body_m2[2] > q.body_m2[0] / 2 and not q.sunk
+    assert any(q.sunk for q in _unsupported(ap, v, law))   # the old rule joined it
+
+
+def test_a_raised_walkway_is_no_trench(tmp_path):
+    # the KATL walkway: its bottom 6.7 m over its zero, its posts 4 m under
+    law = Law.load()
+    ap, units, _w, cache = _carried(tmp_path, (40.0, 100.0, 6.7, 9.0, -10.0, -1.0), -4.0, 6.7)
+    v, verdicts = _groups(ap, units, cache, law, split=True)
+    g = v.group_of()
+    assert len({g[0], g[1], g[max(g)]}) == 3 and len(verdicts) == 1
+    q = next(q for _g, q in v.outline.links if q.split)
+    assert q.body_m2[1] > q.body_m2[0] / 2 and not q.sunk
+    assert any(q.sunk for q in _unsupported(ap, v, law))
+
+
+def test_a_trench_whose_floor_reads_as_a_deck_is_still_a_trench(tmp_path):
+    # the LGAV Trench_08 shape: its floor slab reads as a deck on its posts,
+    # the plate within a storey of its zero: not carried, the link is sunk
+    law = Law.load()
+    ap, units, _w, cache = _carried(tmp_path, (40.0, 100.0, -1.0, 1.0, -10.0, -1.0), -8.0, -1.0)
+    v, verdicts = _groups(ap, units, cache, law, split=True)
+    g = v.group_of()
+    assert _same(v, 0, max(g)) and not verdicts
+    assert any(q.sunk for _g, q in v.outline.links)
+    out = v.outline
+    whole = _cells(_dc.replace(out, masks=out.unsplit[2]), next(iter(out.unsplit[2])))
+    assert _cells(out, g[0]) < whole           # the trench's cells left the outline
+
+
 def test_a_line_hanging_under_its_ground_rides_its_group(tmp_path):
     # a fence stands on its ground; a line hanging 8 m under its zero (a
     # sunk station's platform edge) is a member of the group it stands in

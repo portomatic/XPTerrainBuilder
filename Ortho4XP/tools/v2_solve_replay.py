@@ -2309,7 +2309,84 @@ def _outline_groups(airport, law, icao: str):
     fv, got = _og.split_links(airport, fv, law)
     print(f"[{icao}] [connectors] {len(fv.outline.links)} link(s) read, {len(got)} cut "
           f"(outline groups, stamped on the partition)")
+    for ln in link_lines(fv.outline, airport.frame):
+        print(f"[{icao}] [connectors]   {ln}")
     return _dc.replace(airport, partition=_dc.replace(part, footprint=fv, connectors=got))
+
+
+def link_lines(outline, frame) -> list[str]:
+    """THE LINK TABLE (pads review 2026-12-15 §4 stage 1 (3)): per link the
+    group it was read in, where, each building's need, its own need, its
+    BODY area raised / carried / other and the verdict (cut, joined, or
+    sunk: a trench, joined, its cells gone)."""
+    g = outline.grid
+    to_ll = frame.transformers()[1]
+
+    def f(v):
+        return "-" if v is None else f"{v:+.2f}"
+    out = []
+    for gid, q in outline.links:
+        e, n = g.centre(q.at[0], q.at[1], g.step)
+        lat, lon = to_ll(float(e), float(n))
+        body, up, on = getattr(q, "body_m2", (0.0, 0.0, 0.0))
+        verdict = "cut" if q.split else "sunk" if getattr(q, "sunk", False) else "joined"
+        out.append(f"g{gid} link at {lat:.6f},{lon:.6f}: needs {f(q.need_a)} / {f(q.need_b)}, "
+                   f"own {f(getattr(q, 'need', None))}, gap {q.gap_m:.0f} m, BODY {body:,.0f} m2 "
+                   f"(raised {up:,.0f}, carried {on:,.0f}, other {body - up - on:,.0f}): "
+                   f"{verdict}")
+    return out
+
+
+def site_seat_lines(airport, law, seats, sites) -> list[str]:
+    """THE SEAT TABLE at each ``--site`` (pads review 2026-12-15 §4 stage 1
+    (3)): the group whose outline holds the site, its seat source, stations
+    and zero, and its PIER SHARE -- the share of its root-level stations
+    under bodies carried over their zero (a deck on piers, plate over a
+    storey; ``outline_support``) -- report only."""
+    import numpy as np
+    from auto_patch_v2.airport.outline_support import reader
+    from auto_patch_v2.constraints.group_pads import LEVEL_DZ
+    from auto_patch_v2.constraints.group_seat import _cells
+    from auto_patch_v2.law.tables import storey_m
+    out = getattr(getattr(getattr(airport, "partition", None), "footprint", None),
+                  "outline", None)
+    if out is None or not sites:
+        return []
+    g = out.grid
+    to_xy = airport.frame.transformers()[0]
+    by = {int(s["gid"]): s for s in seats or ()}
+    recs = {int(r.gid): r for r in getattr(airport, "group_records", None) or ()}
+    maps = getattr(airport, "undersides", None) or {}
+    support = reader(getattr(out, "support", ()))
+    lines = []
+    for lat, lon in sites:
+        e, n = to_xy(lon, lat)
+        r, c = (int(v) for v in g.cells(e, n, g.step))
+        hit = None
+        for gid in sorted(out.masks):
+            r0, c0, h, w, _b = out.masks[gid]
+            if r0 <= r < r0 + h and c0 <= c < c0 + w and out.mask(gid)[2][r - r0, c - c0]:
+                hit = gid
+                break
+        if hit is None:
+            lines.append(f"site {lat},{lon}: no group outline")
+            continue
+        st, rec = by.get(hit), recs.get(hit)
+        share = "-"
+        if rec is not None and support is not None and rec.root_y is not None:
+            cs = [_cells(maps[k]) for k in getattr(rec, "under_keys", ()) or () if k in maps]
+            if cs:
+                ce, cn, cy = (np.concatenate(a) for a in zip(*cs, strict=True))
+                at = np.abs(cy - float(rec.root_y)) <= LEVEL_DZ
+                rr, cc = g.cells(ce[at], cn[at], g.step)
+                _bd, _up, on = support(rr, cc)
+                k = int(at.sum())
+                share = f"{int((on > storey_m(law)).sum())}/{k}" if k else "0/0"
+        lines.append(f"site {lat},{lon}: g{hit} " + (
+            f"seat {st['source']} z0 {st['z0']} stations {st.get('stations')} "
+            f"parts {len(st.get('pids') or ())}" if st else "no seat")
+            + f"; root y {getattr(rec, 'root_y', None)}; pier share {share}")
+    return lines
 
 
 def _floor_shade(icao: str, airport, objects, cache, law):
@@ -3043,6 +3120,9 @@ def replay(pkl: Path, resume: str, drop: list[str], json_out: Path | None,
                 cs2, rep2[_gs.REPORT_KEY] = _gs.group_seat_rewrite(
                     pm, law, airport, cs2, lv1, rep2.get("stage2_free") or ())
                 print(_gs.log_line(icao, rep2[_gs.REPORT_KEY]))
+                for _ln in site_seat_lines(airport, law, rep2[_gs.REPORT_KEY].get("seats"),
+                                           sites):
+                    print(f"[{icao}] [seat] {_ln}")
             except ImportError:                   # a tree that predates it
                 pass
             try:
