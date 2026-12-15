@@ -18,8 +18,10 @@ parts adapt per part and stay out of its maps and its seat (12-04k (1)); a
 group is read through its underside maps (``GroupRecord.under_keys``).
 
 THE PADS (``constraints/group_pads``): a pad is the group's whose cluster it
-was minted for, at the level of the group's contact cells over it; two pads
-of one group sharing a vertex are one level.
+was minted for, at the level of the group's contact cells over it (an
+unwitnessed outline addition at the record's root level, G2 of spec
+``group-pads-architecture-review-20261215``); two pads of one group sharing
+a vertex are one level.
 
 THE SEAT, in the owner's order (review ``beta12-r2-review-20261207`` §4,
 replacing core §3.2):
@@ -491,6 +493,13 @@ def _record_maps(airport: _t.Any, recs: _t.Sequence[_t.Any]
     return cells, stations, groups
 
 
+def _root_levels(recs: _t.Sequence[_t.Any]) -> dict[int, float]:
+    """``gid -> y`` of each record's root level (``group_pads``: the level
+    of its unwitnessed outline additions)."""
+    return {int(r.gid): float(lv.y) for r in recs for lv in (r.levels or ())
+            if lv.kind == "root"}
+
+
 def seat_groups(planar: PlanarMap, law: Law, airport: _t.Any,
                 levels: _t.Mapping[int, float], out_rep: "dict | None" = None
                 ) -> list[GroupSeat]:
@@ -521,7 +530,8 @@ def seat_groups(planar: PlanarMap, law: Law, airport: _t.Any,
     iso = [r for r in recs if r.cls == "isolated"]
     skip = frozenset(r.gid for r in recs if r.excepted)
     cells, stations, groups = _record_maps(airport, seat)
-    pads = owned_pads(planar, law, airport, groups, skip, cells) if cells else {}
+    pads = owned_pads(planar, law, airport, groups, skip, cells, _root_levels(seat)) \
+        if cells else {}
     held_d = _held(planar, law, levels)
     surf = _Surface(planar, law, airport, levels)
     storey = storey_m(law)

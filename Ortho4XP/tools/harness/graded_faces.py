@@ -34,6 +34,24 @@ _LOTS = ("parking_lot", "groundside_pavement")
 OFF_ROAD = ("gap", "lot")
 
 
+def _cyclic_runs(got: list) -> list[list]:
+    """The runs of consecutive non-``None`` entries of the closed ring ``got``
+    (a run across the ring's start is one)."""
+    if not got:
+        return []
+    if all(g is not None for g in got):
+        return [got]
+    k = next(i for i, g in enumerate(got) if g is None)
+    runs: list[list] = [[]]
+    for g in got[k:] + got[:k]:
+        if g is None:
+            if runs[-1]:
+                runs.append([])
+        else:
+            runs[-1].append(g)
+    return [r for r in runs if r]
+
+
 class GradedFaces:
     """The faces of a graded map, their classes and their vertices' levels."""
 
@@ -218,6 +236,71 @@ class GradedFaces:
                 worst = {"step_m": round(step, 2), "kind": kind, "run_m": round(float(run[k]), 2),
                          "at": self.ll(p), "ref": str(self.faces[i]["ref"])}
         return worst
+
+    def band_runs(self, refs, weld_m: float = 0.05, band_m: float = 6.0,
+                  step_m: float = 1.0) -> list[dict]:
+        """THE STAND-OFF RUNS (spec ``group-pads-architecture-review-20261215``
+        Q2): each pad face of ``refs`` (base refs) sampled along its rim every
+        ``step_m``; a sample whose nearest airside rim lies past ``weld_m`` and
+        within ``band_m`` stands in the keep-off band, and consecutive such
+        samples are one run: ``{ref, at, length_m, step_m, worst_m, role,
+        shoulder}`` -- its midpoint, its length, the median and the worst
+        level difference pad - airside across the band, the role of the
+        airside face most of it faces and whether that is a shoulder.
+        Longest first."""
+        air = [j for j, c in enumerate(self.cls) if c == "airside"]
+        if not air:
+            return []
+        atree = STRtree([self.polys[j] for j in air])
+        out: list[dict] = []
+        for i, c in enumerate(self.cls):
+            ref = str(self.faces[i]["ref"]).split("#", 1)[0]
+            if c != "pad" or ref not in refs:
+                continue
+            near = [air[int(k)] for k in atree.query(self.polys[i], predicate="dwithin",
+                                                     distance=band_m)]
+            if near:
+                out += self._band(i, near, weld_m, band_m, step_m)
+        return sorted(out, key=lambda r: -r["length_m"])
+
+    def _band(self, i, near, weld_m, band_m, step_m) -> list[dict]:
+        """Face ``i``'s runs in the band against the airside faces ``near``."""
+        E = [self._edges(j) for j in near]
+        A = np.concatenate([e[0] for e in E])
+        D = np.concatenate([e[1] for e in E])
+        ZA = np.concatenate([e[2] for e in E])
+        DZ = np.concatenate([e[3] for e in E])
+        owner = np.concatenate([np.full(len(e[0]), j) for e, j in zip(E, near, strict=True)])
+        l2 = np.maximum((D * D).sum(axis=1), 1e-12)
+        out = []
+        for h in (self.faces[i]["ring"], *self.faces[i]["holes"]):
+            got = []                    # per rim sample: its band row or None
+            for u, w in zip(h, [*h[1:], h[0]], strict=True):
+                a, b = np.array(self.xy[u]), np.array(self.xy[w])
+                n = max(1, int(math.hypot(*(b - a)) // step_m))
+                for t in np.arange(n) / n:
+                    p = a + t * (b - a)
+                    s = np.clip(((p - A) * D).sum(axis=1) / l2, 0.0, 1.0)
+                    dist = np.hypot(*(A + s[:, None] * D - p).T)
+                    k = int(dist.argmin())
+                    z = self.z[u] + t * (self.z[w] - self.z[u])
+                    got.append((p, z - float(ZA[k] + s[k] * DZ[k]), math.hypot(*(b - a)) / n,
+                                int(owner[k])) if weld_m < dist[k] <= band_m else None)
+            out += _cyclic_runs(got)
+        return [self._run_row(i, r) for r in out]
+
+    def _run_row(self, i: int, run: list) -> dict:
+        steps = np.array([s for _p, s, _d, _o in run])
+        roles: dict[str, float] = {}
+        for _p, _s, d, o in run:
+            roles[self.faces[o]["role"]] = roles.get(self.faces[o]["role"], 0.0) + d
+        role = max(roles, key=roles.get)
+        return {"ref": str(self.faces[i]["ref"]).split("#", 1)[0],
+                "at": self.ll(run[len(run) // 2][0]),
+                "length_m": round(float(sum(d for _p, _s, d, _o in run)), 1),
+                "step_m": round(float(np.median(steps)), 2),
+                "worst_m": round(float(steps[np.abs(steps).argmax()]), 2),
+                "role": role, "shoulder": "shoulder" in role}
 
     def _worst(self, i: int, j: int, zone):
         """``(step, run, xy, z_i, z_j)``: the worst of face ``i``'s rim

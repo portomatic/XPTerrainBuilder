@@ -83,6 +83,7 @@ from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
 from shapely.strtree import STRtree
 
+from ..classify.outline_cells import is_addition_cell
 from ..classify.pad_touch import without_pads
 from ..classify.roles import Cell, Classification, is_runway_shoulder
 from ..geom.deck_plan import wall_inset
@@ -1997,10 +1998,15 @@ def build_structures(airport: Airport, classification: Classification, law: Law,
                           for q in _parts(p_.intersection(plate)) if q.area > 0.25]
     keepouts.extend(bank_cuts)
     # the channel's cells first: an object floor over a channel owns its
-    # footprint and trims the channel back to its rim (#1903, LGAV)
+    # footprint and trims the channel back to its rim (#1903, LGAV).  An
+    # OUTLINE ADDITION is no object's floor (spec group-pads-architecture-
+    # review-20261215, the channel yield): the channel never stands back
+    # from it, and its knife cuts the addition as it cuts groundside ground
+    n_fp = len(footprints)
     channels_in = add_channel_cells(channels, law, new_cells, footprints, keepouts, stats,
                                     [p for c, p in zip(cells, polys, strict=False)
-                                     if c.role == "building"])
+                                     if c.role == "building" and not is_addition_cell(c)])
+    chan_knives = footprints[n_fp:]
     floors_in = add_object_floor_cells(object_floors, law, new_cells, footprints, hull_knives,
                                        keepouts, cells, polys, stats.object_floors)
     if not channels_in and not tunnels and not floors_in:
@@ -2014,6 +2020,7 @@ def build_structures(airport: Airport, classification: Classification, law: Law,
     knife = unary_union([*footprints, *skirts, *bank_cuts])
     hull_knives += [pin_knives[t.id] for t in tunnels if t.id in pin_knives]
     hull_knife = unary_union(hull_knives) if hull_knives else None
+    add_knife = (unary_union([*hull_knives, *chan_knives]) if chan_knives else hull_knife)
     out_cells: list[Cell] = []
     # THE RUNWAY FAMILY IS CUT ONLY UNDER A PACK DECK (owner RULINGS
     # 2026-11-03b Q340 a / Q343 a, recommendation accepted 2026-11-03T13:58Z;
@@ -2054,7 +2061,8 @@ def build_structures(airport: Airport, classification: Classification, law: Law,
         under = under_deck_blade(c, p, law, bands) if bands else None
         if under is not None:
             own = under if own is None else own.union(under)
-        blade = hull_knife if c.role == "building" else knife
+        blade = ((add_knife if is_addition_cell(c) else hull_knife) if c.role == "building"
+                 else knife)
         _cut(c, p, blade if own is None else (own if blade is None else blade.union(own)))
     # §33 (6) B AMENDED (3) (c) (owner RULINGS 2026-09-15br): the surface
     # elements over an OBJECT-DECKED trench RIDE THE OBJECT — the cut lines

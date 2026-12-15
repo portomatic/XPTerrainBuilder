@@ -54,7 +54,7 @@ import typing as _t
 from shapely.geometry import Polygon
 from shapely.ops import unary_union
 
-__all__ = ["GROUP_PADS", "group_pad_pieces", "late_group_pads"]
+__all__ = ["GROUP_PADS", "group_pad_pieces", "late_group_pads", "pad_shade"]
 
 #: the last mint's counters (``evidence.PAD_REFUSED["group_pads"]``)
 GROUP_PADS: dict[str, _t.Any] = {}
@@ -77,7 +77,7 @@ def _root_footprint(rec: _t.Any, enter: _t.Callable) -> _t.Any:
     return out
 
 
-def _shade(airport: _t.Any, law: _t.Any, enter: _t.Callable) -> _t.Any:
+def pad_shade(airport: _t.Any, law: _t.Any, enter: _t.Callable) -> _t.Any:
     """The ground no pad takes, read as every pad reader reads it: the
     one shade path (``geom.base_slab.pad_shades`` with the airport's own
     ``pad_shade_extra``: decks, slabs, sunken ramps, retaining walls,
@@ -117,7 +117,7 @@ def group_pad_pieces(airport: _t.Any, law: _t.Any, taken: _t.Sequence[_t.Any],
     least = float(law.tables.structures.building_pad.level_min_m2)
     enter = airport.frame.entry()
     held = unary_union([p for p in taken if p is not None and not p.is_empty])
-    shade = _shade(airport, law, enter)
+    shade = pad_shade(airport, law, enter)
     keep_off = (airside.buffer(front) if airside is not None and not airside.is_empty
                 else None)
     n: dict[str, _t.Any] = {k: 0 for k in ("groups", "refused", "has_pad", "sloped",
