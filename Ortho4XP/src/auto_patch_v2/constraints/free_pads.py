@@ -26,8 +26,7 @@ from ..law import Law
 from ..law.tables import is_rigid_role
 from ..model.constraints import Band, Diff, Linear
 from ..model.deck_ends import way_of_ref
-from ..model.planar import (PlanarMap, face_vertex_set, is_bank_ref, is_group_pad_ref,
-                            pad_block)
+from ..model.planar import PlanarMap, face_vertex_set, is_bank_ref, pad_block
 from .group_seat import FREE
 from .pads import pad_fronts_airside
 
@@ -51,7 +50,7 @@ def free_groups(planar: PlanarMap, law: Law, fixed: _t.Container[int],
     fronts = pad_fronts_airside(planar, law)
     of: dict[str, list] = {}
     for f in planar.faces.values():
-        if is_rigid_role(law, f.role) and not (is_bank_ref(f.ref) or is_group_pad_ref(f.ref)):
+        if is_rigid_role(law, f.role) and not is_bank_ref(f.ref):
             of.setdefault(pad_block(f.ref), []).append(f)
     free = {b for b, fs in of.items() if not any(
         f.id in fronts or str(f.ref) in held or any(v in fixed for v in face_vertex_set(planar, f))

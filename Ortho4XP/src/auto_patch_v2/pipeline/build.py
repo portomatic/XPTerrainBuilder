@@ -709,17 +709,13 @@ def _build(icao: str, inputs: Inputs, out_dir: str | Path, config: Config | None
     _cgaps = centreline_pavement_gaps(airport, cl.cells)
     for _line in _cgaps.lines(icao):
         _say(_line, out)
-    # THE LAST STAGES: with a pad road, a car lot or a group pad minted,
+    # THE LAST STAGES: with a pad road or a car lot minted,
     # every stage below runs on the classification WITHOUT them (the BASE;
     # the pack pavement pieces are the base's own, RULINGS 2026-12-12c) and
     # ``pipeline/late_stage`` solves them against its levels after the
     # solve.  None: ``None``, and only a ramp foot's run-out can need the
     # last stage.
-    # G3b (spec beta12-g3-review-20261208 §4 R1): the groups' own pads are
-    # in no map until the last of the last stages (``group_pad_stage``)
-    from .group_pad_stage import pad_cells, run_group_pads, without_pads
     from .stage_one_map import gap_free
-    _gpads, cl = pad_cells(cl), without_pads(cl)
     cl_gaps, _cl_base = None, gap_free(cl)
     _cl_digest = fc.output_digest("classify")
     _t_dig = time.perf_counter()
@@ -1031,13 +1027,6 @@ def _build(icao: str, inputs: Inputs, out_dir: str | Path, config: Config | None
                 "welded_lots": _cl_rep["follow"]["welded_lots"],
                 "terraced_lots": _cl_rep["follow"]["terraced_lots"]}
             _late_report["car_lot_terraces"] = _cl_rep["follow"]["terraces"]
-    if _gpads:
-        # G3b: the last of the last stages -- cut against the final map,
-        # laid at each group's seat; nothing standing moves
-        pm, sol, cl, _gp_rep = run_group_pads(
-            _gpads, cl, pm, sol, airport, law, (design_rep.reach_seed or {}).get("group_seat"),
-            rules=load_rules(), out=lambda m: _say(f"[{icao}] {m}", out))
-        stage = _dc.replace(stage, pm=pm)
     # OWNER RULINGS 2026-09-27a (10): THE RIBBON YIELDS (``emit_stage``)
     pm = with_join_yield(icao, pm, law, airport, sol, _pin_yield, out)
     # OWNER RULINGS 2026-10-26b: THE TILE SEAM OUTRANKS A CIFP THRESHOLD
@@ -1113,8 +1102,6 @@ def _build(icao: str, inputs: Inputs, out_dir: str | Path, config: Config | None
     report["solve_clocks"] = {"by_label": _clocks.summary(_solve_clk), "records": _solve_clk}
     if _late_report is not None:
         report["late_stage"] = _late_report
-    if _gpads:
-        report["group_pads"] = {**_gp_rep, "pads": list(pm.group_pads)}
     paths = None
     vrows = None
     pieces = None

@@ -12,7 +12,6 @@ surface there, linear in three vertices' heights.
 """
 from __future__ import annotations
 
-import typing as _t
 
 from shapely.geometry import Point, Polygon
 from shapely.strtree import STRtree
@@ -27,18 +26,13 @@ __all__ = ["FaceIndex"]
 class FaceIndex:
     """Point -> (face role, the triangle's barycentric row)."""
 
-    def __init__(self, planar: PlanarMap, law: Law,
-                 skip: _t.Callable[[_t.Any], bool] | None = None) -> None:
-        """``skip(face)``: faces the index never answers with (the G3b pads
-        a seat is read blind to, ``constraints/group_publish``)."""
+    def __init__(self, planar: PlanarMap, law: Law) -> None:
         from .precedence import view
         self.pm = planar
         vw = view(planar, law)
         polys: list[Polygon] = []
         fids: list[int] = []
         for fid, _f in planar.faces.items():
-            if skip is not None and skip(_f):
-                continue
             ring = vw.rings[fid]
             if len(ring) < 3:
                 continue

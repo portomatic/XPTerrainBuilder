@@ -1001,29 +1001,7 @@ def published(records: _t.Iterable[_t.Mapping[str, _t.Any]], surf: _t.Any = None
         out, got = resolve(out, by, SolvedReader(planar, law, surf, airport), law)
         if counts is not None:
             counts.update(got)
-    return tuple({k: v for k, v in r.items() if k != "read"}
-                 for r in _with_group_pads(out, getattr(planar, "group_pads", ()) or ()))
-
-
-def _with_group_pads(rows: _t.Sequence[dict], pads: _t.Sequence[_t.Mapping]) -> list[dict]:
-    """``rows`` with each G3b pad (``PlanarMap.group_pads``, spec
-    ``beta12-g3-review-20261208`` §4 R3/R4) on its group's seat: the ``z0``
-    the pad was laid at (publication never reads the seat again on the
-    pads) and the pad in ``faces`` ([face, ref, y])."""
-    if not pads:
-        return list(rows)
-    by: dict[int, list] = {}
-    for p in pads:
-        by.setdefault(int(p["gid"]), []).append(p)
-    out = []
-    for r in rows:
-        got = by.get(int(r["gid"]))
-        if got:
-            r = {**r, "z0": got[0]["z0"],
-                 "faces": [*(r.get("faces") or ()),
-                           *([int(p["face"]), str(p["ref"]), float(p["y"])] for p in got)]}
-        out.append(r)
-    return out
+    return tuple({k: v for k, v in r.items() if k != "read"} for r in out)
 
 
 def record_seat(seat: "_t.Mapping[str, _t.Any] | None",

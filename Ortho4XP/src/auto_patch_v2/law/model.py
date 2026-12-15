@@ -653,14 +653,6 @@ class BuildingPad:
     #: ... and the root pad's footprint closes across this (m; ``airport/
     #: group_record._contact_footprint``)
     contact_close_m: float = 0.0
-    #: G3b PADS ON HELD GROUNDSIDE GROUND (owner 2026-12-09T00:58Z; RULINGS
-    #: 2026-12-08o (3)): the roles of a solved face a group's root pad may be
-    #: laid inside, welded to it across a collar of its own grade law
-    #: (``pipeline/group_pad_weld``); empty disarms
-    held_host_roles: tuple[str, ...] = ()
-    #: ... and a weld moves no other group's contact or post by more than
-    #: this (metres; ``weld_neighbour``)
-    held_weld_still_m: float = 0.0
     #: A SPLIT-LEVEL BUILDING (owner 2026-11-05, ``airport/split_level``):
     #: a wall side counts as CLOSED at a height where its wall faces cover
     #: at least this share of the side's length; ``0`` disarms the reader

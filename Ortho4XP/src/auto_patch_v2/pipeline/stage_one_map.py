@@ -90,13 +90,10 @@ def _items(vertices):
 
 def gap_free(cl):
     """``cl`` without its LAST-STAGE cells — the #2114 car lots
-    (``classify/car_lot``) and the G3b group pads
-    (``pipeline/group_pad_stage``) — or ``None`` when it has none: THE BASE
-    MAP of the last stage (below)."""
-    from ..model.planar import is_car_lot_ref, is_group_pad_ref
-    cells = tuple(c for c in cl.cells
-                  if not (is_car_lot_ref(getattr(c, "ref", ""))
-                          or is_group_pad_ref(getattr(c, "ref", ""))))
+    (``classify/car_lot``) — or ``None`` when it has none: THE BASE MAP of
+    the last stage (below)."""
+    from ..model.planar import is_car_lot_ref
+    cells = tuple(c for c in cl.cells if not is_car_lot_ref(getattr(c, "ref", "")))
     if len(cells) == len(cl.cells):
         return None
     return _dc.replace(cl, cells=cells)

@@ -125,7 +125,7 @@ from .pad_touch import (EVIDENCE_KEY, HELD_KEY, STRIP_KEY, WELD_KEY, dem_step_m,
                         is_held_step, is_touching, part_evidence,
                         touch_distances)
 from ..model.outline_pad import OUTLINE_PAD_KEY
-from .outline_cells import absorb_leftovers, is_addition_cell, kept_off, yield_to_gap_aprons
+from .outline_cells import is_addition_cell, kept_off, yield_to_gap_aprons
 from .rules import Rules, load_rules
 from .taxi_letter import letter_faces_by_neighbour, strongest_letter
 from .throat import split_throats
@@ -1067,12 +1067,6 @@ def _classify(airport: Airport, law: Law, rules: Rules, cache,
     stats["mixed_pad_cutbacks"] += n_cut_rib
     stats["ribbon_pad_welds"] = sum(1 for c in cells[n_before:]
                                     if c.evidence.get(WELD_KEY))
-    # G5 (spec group-pads-architecture-review-20261215): a road, lot or gap
-    # piece left inside a padded outline is its group's pad, or listed
-    if ev.outline_refs:
-        from .group_pad_mint import pad_shade
-        cells = absorb_leftovers(cells, airport, law, stats,
-                                 pad_shade(airport, law, airport.frame.entry()))
     # §40 (6) (1) THE APT.DAT SHOULDER, LAST (owner RULINGS 2026-10-20n):
     # the runway's graded band reads the row-100 shoulder width as its
     # shoulder where no pavement already covers it — minted after every
@@ -1139,13 +1133,6 @@ def _classify(airport: Airport, law: Law, rules: Rules, cache,
     laps.section("sunk pads")
     from .pad_sunk import hold_sunk_cells
     cells, stats["pads_sunk_held"] = hold_sunk_cells(cells, airport, law, rules.cells.min_area_m2)
-    # G3b (spec beta12-g3-review-20261208 §4 R1): THE GROUPS' OWN PADS, after
-    # every cell above -- LAST-STAGE cells no pass here reads; no base map
-    # carries them (``pipeline/stage_one_map.gap_free``), they are cut and
-    # laid at their group's seat after the car lots (``pipeline/group_pad_stage``)
-    for _ref, _poly in ev.group_pads:
-        add("building", _ref, _poly, "building")
-    stats["group_pads"] = len(ev.group_pads)
     laps.section("cut lines")
     cut: list[CutLine] = []
     for ln, c in taxi_parts:

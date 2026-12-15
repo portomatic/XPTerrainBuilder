@@ -126,11 +126,6 @@ class Evidence:
     #: king; MEASURED LGAV: the freed ring became 31,152 m2 of ``gapapron``
     #: and moved 123 certified apron nodes up to 0.15 m).
     refused_ground: list[Polygon] = _dc.field(default_factory=list)
-    #: THE GROUPS' OWN PADS (G3b, spec ``beta12-g3-review-20261208`` §4): the
-    #: ``(ref, polygon)`` pieces ``classify/group_pad_mint.late_group_pads``
-    #: named, refs ``gpad:<gid>:<k>`` -- LAST-STAGE cells, in no base map
-    #: (``pipeline/group_pad_stage``)
-    group_pads: list[tuple[str, Polygon]] = _dc.field(default_factory=list)
     #: the refs of the GROUP OUTLINE ADDITIONS among ``pads`` (spec
     #: ``group-pads-respec-20261214`` R2-R6, ``geom/outline_pads``): pads of
     #: record, never hillside-held by a road (B2)
@@ -389,12 +384,9 @@ def build_evidence(airport: Airport, rules: Rules,
                           slope=False)[0]
         base_pads = _roots_only(base_pads)
     gained: list = []
-    # G3b (spec beta12-g3-review §4): the real pass alone names the groups'
-    # pads (the slope witness above is a pad SET for stage 1, never a mint)
-    group_pads: list = []
     pads, dropped, skirted = _pads(airport, rules, pad_min_area_m2, boundary,
                                    pavement_union, runway_union, law, cache,
-                                   gained=gained, grouped=group_pads)
+                                   gained=gained)
     if base_pads is not None and _same_pads(base_pads, pads):
         base_pads = None
     # spec group-pads-respec R1/R3: stage 1 is the airside's problem with
@@ -417,7 +409,7 @@ def build_evidence(airport: Airport, rules: Rules,
                     terminal, dropped, leadins, len(dsf_pav), dsf_dropped,
                     road_chains, parking, skirted, letter_counts, base_pads,
                     jetway_ground=jetway_ground, wall_clip=wall_clip,
-                    refused_ground=refused_ground, group_pads=group_pads,
+                    refused_ground=refused_ground,
                     outline_refs=outline_refs(pads))
 
 
@@ -791,7 +783,7 @@ def _agp_followed(airport: Airport, law, admitted: tuple) -> dict[int, str]:
 
 def _pads(airport: Airport, rules: Rules, min_area: float, boundary,
           pavement_union, runway_union, law=None, cache=None, slope: bool = True,
-          gained=None, grouped: "list | None" = None
+          gained=None
           ) -> tuple[list[tuple[str, Polygon]], int, list[str]]:
     """Building footprints -> pads: union coincident/stacked footprints
     (a terminal is several facade pieces on one outline), keep those
@@ -1071,17 +1063,6 @@ def _pads(airport: Airport, rules: Rules, min_area: float, boundary,
     adds = _outline_parts(additions, parts, airport, law)
     _name(adds)
     _OUTLINE_POLYS[:] = [q for _r, q in out[roots_n:]]
-    if grouped is not None:
-        # G3b (spec beta12-g3-review §4 R1/R2): the groups' own pads are
-        # LAST-STAGE cells -- named here off the pads above, never one of them
-        from .group_pad_mint import late_group_pads
-        grouped.extend(late_group_pads(
-            airport, law, parts + adds, None if _airside.is_empty else _airside,
-            _refused_pids(airport), lambda piece: (
-                piece.difference(runway_union) if not runway_union.is_empty else piece),
-            lambda piece: _inside_gate(piece, gate, gate_near_m,
-                                       pavement_union if boundary is not None else None),
-            lambda named: _drop_skirted(airport, law, cache, named, 0)[0]))
     # THE BARE-GROUND BODY PAD IS WITHDRAWN (owner RULINGS 2026-09-11q;
     # spec §11b (1)).  Round 5 minted a pad here from each bare-ground
     # body's own plan footprint (LEMD pads 123 -> 503) and MEASURED it
@@ -1131,19 +1112,6 @@ def outline_refs(pads: _t.Iterable[tuple[str, Polygon]]) -> frozenset:
     :func:`_pads` pass's, matched by polygon; the skirt drop renumbers)."""
     mine = {id(q) for q in _OUTLINE_POLYS}
     return frozenset(r for r, q in pads if id(q) in mine)
-
-
-def _refused_pids(airport: Airport) -> frozenset:
-    """The part ids of the clusters the LAST cluster mint refused by an
-    admission gate (``CLUSTER_PADS["refused"]``; a ``/k`` piece reads its
-    cluster): the G3b mint pads none of their groups."""
-    pids_of = {str(c.id): tuple(getattr(c, "pids", ()) or ())
-               for c in getattr(airport, "clusters", None) or ()}
-    out: set[int] = set()
-    for row in CLUSTER_PADS.get("refused") or ():
-        cid = str(row.get("id", ""))
-        out.update(int(p) for p in pids_of.get(cid) or pids_of.get(cid.rsplit("/", 1)[0], ()))
-    return frozenset(out)
 
 
 #: Issue #68 (lane ``padgate``): a pad piece is INSIDE the airport when at

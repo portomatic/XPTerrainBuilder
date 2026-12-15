@@ -126,7 +126,10 @@ def test_t5_a_lower_level_under_an_addition_is_its_slice(law):
     assert "building9/p1" in {r.ref for r in out}
 
 
-def test_the_channel_runs_under_an_addition_and_cuts_it():
+def test_the_channel_stands_back_from_an_addition_as_from_a_root():
+    """One-pad review 2026-12-15 row 34: the lpadsB channel yield is gone;
+    a pad piece owns its footprint and the channel is trimmed to its rim
+    (#1903), addition or root alike."""
     from auto_patch_v2.classify.roles import Cell, Classification
     from auto_patch_v2.model.outline_pad import OUTLINE_PAD_KEY
     from auto_patch_v2.planar.structures import build_structures
@@ -136,77 +139,21 @@ def test_the_channel_runs_under_an_addition_and_cuts_it():
     ap, _cl, chans = _channel(law)
     b = Polygon(_BUILDING)
 
-    def run(evidence):
+    def floor_of(evidence):
         cells = [*_cells(), Cell(9, "building", "building0", _BUILDING, (), None, None,
                                  "groundside", "building", evidence)]
         out, _t, _s = build_structures(ap, Classification(tuple(cells), (), {}, ()), law,
                                        channels=chans)
-        floor = [Polygon(c.ring, c.holes) for c in out.cells if c.role == "tunnel_trench"]
-        pad = [Polygon(c.ring, c.holes) for c in out.cells if c.role == "building"]
-        return floor, pad
-    floor, pad = run({})
-    assert floor and all(f.intersection(b).area < 1e-6 for f in floor)
-    floor, pad = run({OUTLINE_PAD_KEY: 1.0})
-    # an addition is no object's floor: the channel runs under its ground
-    assert sum(f.intersection(b).area for f in floor) > 1.0
-    # and the channel's knife takes that ground out of the addition
-    assert all(p.intersection(f).area < 1e-3 for p in pad for f in floor)
-    assert sum(p.area for p in pad) < b.area - 1.0
+        return [Polygon(c.ring, c.holes) for c in out.cells if c.role == "tunnel_trench"]
+    for ev in ({}, {OUTLINE_PAD_KEY: 1.0}):
+        floor = floor_of(ev)
+        assert floor and all(f.intersection(b).area < 1e-6 for f in floor)
 
 
 def _cell(i, role, ref, b, side="groundside", evidence=None):
     from auto_patch_v2.classify.roles import Cell
     return Cell(i, role, ref, tuple(b.exterior.coords)[:-1], (), None, None, side,
                 "building" if role == "building" else "cell", evidence or {})
-
-
-def test_t6_a_gap_cell_inside_an_outline_is_absorbed_and_an_apron_piece_listed(
-        law, monkeypatch):
-    from auto_patch_v2.classify import outline_cells as oc
-    from auto_patch_v2.geom.outline_pads import GroupOutline
-    from auto_patch_v2.model.outline_pad import OUTLINE_PAD_KEY
-    # one group outline 0..100 x 0..100: its addition holds the west half;
-    # a gap piece, a road of its own and an apron-origin piece stand in
-    # the east half, a lot outside the outline, and a taxiway 300 m off
-    monkeypatch.setattr(oc, "_outlines", lambda _a: [
-        (GroupOutline(7, (), ("c1",), "building"), box(0, 0, 100, 100))])
-    cells = [_cell(0, "building", "building3", box(0, 0, 50, 100),
-                   evidence={OUTLINE_PAD_KEY: 1.0}),
-             _cell(1, "groundside_pavement", "gap:4", box(55, 0, 70, 15)),
-             _cell(2, "groundside_pavement", "pav9#beyond1", box(55, 60, 100, 100),
-                   evidence={"road_beyond_page": "pav9"}),
-             _cell(3, "parking_lot", "lot1", box(200, 0, 240, 40)),
-             _cell(4, "primary_parallel", "twy", box(400, 0, 420, 100), side="airside"),
-             _cell(5, "service_road", "small_roads:-1", box(55, 20, 100, 30)),
-             _cell(6, "groundside_pavement", "pav3", box(55, 32, 100, 55))]
-    stats: dict = {}
-    out = oc.absorb_leftovers(cells, SimpleNamespace(), law, stats)
-    by = {c.ref: c for c in out}
-    assert "gap:4" not in by and by["building3#1"].role == "building"
-    assert by["building3#1"].evidence[OUTLINE_PAD_KEY] == 1.0
-    assert by["pav9#beyond1"].role == "groundside_pavement"     # listed, kept
-    assert by["lot1"].role == "parking_lot"                     # outside: untouched
-    assert stats["outline_leftovers"]["absorbed"] == [1, 225.0]
-    assert stats["outline_leftovers"]["apron"] == [1, 1800.0]
-    # a road keeps its grade, as does pavement over the least pad area: listed
-    assert stats["outline_leftovers"]["road"] == [1, 450.0]
-    assert stats["outline_leftovers"]["through"] == [1, 1035.0]
-    assert by["small_roads:-1"].role == "service_road" and by["pav3"].role != "building"
-    # a leftover in the airside keep-off band is listed, never absorbed
-    cells[4] = _cell(4, "primary_parallel", "twy", box(100.5, 0, 120, 100), side="airside")
-    cells[1] = _cell(1, "groundside_pavement", "gap:4", box(97, 0, 100, 40))
-    stats = {}
-    out = oc.absorb_leftovers(cells, SimpleNamespace(), law, stats)
-    assert stats["outline_leftovers"]["band"][0] == 1
-    assert "gap:4" in {c.ref for c in out}
-    # leftovers past the addition's own weight are listed (the census share)
-    cells[1] = _cell(1, "groundside_pavement", "gap:4", box(55, 0, 70, 15))
-    cells[4] = _cell(4, "primary_parallel", "twy", box(400, 0, 420, 100), side="airside")
-    cells[0] = _cell(0, "building", "building3", box(0, 0, 2, 100),
-                     evidence={OUTLINE_PAD_KEY: 1.0})
-    stats = {}
-    oc.absorb_leftovers(cells[:2], SimpleNamespace(), law, stats)
-    assert stats["outline_leftovers"]["over_host"][0] == 1
 
 
 def test_t5_an_addition_stands_at_its_groups_root_over_its_pit(law, monkeypatch):

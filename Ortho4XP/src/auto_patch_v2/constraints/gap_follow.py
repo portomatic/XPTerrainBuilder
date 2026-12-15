@@ -52,7 +52,7 @@ from ..law.tables import (gap_standoff_m, is_rigid_role, role_cap,
 from ..model.constraints import Linear, Source
 from ..model.planar import (PlanarMap, face_edge_ids as _edges,
                             face_vertex_set as _vertices, is_bank_ref, is_gap_ref,
-                            is_group_pad_ref, pad_block)
+                            pad_block)
 
 __all__ = ["GEN", "RULING", "MEETS_RULING", "BehindStep", "Contact",
            "standing_rings", "bound_row", "reach_m", "connected_pavement",
@@ -361,7 +361,7 @@ def contact_rows(planar: PlanarMap, law: Law, fixed: _t.Mapping[int, float],
     F, walls = planar.faces, _wall_tree(planar)
     caps = {f.id: cap_of(law, f.role) for f in net}
     pads = [f for f in F.values() if is_rigid_role(law, f.role)
-            and not (is_bank_ref(f.ref) or is_group_pad_ref(f.ref))]
+            and not is_bank_ref(f.ref)]
     of: dict[int, set] = {}
     for f in net:
         for v in _vertices(planar, f):
@@ -465,7 +465,7 @@ def _standing_holds(planar: PlanarMap, law: Law, fixed, on_sheet, caps, skip,
     reach, reach_pad = reach_m(law), reach_m(law, pad=True)
     for cap, vs in sorted(by_cap.items(), reverse=True):      # the stricter cap last
         rings = standing_rings(planar, law, fixed, cap, lambda f: f.id in skip or f.id in later
-                               or is_car_lot_ref(f.ref) or is_group_pad_ref(f.ref), behind_step)
+                               or is_car_lot_ref(f.ref), behind_step)
         if rings is None:
             continue
         tree = STRtree(rings.lines)
