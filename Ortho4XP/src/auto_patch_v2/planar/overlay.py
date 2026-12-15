@@ -566,6 +566,7 @@ def build_arrangement(airport: Airport, classification: Classification,
         # from the FINAL pad polygon (after the 23a cut and the 28b
         # terrace), so no airside vertex is created or moved
         from .group_up import upper_pad_reads
+        from ..classify.outline_cells import addition_refs
         from .platform import platform_split
         pad_regions, _plat = platform_split(base_regions, pad_regions, law,
                                             float(grid),
@@ -574,7 +575,8 @@ def build_arrangement(airport: Airport, classification: Classification,
                                             storey=_storey_lots(cells),
                                             shells=shells,
                                             upper=upper_pad_reads(cells),
-                                            past=past, seat=seat)
+                                            past=past, seat=seat,
+                                            adds=addition_refs(cells))
         _pad_clip.update(_plat)
         # spec group-pads-respec R8: no group outline addition is planned
         from ..model.outline_pad import fronting

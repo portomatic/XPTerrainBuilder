@@ -154,6 +154,8 @@ class GroupSeat:
     #: the rule ``constraints/group_publish`` reads its zero by at
     #: publication (``contacts`` | ``isolated``; ``""``: seated here)
     read: str = ""
+    #: the face ids of its outline additions (:func:`_addition_ties`)
+    adds: tuple[int, ...] = ()
 
 
 def _cells(m: _t.Any) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -606,7 +608,8 @@ def seat_groups(planar: PlanarMap, law: Law, airport: _t.Any,
                          and not (p.how == "registered" and p.block in hk)
                          for f, r in p.faces)),
             tuple((int(c), round(float(z), 3)) for c, z in multi), int(nst),
-            _feet(own), kept))
+            _feet(own), kept,
+            adds=tuple(sorted(f for p in own if p.addition for f, _r in p.faces))))
     for rec in iso:
         # §3: its class seat, read at publication over its lowest feet
         out.append(_later(rec, tuple(sorted(int(p) for p in rec.pids
@@ -722,6 +725,48 @@ def _pins(planar: PlanarMap, seats: _t.Sequence[GroupSeat], const: _t.Container[
     return out, len(risers), dev, back
 
 
+#: why a face is left to stage 2 that an outline addition rides its own
+#: group's pad through (:func:`_addition_ties`)
+_TIE_WHY = frozenset({"plateau", "riser", "apron"})
+
+
+def _addition_ties(planar: PlanarMap, seats: _t.Sequence[GroupSeat], back: _t.Mapping,
+                   pinned: _t.Container[int], const: _t.Container[int],
+                   keep_out: _t.Container[int]) -> dict[int, tuple[GroupSeat, int, str]]:
+    """``vertex -> (seat, datum vertex, ref)``: AN ADDITION RIDES ITS GROUP'S
+    PAD (spec ``group-pads-architecture-review-20261215`` G2).  An outline
+    addition never fronts the airside, so it is left to stage 2 only through
+    the pad of its own group it shares a rim with (a held root a door-line
+    seat does not pin: ``riser``; a root an apron plateau places: ``plateau``,
+    ``apron``) -- one level with it (``group_pads``: a shared vertex is one
+    level).  Left free it drifts off that level (MEASURED KATL g4226: the
+    root 0.17 m, its additions 0.45-0.55 m off ``z0``).  Each such
+    addition's vertices are tied rigid to ONE vertex it shares with its
+    group's other pads (a stage-1 constant first, then a pinned one), as a
+    seat stage 2 places is (:func:`pin_pads`); never a vertex an airside
+    face carries, a constant or a pinned one."""
+    from ..model.planar import face_vertex_set
+    out: dict[int, tuple[GroupSeat, int, str]] = {}
+    for s in seats:
+        why = dict(back.get(s.gid, ()))
+        tie = [f for f in s.adds if why.get(f) in _TIE_WHY]
+        if not tie:
+            continue
+        ref = {f: r for f, r, _y in s.faces}
+        others = [f for f, _r, _y in s.faces if f not in tie]
+        mine = set().union(*(face_vertex_set(planar, planar.faces[f]) for f in others))
+        for f in tie:
+            vs = face_vertex_set(planar, planar.faces[f])
+            shared = sorted(vs & (mine | {v for v in vs if v in const}))
+            if not shared:
+                continue
+            d = min(shared, key=lambda v: (v not in const, v not in pinned, v))
+            for v in vs:
+                if v != d and v not in const and v not in keep_out and v not in pinned:
+                    out.setdefault(v, (s, d, ref.get(f, "")))
+    return out
+
+
 def _meets_today(s: GroupSeat, vs: _t.Collection[int], kept: _t.Container[int],
                  held_v: _t.Container[int]) -> bool:
     """A pad face meeting a level today's rows hold: a kept landing (its
@@ -814,6 +859,7 @@ def pin_pads(planar: PlanarMap, law: Law, seats: _t.Sequence[GroupSeat], cs: _t.
     from .sheet_pins import sheet_pins
     sheet = sheet_pins(planar, law, seats, keep_out | const | set(at))
     at.update(sheet)
+    ties = _addition_ties(planar, seats, back, at, const, keep_out)
     pins = {v: s.z0 + yk for v, (s, yk, _r) in at.items() if s.source not in FREE}
     heads = _pad_heads(law)
 
@@ -840,9 +886,13 @@ def pin_pads(planar: PlanarMap, law: Law, seats: _t.Sequence[GroupSeat], cs: _t.
         d, yd = datums.setdefault(s.gid, (v, yk))
         if d != v:
             rows.extend(_two_sided(((v, 1.0), (d, -1.0)), yk - yd, src))
+    for v, (s, d, ref) in sorted(ties.items()):
+        rows.extend(_two_sided(((v, 1.0), (d, -1.0)), 0.0,
+                               Source(GEN, RULING, (f"group_seat:g{s.gid}", ref))))
     kept["linears"] = (*kept["linears"], *rows)
     return _dc.replace(cs, **kept), {
-        "pinned": len(pins), "rigid": len(at) - len(pins), "riser_vertices": riser,
+        "pinned": len(pins), "rigid": len(at) - len(pins), "addition_ties": len(ties),
+        "riser_vertices": riser,
         "dead_rows": dead, "constant_off": sum(1 for d in dev if d > SAME_M),
         "sheet_pins": len(sheet),
         "unpinned": {k: sum(1 for b in back.values() for _f, w in b if w == k)

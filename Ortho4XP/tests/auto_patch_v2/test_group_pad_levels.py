@@ -196,3 +196,46 @@ def test_t6_a_gap_cell_inside_an_outline_is_absorbed_and_an_apron_piece_listed(
     stats = {}
     oc.absorb_leftovers(cells[:2], SimpleNamespace(), law, stats)
     assert stats["outline_leftovers"]["over_host"][0] == 1
+
+
+def test_t5_an_addition_is_cut_with_its_groups_root(law):
+    # G3: the group's lower level over its root AND its addition is one
+    # level cut out of both, named on the root (its block), the addition
+    # keeping its own ref for the rest
+    from test_low_slices import _airport, _seat
+
+    from auto_patch_v2.model.registries import Registries
+    from auto_patch_v2.planar.low_slices import slice_pads
+    from auto_patch_v2.planar.overlay import Region
+    jj, _ii = np.meshgrid(np.arange(80), np.arange(60))
+    tread = np.where((jj + 0.5 > 30.0) & (jj + 0.5 < 40.0) | (jj + 0.5 > 60.0), -6.0, 0.0)
+    pads = [Region("building", "building7", box(0, 0, 40, 60), None, None, "groundside",
+                   "cell"),
+            Region("building", "building9", box(40, 0, 80, 60), None, None, "groundside",
+                   "cell")]
+    reg = Registries()
+    out = slice_pads(pads, [], _airport(tread), law, 0.5, {}, reg=reg, seat=_seat(),
+                     adds={"building9"})
+    lows = {k: v for k, v in reg.landings.items() if v.get("source") == "underside"}
+    assert list(lows) == ["building7/p1"] and lows["building7/p1"]["y_lo"] == -6.0
+    from shapely.ops import unary_union
+    p1 = unary_union([r.polygon for r in out if r.ref == "building7/p1"])
+    assert p1.intersection(box(60, 0, 80, 60)).area > 900.0      # cut out of the addition
+    assert p1.intersection(box(30, 0, 40, 60)).area > 300.0      # and out of the root
+    assert "building9" in {r.ref for r in out}
+
+
+def test_g2_an_addition_left_to_stage_2_rides_its_groups_pad():
+    # the addition shares vertices 3, 4 with its group's held root (stage-1
+    # constants): left unpinned (riser), it is tied rigid to one of them
+    from auto_patch_v2.constraints import group_seat as gs
+    pm = _PM({7: ("building1", [1, 2, 3, 4]), 8: ("building9", [3, 4, 5, 6]),
+              9: ("building2", [10, 11, 12])})
+    seat = gs.GroupSeat(5, 100.0, "airside", (1,), ((8, "building9", 0.0),), adds=(8,))
+    ties = gs._addition_ties(pm, [seat], {5: [(8, "riser")]}, set(), {1, 2, 3, 4}, set())
+    assert {v: d for v, (_s, d, _r) in ties.items()} == {5: 3, 6: 3}
+    # a face pinned or left for a reason the addition does not ride by is not tied
+    assert gs._addition_ties(pm, [seat], {5: [(8, "structure")]}, set(), {3, 4}, set()) == {}
+    # an addition sharing nothing with its group rides nothing
+    lone = gs.GroupSeat(5, 100.0, "airside", (1,), ((9, "building2", 0.0),), adds=(9,))
+    assert gs._addition_ties(pm, [lone], {5: [(9, "riser")]}, set(), {3, 4}, set()) == {}

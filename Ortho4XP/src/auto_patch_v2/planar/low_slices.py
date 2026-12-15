@@ -40,6 +40,16 @@ retaining walls' footprints (``Airport.wall_shade``), each piece of
 ``LEVEL_MIN_M2`` or more, with a riser strip ``#strip`` along the regions
 it faces.  The slice anchors to its own side of the object (12-04f (2)).
 
+AN OUTLINE ADDITION IS CUT AS ITS GROUP'S ROOT (spec ``group-pads-
+architecture-review-20261215`` G3, the pit): an addition (``adds``,
+``geom/outline_pads``) whose owner has a root pad here joins that root's cut
+-- one region of the root's key, keeping its own ref -- so the group's lower
+level over both is ONE level cut out of both (MEASURED KATL g124446: read
+apart, the -11 m level lost its cells over the root, which then held its
+posts 11 m up).  An addition whose owner has no root here is cut alone,
+its root level the record's (``root_y``) wherever its own cells do not
+witness one: the lower levels under it are its pit, never its own level.
+
 THE READER IS THE ONLY LEVEL SOURCE (12-04k (2)/(3), stage S2): the old
 lower-level sources are removed, so a level is read and cut wherever the
 root's cells stand; a region a kept job registered on the block (a covered
@@ -111,26 +121,31 @@ def _next_plane(key: str, refs: _t.Iterable[str]) -> int:
     return max([0, *ks]) + 1
 
 
-def _root_level(c: _t.Any, ix: np.ndarray, H, storey: float) -> float:
+def _root_level(c: _t.Any, ix: np.ndarray, H, storey: float,
+                root: "float | None" = None) -> float:
     """The root's own level over its remaining block ``H``: the plurality
     floor of the owner's cells there on the ground line (as
-    ``constraints/group_pads._level`` reads the block)."""
+    ``constraints/group_pads._level`` reads the block); ``root`` (a lone
+    addition's record root) where fewer than :data:`ROOT_CELLS_MIN` read it."""
     import shapely
 
     from ..airport.underside_levels import ground_line
     from ..geom.underside_map import _floor_plane
     inside = ix[shapely.contains_xy(H, c.e[ix], c.n[ix])] if len(ix) else ix
+    if root is not None and len(inside) < ROOT_CELLS_MIN:
+        return round(ground_line(root, storey), 3)
     if not len(inside):
         return 0.0
     return round(ground_line(round(_floor_plane(c.h[inside], 0.0), 3), storey), 3)
 
 
-def _under_root(lows: list, c: _t.Any, ix: np.ndarray, P, split: float, storey: float
-                ) -> list:
+def _under_root(lows: list, c: _t.Any, ix: np.ndarray, P, split: float, storey: float,
+                root: "float | None" = None) -> list:
     """The levels a slice under the root: more than ``split`` under the
     root's own level -- the plurality floor (on the ground line) of the
     owner's cells over ``P`` no lower level holds; with fewer than
-    :data:`ROOT_CELLS_MIN` of those the largest lower level IS the root's."""
+    :data:`ROOT_CELLS_MIN` of those the largest lower level IS the root's,
+    or ``root`` where it is given (a lone addition: its record's)."""
     import shapely
 
     from ..airport.underside_levels import ground_line
@@ -142,6 +157,8 @@ def _under_root(lows: list, c: _t.Any, ix: np.ndarray, P, split: float, storey: 
     rest = rest[shapely.contains_xy(P, c.e[rest], c.n[rest])] if len(rest) else rest
     if len(rest) >= ROOT_CELLS_MIN:
         top = ground_line(round(_floor_plane(c.h[rest], 0.0), 3), storey)
+    elif root is not None:
+        top = ground_line(root, storey)
     else:
         top = max(lows, key=lambda lv: (lv.area_m2, lv.y)).y
     return [lv for lv in lows if lv.y < top - split]
@@ -291,14 +308,49 @@ def _root_pieces(R, H) -> tuple[list, int]:
     return kept, len(parts) - len(kept)
 
 
+def _owners(full: list, contacts: _t.Mapping[int, _t.Any]) -> tuple[dict, list]:
+    """``(poly index -> gid -> cell indices, owner per poly)``: a poly's
+    owner holds the most cells over it, from :data:`OWN_CELLS_MIN`."""
+    over = _cells_over(full, contacts)
+    return over, [None if not over.get(i) else
+                  (lambda g, ix: g if len(ix) >= OWN_CELLS_MIN else None)(
+                      *max(over[i].items(), key=lambda kv: (len(kv[1]), -kv[0])))
+                  for i in range(len(full))]
+
+
+def _join_additions(roots: dict, keys: list, full: list, owners: list,
+                    adds: _t.Collection[str]) -> int:
+    """G3 (module doc): each addition key whose owner has a root key here
+    joins its nearest such root in ``roots`` (its regions after the
+    root's); returns how many joined."""
+    n = 0
+    for i, k in enumerate(keys):
+        g = owners[i]
+        if k not in adds or g is None:
+            continue
+        mine = [j for j, o in enumerate(owners) if o == g and keys[j] not in adds]
+        if mine:
+            j = min(mine, key=lambda j: (full[j].distance(full[i]), keys[j]))
+            roots[keys[j]].extend(roots.pop(k))
+            n += 1
+    return n
+
+
+def _record_roots(airport: _t.Any) -> dict[int, float]:
+    """``gid -> y`` of each group record's root level."""
+    return {int(r.gid): float(lv.y) for r in getattr(airport, "group_records", None) or ()
+            for lv in (r.levels or ()) if lv.kind == "root"}
+
+
 def slice_pads(out: list, air_polys: _t.Sequence, airport: _t.Any, law: _t.Any,
                grid: float, counts: dict, *, reg: Registries, seat: _t.Any,
-               ground: _t.Sequence = ()) -> list:
+               ground: _t.Sequence = (), adds: _t.Collection[str] = ()) -> list:
     """The pad regions ``out`` with every root pad cut at its owner's lower
     underside levels (module doc); each slice registered in
     ``reg.landings``.  ``ground``: the base regions' polygons -- a slice
     keeps a riser's width off them as off another pad, so the ground beside
-    the pad keeps its own level and the riser stays inside the pad."""
+    the pad keeps its own level and the riser stays inside the pad.
+    ``adds``: the outline additions' pad refs (G3)."""
     from ..airport.airside_group_seat import storey_m
     from ..airport.underside_levels import (
         SOURCE,
@@ -328,10 +380,17 @@ def slice_pads(out: list, air_polys: _t.Sequence, airport: _t.Any, law: _t.Any,
         rec = lands.get(str(r.ref).split("#", 1)[0])
         if rec is not None and r.polygon is not None:
             by_block.setdefault(str(_root(str(rec.get("block"))) or ""), []).append(r)
+    def _full(ks):
+        return [valid_area(unary_union([r.polygon for r in roots[k]]
+                                       + [r.polygon for r in by_block.get(k, ())])) for k in ks]
     keys = sorted(roots)
-    full = [valid_area(unary_union([r.polygon for r in roots[k]]
-                                   + [r.polygon for r in by_block.get(k, ())])) for k in keys]
-    over = _cells_over(full, contacts)
+    full = _full(keys)
+    over, owners = _owners(full, contacts)
+    if adds and _join_additions(roots, keys, full, owners, adds):
+        keys = sorted(roots)
+        full = _full(keys)
+        over, owners = _owners(full, contacts)
+    rooty = _record_roots(airport) if adds else {}
     pl = law.tables.structures.placement
     split = float(pl.floor_split_m)
     slope = float(law.tables.emit.within_shape.pad_slope_max)
@@ -342,10 +401,6 @@ def slice_pads(out: list, air_polys: _t.Sequence, airport: _t.Any, law: _t.Any,
     ground = [g for g in ground if g is not None and not g.is_empty]
     ground_tree = STRtree(ground) if ground else None
     ix0 = np.zeros(0, dtype=np.int64)
-    owners = [None if not over.get(i) else
-              (lambda g, ix: g if len(ix) >= OWN_CELLS_MIN else None)(
-                  *max(over[i].items(), key=lambda kv: (len(kv[1]), -kv[0])))
-              for i in range(len(keys))]
     free = _free_cells(contacts, [*(r.polygon for r in all_regs), *air_polys, *ground],
                        full, owners)
     cut = _Cut(law, float(grid), airport, all_regs, all_tree, list(air_polys), air_tree,
@@ -371,12 +426,13 @@ def slice_pads(out: list, air_polys: _t.Sequence, airport: _t.Any, law: _t.Any,
         lows = [lv for lv in flat_levels(c.take(ix), slope_max=slope, split_m=split, log=log)
                 if lv.y <= -split + 1e-9]
         P = valid_area(unary_union([r.polygon for r in roots[key]]))
-        lows = _under_root(lows, c, ix, P, split, storey) if lows else []
+        alone = rooty.get(gid) if key in adds else None     # G3: a lone addition
+        lows = _under_root(lows, c, ix, P, split, storey, alone) if lows else []
         H, mine = P, []
         if lows:
             area0 = {id(lv): _cell_area(c.take(ix), lv.cells) for lv in lows}
             H, mine = cut.root(key, roots[key], P, lows, area0, refused)
-        y0 = _root_level(c, ix, H, storey)
+        y0 = _root_level(c, ix, H, storey, alone)
         H, graded = sheets.cut(cut, i, key, roots[key], P, H, mine, gid, y0, refused)
         if not mine and not graded:
             continue

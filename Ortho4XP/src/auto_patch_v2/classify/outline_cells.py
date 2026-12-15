@@ -42,6 +42,7 @@ from ..law.tables import is_value_role
 from ..model.outline_pad import OUTLINE_PAD_KEY, cut_off, keep_off_cells, keep_off_m
 
 __all__ = ["kept_off", "yield_to_gap_aprons", "is_addition_cell", "absorb_leftovers",
+           "addition_refs",
            "LEFTOVER_ROLES", "LISTED"]
 
 #: the groundside cells :func:`absorb_leftovers` reads (roads and lots; a
@@ -60,6 +61,12 @@ _APRON_KEYS = ("road_beyond_page", "unreachable_by_aircraft_half_width_m")
 def is_addition_cell(c: _t.Any) -> bool:
     """A pad cell laid from an outline addition."""
     return c.role == "building" and bool((c.evidence or {}).get(OUTLINE_PAD_KEY))
+
+
+def addition_refs(cells: _t.Iterable[_t.Any]) -> frozenset:
+    """The pad refs (base refs) of the outline additions' cells."""
+    from ..model.planar import pad_base_ref
+    return frozenset(pad_base_ref(c.ref) for c in cells if is_addition_cell(c))
 
 
 def kept_off(pads: _t.Sequence[tuple], refs: _t.Collection[str], cells: _t.Sequence[_t.Any],

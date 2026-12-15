@@ -68,6 +68,8 @@ class _Pad:
     block: "str | None" = None
     #: contact cells within FEET_M of ``yk``
     feet: int = 0
+    #: an outline addition (``geom/outline_pads``)
+    addition: bool = False
 
 
 #: THE PAD IS ITS BASE REF (``model.planar.level_pad_ref``): a surplus piece
@@ -255,7 +257,8 @@ def owned_pads(planar, law, airport, groups: _t.Mapping[int, int], skip: _t.Cont
                                adds, None if root is None else _ground_line(root, storey)),
                        {k: verts[k] for k in plain})
         pads = [_Pad(k, tuple(faces[k]), y, len(mine.get(k, ())), c, how, None,
-                    int(np.sum(np.abs(mine[k] - y) <= FEET_M)) if k in mine else 0)
+                    int(np.sum(np.abs(mine[k] - y) <= FEET_M)) if k in mine else 0,
+                    k in adds)
                 for k, (y, c, how) in sorted(lv.items())]
         for k in sorted(set(ks) - set(plain)):
             blk = str(_pad_key(lands[k].get("block")) or "")
