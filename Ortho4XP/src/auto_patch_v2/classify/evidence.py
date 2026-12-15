@@ -1069,7 +1069,9 @@ def _pads(airport: Airport, rules: Rules, min_area: float, boundary,
     # root, so each root keeps its ref; they take no ground a root holds
     # (the fallback footprints and jetways included) and no mapped cutting
     roots_n = len(out)
-    adds = _outline_parts(additions, parts, airport, law)
+    # ...and none a root DROPPED by the gate: the body covers it (spec
+    # pack-pads-beyond-gate-20261215 R3: cut against what was kept)
+    adds = _outline_parts(additions, [q for _r, q in out], airport, law)
     _name(adds, gated=False)
     # one-pad review 2026-12-15 §3: an accepted lower level no pad holds is
     # a piece of its group's pad, named with the additions
