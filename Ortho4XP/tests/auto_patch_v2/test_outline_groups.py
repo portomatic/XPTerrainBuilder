@@ -434,6 +434,23 @@ def test_a_trench_whose_floor_reads_as_a_deck_is_still_a_trench(tmp_path):
     assert _cells(out, g[0]) < whole           # the trench's cells left the outline
 
 
+def test_a_link_at_grade_is_no_trench_on_a_high_airport(tmp_path):
+    # a need is our ground (MSL) less a level in the pack's own frame: on an
+    # airport 300 m up every need reads ~300.  A link at its buildings'
+    # level is no trench (KATL g0 / g4226 read sunk under the absolute test):
+    # the buildings join within a storey and the link keeps its cells
+    a = (0.0, 40.0, 0.0, 10.0, -40.0, 0.0)
+    link = (40.0, 100.0, 0.0, 3.0, -10.0, -1.0)
+    b = (100.0, 140.0, 0.0, 10.0, -40.0, 0.0)
+    ap, units, _w, cache = _scene(tmp_path, [("a", [a], (), (0, 0)), ("link", [link], (), (0, 0)),
+                                             ("b", [b], (), (0, 0))],
+                                  lambda x, y: 300.0 + 0.0 * x)
+    v, verdicts = _groups(ap, units, cache, split=True)
+    assert _same(v, 0, 2) and _same(v, 0, 1) and not verdicts
+    assert not any(q.sunk for _g, q in v.outline.links)
+    assert all(q.need > 290.0 for _g, q in v.outline.links)
+
+
 def test_a_line_hanging_under_its_ground_rides_its_group(tmp_path):
     # a fence stands on its ground; a line hanging 8 m under its zero (a
     # sunk station's platform edge) is a member of the group it stands in
