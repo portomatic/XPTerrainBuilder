@@ -617,11 +617,12 @@ def _same_pads(a: list, b: list) -> bool:
 
 
 def _cluster_pads(airport: Airport, law, airside=None, slope: bool = True,
-                  additions: list | None = None) -> list[Polygon]:
+                  additions: list | None = None, door=None) -> list[Polygon]:
     """The ROOT pad polygons of :func:`cluster_pad_pieces`, in its order;
     the outline additions (``geom/outline_pads``) are appended to
-    ``additions`` when given."""
-    got = cluster_pad_pieces(airport, law, airside, slope)
+    ``additions`` when given; ``door`` the gate verdict on a root
+    (``OutlineArm.door``)."""
+    got = cluster_pad_pieces(airport, law, airside, slope, door=door)
     # the mint's own pieces, for the group stamp (``classify/pad_stamp``)
     _MINTED[:] = [(tuple(getattr(c, "pids", ()) or ()), g) for _i, c, g in got]
     if additions is not None:
@@ -630,7 +631,7 @@ def _cluster_pads(airport: Airport, law, airside=None, slope: bool = True,
 
 
 def cluster_pad_pieces(airport: Airport, law, airside=None, slope: bool = True,
-                       bridge_m: "float | None" = None) -> list[tuple]:
+                       bridge_m: "float | None" = None, door=None) -> list[tuple]:
     """THE MINT's own pieces ``(piece id, cluster, polygon)``
     (``geom.cluster_outlines``), its counters in :data:`CLUSTER_PADS`;
     ``bridge_m`` overrides ``[placement] post_bridge_gap_m`` for the dry
@@ -741,7 +742,7 @@ def cluster_pad_pieces(airport: Airport, law, airside=None, slope: bool = True,
                                    # spec group-pads-respec R2-R6: the group
                                    # outline beyond every root, kept K off
                                    # the evidence's airside
-                                   outline=outline_arm(airport, law, airside, to_xy))
+                                   outline=outline_arm(airport, law, airside, to_xy, door))
     CLUSTER_PADS.update(counts)
     # the refusals, LISTED with ref + gate + measured value (and the
     # footprint's length/width, which issue #229 reads)
@@ -932,8 +933,9 @@ def _pads(airport: Airport, rules: Rules, min_area: float, boundary,
     _airside = unary_union([g for g in (runway_union, pavement_union)
                             if g is not None and not g.is_empty])
     additions: list[Polygon] = []
+    door = _door(rules, law, boundary, pavement_union)
     cluster_pads = _cluster_pads(airport, law, None if _airside.is_empty else _airside, slope,
-                                 additions)
+                                 additions, door)
     cu = None
     # issue #14 (``welded-deck-spec.md`` §2 (2)): a FALLBACK footprint is
     # trimmed by the welded decks' shades BEFORE the cover test — a deck
@@ -1010,7 +1012,6 @@ def _pads(airport: Airport, rules: Rules, min_area: float, boundary,
     # one derivation site, so every pad consumer inherits it
     from .pad_cut_corridor import trim_cut_corridors
     parts = trim_cut_corridors(parts, airport, law)
-    gate = boundary if boundary is not None else pavement_union.buffer(200.0)
     # RULINGS 2026-09-14ax: THE PAD CLIP IS THE ARRANGEMENT'S, NOT THIS
     # SITE'S.  Round 1 clipped every pad here by ``runway_union |
     # pavement_union`` and MEASURED the reason it cannot live here: at
@@ -1037,17 +1038,12 @@ def _pads(airport: Airport, rules: Rules, min_area: float, boundary,
     out: list[tuple[str, Polygon]] = []
     dropped = 0
     minted = 0
-    # #336: a rules stub without the key keeps the pre-#336 gate
-    gate_near_m = float(getattr(rules.buildings, "pad_gate_near_m", 0.0))
-    # a piece straddling the gate keeps its part in the airport where that
-    # part is a cluster pad (``classify/pad_gate_clip``; OMDB's terminal)
-    from .pad_gate_clip import airport_part
-    clip_m2 = (float(law.tables.structures.placement.cluster_pad_min_m2)
-               if law is not None else 0.0)
-    paved = pavement_union if boundary is not None else None
 
-    def _name(polys: list) -> None:
-        # each part ONE ref, its surplus pieces ``ref#k`` (above)
+    def _name(polys: list, gated: bool = True) -> None:
+        # each part ONE ref, its surplus pieces ``ref#k`` (above); the
+        # airport gate reads the roots alone (the door pieces): the body
+        # beyond it is the group's pad wherever it stands (RULINGS
+        # 2026-12-15c; spec pack-pads-beyond-gate-20261215 R2)
         nonlocal minted, dropped
         for part in sorted(polys,
                            key=lambda g: (round(g.bounds[1]), round(g.bounds[0]))):
@@ -1059,8 +1055,7 @@ def _pads(airport: Airport, rules: Rules, min_area: float, boundary,
                 if piece.area < min_area:
                     dropped += 1
                     continue
-                kept = [piece] if _inside_gate(piece, gate, gate_near_m, paved) \
-                    else airport_part(piece, gate, paved, clip_m2)
+                kept = door(piece) if gated else [piece]
                 if not kept:
                     dropped += 1
                     continue
@@ -1075,7 +1070,7 @@ def _pads(airport: Airport, rules: Rules, min_area: float, boundary,
     # (the fallback footprints and jetways included) and no mapped cutting
     roots_n = len(out)
     adds = _outline_parts(additions, parts, airport, law)
-    _name(adds)
+    _name(adds, gated=False)
     # one-pad review 2026-12-15 §3: an accepted lower level no pad holds is
     # a piece of its group's pad, named with the additions
     from ..model.planar import pad_base_ref
@@ -1084,7 +1079,7 @@ def _pads(airport: Airport, rules: Rules, min_area: float, boundary,
     PAD_LEVELS.clear()
     for q, gid, y in _lp:            # each its own ref: the seat stands it at y
         n = len(out)
-        _name([q])
+        _name([q], gated=False)
         PAD_LEVELS.update({pad_base_ref(r): (gid, y) for r, _q in out[n:]})
     CLUSTER_PADS["level_pieces"] = [len(_lp), round(sum(q.area for q, _g, _y in _lp), 1),
                                     len(out) - _n0]
@@ -1107,6 +1102,30 @@ def _pads(airport: Airport, rules: Rules, min_area: float, boundary,
     # standing INSIDE an OSM pad still gets that pad's relief offsets
     # (``constraints/pad_relief.py``, §11a (2)) — unchanged.
     return _drop_skirted(airport, law, cache, out, dropped, levels)
+
+
+def _door(rules: Rules, law, boundary, pavement_union) -> _t.Callable[[Polygon], list]:
+    """THE AIRPORT GATE'S VERDICT ON A ROOT PIECE (spec
+    ``pack-pads-beyond-gate-20261215`` R2): the piece whole when it is
+    inside (:func:`_inside_gate`), else its airport part
+    (``classify/pad_gate_clip.airport_part``; ``[]``: none).  Built once,
+    before the mint, so the outline additions are cut by the roots as the
+    gate keeps them and the gate's own naming reads the same verdict."""
+    from .pad_gate_clip import airport_part
+    gate = boundary if boundary is not None else pavement_union.buffer(200.0)
+    # #336: a rules stub without the key keeps the pre-#336 gate
+    near_m = float(getattr(rules.buildings, "pad_gate_near_m", 0.0))
+    # a piece straddling the gate keeps its part in the airport where that
+    # part is a cluster pad (OMDB's terminal)
+    clip_m2 = (float(law.tables.structures.placement.cluster_pad_min_m2)
+               if law is not None else 0.0)
+    paved = pavement_union if boundary is not None else None
+
+    def door(piece: Polygon) -> list:
+        if _inside_gate(piece, gate, near_m, paved):
+            return [piece]
+        return list(airport_part(piece, gate, paved, clip_m2))
+    return door
 
 
 def _outline_parts(additions: list, roots: list, airport: Airport, law) -> list:

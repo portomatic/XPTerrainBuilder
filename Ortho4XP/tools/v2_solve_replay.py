@@ -722,6 +722,7 @@ def capture(icao: str, out: Path | None, mod_cache_root: str | None = None,
     airport = attach_cut_portals(airport, pack_objects, ocache, law)      # #2120 R2 P1
     from auto_patch_v2.airport.entrance_shade import attach_entrance_shade
     airport = attach_entrance_shade(airport, pack_objects, ocache, law, _epins)   # #1747
+    airport = _floor_shade(icao, airport, pack_objects, ocache, law)
     from auto_patch_v2.airport.deck_routes import attach_deck_routes
     airport, _dr_notes = attach_deck_routes(airport, pack_objects, inputs.osm_root, law,
                                             inputs.radius_deg)        # #2090
@@ -2311,6 +2312,19 @@ def _outline_groups(airport, law, icao: str):
     return _dc.replace(airport, partition=_dc.replace(part, footprint=fv, connectors=got))
 
 
+def _floor_shade(icao: str, airport, objects, cache, law):
+    """``airport`` with the structure floors' ground (spec
+    pack-pads-beyond-gate-20261215 R4, ``planar/floor_shade``), as
+    ``pipeline/build.pack_stage`` attaches it beside the entrance shade."""
+    from auto_patch_v2.planar.floor_shade import attach_floor_shade
+    _t0 = time.perf_counter()
+    airport = attach_floor_shade(airport, objects, cache, law)
+    _fs = airport.floor_shade
+    print(f"[{icao}] [floor-shade] {len(airport.floor_frame_ids)} frame row(s), "
+          f"{0.0 if _fs is None else _fs.area:.0f} m2 ({time.perf_counter() - _t0:.1f} s)")
+    return airport
+
+
 def _group_records(icao: str, airport, law, always: bool = False):
     """``airport`` with its group records (spec beta12-seating-core §2.2,
     ``airport/group_record``) built under the current tree, as
@@ -2324,6 +2338,13 @@ def _group_records(icao: str, airport, law, always: bool = False):
     from auto_patch_v2.airport import group_record as _grec
     airport, _gst = _grec.attach_group_records(airport, law)
     print(f"[{icao}] " + _grec.log_line(icao, airport.group_records, _gst))
+    # spec pack-pads-beyond-gate-20261215 §4 bar 5: building groups with no outline
+    _ol = getattr(getattr(getattr(airport, "partition", None), "footprint", None), "outline", None)
+    if _ol is not None:
+        _bld = [r.gid for r in airport.group_records if r.cls == "building"]
+        _no = [g for g in _bld if g not in _ol.masks]
+        print(f"[{icao}] [outline coverage] building groups {len(_bld)}, "
+              f"without an outline {len(_no)}: {_no[:20]}")
     return airport
 
 
@@ -2535,6 +2556,7 @@ def replay_problem(pkl: Path, resume: str, drop: list[str],
         from auto_patch_v2.airport.entrance_shade import attach_entrance_shade
         airport = attach_cut_portals(airport, _objs, _ocache, law)
         airport = attach_entrance_shade(airport, _objs, _ocache, law, _epins)
+        airport = _floor_shade(icao, airport, _objs, _ocache, law)
         # #1971: the deck stacks, RE-DERIVED every replay from the ways as
         # mapped (``Airport.osm_ways_mapped``), so ``--from classify``
         # iterates on the derivation without a new capture

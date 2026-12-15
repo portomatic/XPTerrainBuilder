@@ -254,6 +254,9 @@ def _classes(airport: _t.Any, seat: _t.Any, members_of: _t.Mapping[int, list]) -
     pit = {str(i) for wp in getattr(airport, "walled_plates", ()) or ()
            for i in getattr(wp, "ids", ()) or ()}
     pit |= {str(getattr(cp, "object_id", "")) for cp in getattr(airport, "cut_portals", ()) or ()}
+    # a group whose every row stands in a structure floor's frame IS the
+    # structure (spec pack-pads-beyond-gate-20261215 R4): no pad
+    frame = frozenset(getattr(airport, "floor_frame_ids", None) or ())
     adapted = frozenset(seat.adapted)
     soft = {g for g, why in (seat.routed or {}).items() if why == "soft"}
     out: dict[int, str] = {}
@@ -262,7 +265,7 @@ def _classes(airport: _t.Any, seat: _t.Any, members_of: _t.Mapping[int, list]) -
         pids = [p for _m, ps in mems for p in ps]
         out[gid] = ("long_connector" if gid in seat.connectors else
                     "bridge" if ids & bridge or all(id(m) in decks for m, _p in mems) else
-                    "pit" if ids & pit else
+                    "pit" if ids & pit or (frame and ids and ids <= frame) else
                     "shell" if pids and 2 * sum(p in adapted for p in pids) > len(pids) else
                     "soft" if gid in soft else "building")
     return out

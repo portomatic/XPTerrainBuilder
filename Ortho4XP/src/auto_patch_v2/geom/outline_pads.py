@@ -21,7 +21,14 @@ view, never off a cluster's key.  Less:
 * the pad shades that are not the group's own deck (rule 8 of the mint;
   14a (1): there is no hole in a group's pad under its own raised decks,
   ``aloft``);
-* every other group's pad grown by ``apart_m``.
+* every other group's pad grown by ``apart_m``;
+* the pack's ground (``ground``: every structure floor's footprint, wall
+  band and bank, ``planar/floor_shade``; spec
+  ``pack-pads-beyond-gate-20261215`` R4).
+
+The roots cut the outline as the airport gate KEEPS them (``door``, R2/R3):
+a root's part the gate drops is no root, so the group's body covers it
+(RULINGS 2026-12-15c: the pad extent is the pack's groups, not the gate).
 
 Pieces under ``min_m2`` (``[building_pad] level_min_m2``) are dropped and
 counted.  A group of an EXCEPTED class (B4: bridge, long connector, soft,
@@ -56,8 +63,8 @@ TAG = "/+"
 
 #: the coverage classes of an outline's area (module doc): minted
 #: (``root_own``, ``added``) or listed by why not
-COVER = ("root_own", "added", "root_other", "airside", "shade", "apart", "other_group",
-         "under_min", "excepted", "no_cluster")
+COVER = ("root_own", "added", "root_other", "airside", "ground", "shade", "apart",
+         "other_group", "under_min", "excepted", "no_cluster")
 
 
 @_dc.dataclass(frozen=True)
@@ -85,13 +92,18 @@ class OutlineArm:
     ANOTHER group's pad (a root or an addition): two pads welded at a
     shared rim are one level (``constraints/group_pads``), so an addition
     touching a neighbour's root would carry that root to its own group's
-    level (R5: one height per group, never one height for two)."""
+    level (R5: one height per group, never one height for two).  ``door``
+    (a root piece -> the parts of it the airport gate keeps; ``None``: the
+    whole) is the pad mint's own gate verdict, so a root's dropped part is
+    the group's body; ``ground`` the structure floors' shade (module doc)."""
 
     keep_off: _t.Any = None
     aloft: _t.Any = None
     min_m2: float = 0.0
     groups: tuple = ()
     apart_m: float = 0.0
+    door: "_t.Callable[[Polygon], list] | None" = None
+    ground: _t.Any = None
 
 
 def is_addition(pid: str) -> bool:
@@ -202,16 +214,18 @@ def outline_additions(clusters: _t.Sequence[_t.Any], order: _t.Sequence[int],
     n = counts if counts is not None else {}
     n.update(outline_pads=0, outline_dropped=0, outline_excepted=0,
              outline_pad_m2=0.0, aloft_kept_m2=0.0)
+    roots, owners = _kept(roots, owners, arm.door)
     cover = dict.fromkeys(COVER, 0.0)
     listed: list[dict] = []
     root_cut = _Cut([g for g in roots if g is not None and not g.is_empty])
     owned = [(str(o), g) for o, g in zip(owners, roots, strict=False)
-             if g is not None and not g.is_empty]
+             if o is not None and g is not None and not g.is_empty]
     root_m2: dict[str, float] = defaultdict(float)
     for o, g in owned:
         root_m2[o] += g.area
     owned_tree = STRtree([g for _o, g in owned]) if owned else None
     keep_off, shade_cut, aloft = _Cut(arm.keep_off), _Cut(shades), _Cut(arm.aloft)
+    ground = _Cut(arm.ground)
     cand: list[tuple] = []
     for g, host in _hosted(arm.groups, clusters, order, root_m2):
         drawn = outline_polygon(g.rings, to_xy)
@@ -232,6 +246,7 @@ def outline_additions(clusters: _t.Sequence[_t.Any], order: _t.Sequence[int],
         why["root_own"] = drawn.intersection(unary_union(own)).area if own else 0.0
         why["root_other"] = drawn.area - u.area - why["root_own"]
         u = _step(why, "airside", keep_off.less, u)
+        u = _step(why, "ground", ground.less, u)
         u = _step(why, "shade", _less_shades, u, drawn, shade_cut, aloft, n)
         u = _step(why, "apart", _apart, u, mine, owned, owned_tree, arm.apart_m)
         cand.append((str(getattr(clusters[host], "id", host)), clusters[host], u, g, why))
@@ -265,6 +280,23 @@ def outline_additions(clusters: _t.Sequence[_t.Any], order: _t.Sequence[int],
     n["outline_cover_m2"]["total"] = round(sum(cover.values()), 1)
     n["outline_listed"] = sorted(listed, key=lambda r: -r["m2"])
     return out
+
+
+def _kept(roots: _t.Sequence[Polygon], owners: _t.Sequence[str],
+          door: "_t.Callable | None") -> tuple[list, list]:
+    """``(roots, owners)`` as the airport gate keeps them (``door``,
+    :class:`OutlineArm`): each root's kept parts, each with its owner."""
+    if door is None:
+        return list(roots), list(owners)
+    rs: list = []
+    os_: list = []
+    for j, g in enumerate(roots):
+        if g is None or g.is_empty:
+            continue
+        for q in door(g):
+            rs.append(q)
+            os_.append(owners[j] if j < len(owners) else None)
+    return rs, os_
 
 
 def _step(why: dict, key: str, cut: _t.Callable, u, *args):

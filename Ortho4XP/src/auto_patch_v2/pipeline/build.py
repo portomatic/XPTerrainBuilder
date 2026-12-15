@@ -462,6 +462,14 @@ def pack_stage(icao: str, airport, law: Law, inputs: Inputs, lrep,
     # #1747 (RULINGS 2026-11-06b (6)): the tunnel mouths' walls, which no pad takes
     from ..airport.entrance_shade import attach_entrance_shade
     airport = attach_entrance_shade(airport, pack_objects, ocache, law, _pins)
+    # spec pack-pads-beyond-gate-20261215 R4: the structure floors' ground,
+    # which no group body takes (read once; the planar stage reuses it)
+    from ..planar.floor_shade import attach_floor_shade
+    _t_fs = time.perf_counter()
+    airport = attach_floor_shade(airport, pack_objects, ocache, law)
+    _say(f"  [floor-shade] {len(airport.floor_frame_ids)} frame row(s), "
+         f"{0.0 if airport.floor_shade is None else airport.floor_shade.area:.0f} m2 "
+         f"({time.perf_counter() - _t_fs:.1f} s)", out)
     # #2090 (RULINGS 2026-11-14f (1)): the routes around every pack deck,
     # wherever it stands — a deck past the feed box had no mapped route
     from ..airport.deck_routes import attach_deck_routes

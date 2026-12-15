@@ -262,3 +262,16 @@ def test_a_storey_up_is_no_contact():
     meets = GP._lowest_near(c, g, 3.0) + 0.3 >= c.h
     fp = GR._contact_footprint(c, g, np.arange(len(c.h)), meets, 0.0, 0.5, 3.0, 50.0, 3.0)
     assert fp.bounds[2] <= 21.0 + 1e-6 and abs(fp.area - 400.0) < 25.0
+
+
+def test_a_group_all_in_a_floors_frame_is_a_pit_a_mixed_one_stays_a_building():
+    # spec pack-pads-beyond-gate-20261215 R4: a group made only of a
+    # structure floor's frame rows IS the structure (no pad); a group with
+    # a row outside the frame keeps its class and seat
+    mem = SimpleNamespace
+    ap = mem(free_bridges=(), walled_plates=(), cut_portals=(),
+             partition=mem(units=()), floor_frame_ids=frozenset({"dsf:obj1", "dsf:obj2"}))
+    seat = mem(adapted=(), routed={}, connectors=())
+    got = GR._classes(ap, seat, {1: [(mem(id="dsf:obj1"), [1]), (mem(id="dsf:obj2"), [2])],
+                                 2: [(mem(id="dsf:obj1"), [3]), (mem(id="dsf:obj9"), [4])]})
+    assert got == {1: "pit", 2: "building"}

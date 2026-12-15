@@ -399,9 +399,17 @@ def pad_cluster_mismatch(planar: PlanarMap, law: Law,
     _to_xy, to_ll = (airport.frame.transformers() if airport is not None
                      else (None, None))
     # a LOWER LEVEL (RULINGS 2026-10-19ai) is the same building's pad here:
-    # the object is one shape on two levels, never a cluster spanning pads
-    polys = {int(q[0]): (unit_ref_of(plane_origin_ref(_base_ref(q[1]))), q[3])
-             for q in _pad_polys(planar, law)}
+    # the object is one shape on two levels, never a cluster spanning pads;
+    # so are the pieces one group's stamp names (owner RULINGS 2026-12-15b
+    # (1): ONE pad per group -- a door piece and its body beyond the
+    # airport gate, spec pack-pads-beyond-gate-20261215 R2)
+    stamp = dict(getattr(planar, "pad_groups", None) or {})
+
+    def _pad_of(ref: str) -> str:
+        own = unit_ref_of(plane_origin_ref(_base_ref(ref)))
+        g = stamp.get(own)
+        return own if g is None else f"group:{g}"
+    polys = {int(q[0]): (_pad_of(q[1]), q[3]) for q in _pad_polys(planar, law)}
 
     def _at(fid: int) -> tuple[float | None, float | None]:
         q = polys.get(fid)

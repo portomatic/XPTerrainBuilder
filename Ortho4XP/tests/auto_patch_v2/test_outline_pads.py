@@ -16,6 +16,7 @@ import sys
 import types
 
 from shapely.geometry import Polygon, box
+from shapely.ops import unary_union
 
 sys.path.insert(0, os.path.dirname(__file__))
 
@@ -333,3 +334,47 @@ def test_r5_an_addition_is_one_plane_with_its_root():
         CP.cluster_pad_faces = orig
     fids = sorted(q for _f, _r, _g, q in out)
     assert fids == [(0, 1), (2,)]
+
+
+# spec pack-pads-beyond-gate-20261215 R2-R4 (RULINGS 2026-12-15c): the gate
+# reads the roots (door pieces) alone; the body is the outline beyond what
+# the gate kept, never on a structure floor's ground
+GATE = box(-100, -100, 50, 100)
+
+
+def _door(g):
+    return [] if not g.intersects(GATE) else [g.intersection(GATE)]
+
+
+def test_an_off_gate_group_gets_its_whole_outline_as_body_and_the_roots_hold():
+    rings = [_sq(100, 0, 140, 30)]
+    c = _drawn("unit:0#11", rings, (_poly_ll(90, -10, 150, 40),))
+    off, _n = CO.cluster_outlines([c], ident, 0.5, outline=_arm([c], min_m2=50.0))
+    on, n = CO.cluster_outlines([c], ident, 0.5, outline=_arm([c], min_m2=50.0, door=_door))
+    assert [(i, g.wkb) for i, _c, g in off if not is_addition(i)] == \
+        [(i, g.wkb) for i, g in _split(on)[0]]           # stage 1's roots: unchanged
+    adds = _split(on)[1]
+    assert abs(sum(g.area for _i, g in adds) - 60.0 * 50.0) < 1.0
+    assert n["outline_cover_m2"]["root_other"] == 0.0
+
+
+def test_a_straddling_root_keeps_its_airport_part_as_door_and_the_rest_is_body():
+    rings = [_sq(0, 0, 100, 30)]
+    c = _drawn("unit:0#12", rings, (_poly_ll(0, 0, 100, 30),))
+    got, n = CO.cluster_outlines([c], ident, 0.5, outline=_arm([c], min_m2=50.0, door=_door))
+    _roots, adds = _split(got)
+    body = unary_union([g for _i, g in adds])
+    assert abs(body.area - 50.0 * 30.0) < 1.0 and body.bounds[0] >= 50.0 - 1e-6
+    cov = n["outline_cover_m2"]
+    assert cov["root_other"] == 0.0 and abs(cov["root_own"] - 50.0 * 30.0) < 1.0
+
+
+def test_the_body_never_lies_on_a_structure_floors_ground():
+    rings = [_sq(0, 0, 40, 30)]
+    c = _drawn("unit:0#13", rings, (_poly_ll(0, 0, 160, 30),))
+    floor = box(80, -10, 120, 40)
+    got, n = CO.cluster_outlines([c], ident, 0.5,
+                                 outline=_arm([c], min_m2=50.0, ground=floor))
+    adds = _split(got)[1]
+    assert adds and all(g.intersection(floor).area < 1e-6 for _i, g in adds)
+    assert abs(n["outline_cover_m2"]["ground"] - 40.0 * 30.0) < 1.0

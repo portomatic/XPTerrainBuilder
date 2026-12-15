@@ -515,6 +515,13 @@ class Airport:
     #: shade.  Same reader rule as ``wall_shade``; ``None`` = none, or not
     #: derived (a capture written before it).
     entrance_shade: _t.Any = None
+    #: THE STRUCTURE FLOORS' GROUND (``planar/floor_shade``, spec
+    #: pack-pads-beyond-gate-20261215 R4): every floor's footprint, wall band
+    #: and bank, which no group body takes; ``None`` = none, or not derived.
+    floor_shade: _t.Any = None
+    #: the placements of those floors' frames: a group of them alone is the
+    #: structure (class ``pit``, ``airport/group_record``); empty = none.
+    floor_frame_ids: frozenset = frozenset()
     #: #2120 R2 P1 THE PORTALS IN A CUT (``airport/cut_portal.CutPortal``):
     #: the pack frames standing from a mapped road's floor up to the cover
     #: over its bore, read ONCE at the pack stage for the shade, the planar

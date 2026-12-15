@@ -115,9 +115,12 @@ def group_outlines(airport: _t.Any) -> tuple:
     return got
 
 
-def outline_arm(airport: _t.Any, law: _t.Any, airside: _t.Any, to_xy: _t.Callable):
+def outline_arm(airport: _t.Any, law: _t.Any, airside: _t.Any, to_xy: _t.Callable,
+                door: "_t.Callable | None" = None):
     """The arm (module doc) around ``airside`` (a geometry or ``None``), or
-    ``None`` when ``pad_outline`` is off."""
+    ``None`` when ``pad_outline`` is off; ``door`` the mint's gate verdict
+    on a root (``OutlineArm.door``), the pack's ground its
+    ``Airport.floor_shade`` (``planar/floor_shade``)."""
     if law is None or not armed(law):
         return None
     from ..geom.cluster_outline import deck_shades
@@ -129,7 +132,8 @@ def outline_arm(airport: _t.Any, law: _t.Any, airside: _t.Any, to_xy: _t.Callabl
                       aloft=deck_shades(getattr(airport, "partition", None), to_xy),
                       min_m2=float(law.tables.structures.building_pad.level_min_m2),
                       groups=group_outlines(airport),
-                      apart_m=apart_m(law))
+                      apart_m=apart_m(law), door=door,
+                      ground=getattr(airport, "floor_shade", None))
 
 
 def cut_off(poly: _t.Any, tree: _t.Any, air: _t.Sequence, k_m: float,
