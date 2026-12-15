@@ -27,18 +27,13 @@ seat_plan``: no routed group is sliced, seat before slice, 12-04a (0)):
    (the block's level on the ground line, C1): block-relative, so the seat
    pins it at its block's level + ``y_lo``.
 
-THE SLICES FOLLOW THE GROUP'S OWN FOOTPRINT, NOT THE PAD OUTLINE (owner
-answer Q1 to stage S2, 2026-12-04; 12-04b (1), 12-04f (1)): a group's
-contact cells standing on no region (no pad, no base region, no airside --
-MEASURED KATL Terminal F: its road decks and garage at -8 and -11 m lie
-almost wholly outside its layout pad, 29k m2 against 39 cells inside) join
-the cells of the group's NEAREST root pad (:func:`_free_cells`).  A lower
-level's cells beyond the root's regions are its slice too
-(:func:`_beyond`): closed by ``pad_frontage_m``, kept a riser's width off
-every other region and level, ``pad_frontage_m`` off the airside and off the
-retaining walls' footprints (``Airport.wall_shade``), each piece of
-``LEVEL_MIN_M2`` or more, with a riser strip ``#strip`` along the regions
-it faces.  The slice anchors to its own side of the object (12-04f (2)).
+A SLICE STAYS IN ITS GROUP'S PAD (owner RULINGS 2026-12-15b: one pad per
+group, roads only outside it; one-pad review 2026-12-15 row 33): a level is
+read on the cells inside the pad and cut inside it.  A witnessed level
+outside every pad is a LEVEL PIECE minted with the pad before any road
+(``classify/level_pieces``); the slicer no longer reaches beyond the pad
+for the group's free cells (the 12-04b/f reading, MEASURED KATL Terminal
+F's decks at -8 and -11 m outside its layout pad, is the level pieces' now).
 
 AN OUTLINE ADDITION STANDS AT ITS GROUP'S ROOT (spec ``group-pads-
 architecture-review-20261215`` G3, the pit): an addition (``adds``,
@@ -166,57 +161,6 @@ def _under_root(lows: list, c: _t.Any, ix: np.ndarray, P, split: float, storey: 
     return [lv for lv in lows if lv.y < top - split]
 
 
-def _free_cells(contacts: _t.Mapping[int, _t.Any], taken: _t.Sequence, roots: _t.Sequence,
-                owners: _t.Sequence["int | None"]) -> dict[int, dict[int, np.ndarray]]:
-    """``root index -> gid -> indices of the group's FREE cells``: its
-    contact cells on none of the polygons ``taken`` (every region and the
-    airside), each given to the nearest root (``roots``) the group owns
-    (``owners``, per root) -- the group's footprint beyond its pads (module
-    doc)."""
-    import shapely
-    tree = STRtree(list(taken)) if taken else None
-    out: dict[int, dict[int, np.ndarray]] = {}
-    for gid in sorted(set(o for o in owners if o is not None)):
-        mine = [i for i, o in enumerate(owners) if o == gid]
-        c = contacts.get(gid)
-        if c is None or not len(c.e) or not mine:
-            continue
-        pts = shapely.points(c.e, c.n)
-        free = np.ones(len(c.e), dtype=bool)
-        if tree is not None:
-            free[np.unique(tree.query(pts, predicate="within")[0])] = False
-        ix = np.nonzero(free)[0]
-        if not len(ix):
-            continue
-        near = STRtree([roots[i] for i in mine]).query_nearest(pts[ix], all_matches=False)
-        for k in np.unique(near[1]):
-            out.setdefault(mine[int(k)], {})[gid] = ix[near[0][near[1] == k]]
-    return out
-
-
-def _beyond(L0, own, keep, air, shade, near: float, w: float, pmin: float,
-            air_off: "float | None" = None):
-    """``(level, strip)``: the level region ``L0`` beyond the root's own
-    regions ``own`` (module doc) -- closed by ``near``, ``w`` off the
-    regions ``keep``, ``near`` off the airside ``air`` and the walls'
-    ``shade``, pieces of ``pmin`` or more -- and its riser strip along
-    ``keep`` (``w`` wide, on no region).  ``air_off``: the airside keep-off
-    (default ``near``)."""
-    E = valid_area(L0.buffer(near, join_style=2).buffer(-near, join_style=2))
-    E = valid_area(E.difference(own))
-    if E.is_empty:
-        return Polygon(), Polygon()
-    off = [keep.buffer(w, join_style=2),
-           air.buffer(near if air_off is None else air_off, join_style=2), shade]
-    E = valid_area(E.difference(valid_area(unary_union([g for g in off if not g.is_empty]))))
-    E = valid_area(unary_union([q for q in nonempty_polygon_parts(E) if q.area >= pmin]))
-    if E.is_empty:
-        return E, Polygon()
-    S = valid_area(E.buffer(w, join_style=2).intersection(keep.buffer(1.5 * w, join_style=2)))
-    S = valid_area(S.difference(unary_union([E, keep, own, air, shade])))
-    return E, S
-
-
 class _Cut:
     """The cutting of one root pad at its lower levels (module doc, 3.):
     inside the root by ``low_level.level_cut``, beyond it by
@@ -277,10 +221,11 @@ class _Cut:
                     H, L, S = got
                 else:
                     L = S = Polygon()
-                G = L0.buffer(self.near + self.w)
-                keep = valid_area(unary_union([*self._near(G, own), H, *pieces]))
-                E, SE = _beyond(L0, P, keep, self._air(G), self.shade, self.near, self.w,
-                                LEVEL_MIN_M2, air_off)
+                # one-pad review 2026-12-15 row 33 (RULINGS 2026-12-15b): a
+                # slice takes no ground outside its group's pad -- a level
+                # beyond it is a level piece minted with the pad
+                # (``classify/level_pieces``), never a slice reaching out
+                E = SE = Polygon()
             except GEOSException as exc:
                 refused.append(f"{key} y {lv.y:+.2f} {lv.area_m2:g} m2: {exc}")
                 continue
@@ -363,13 +308,10 @@ def slice_pads(out: list, air_polys: _t.Sequence, airport: _t.Any, law: _t.Any,
     all_tree = STRtree([r.polygon for r in all_regs])
     ground = [g for g in ground if g is not None and not g.is_empty]
     ground_tree = STRtree(ground) if ground else None
-    ix0 = np.zeros(0, dtype=np.int64)
     owners = [None if not over.get(i) else
               (lambda g, ix: g if len(ix) >= OWN_CELLS_MIN else None)(
                   *max(over[i].items(), key=lambda kv: (len(kv[1]), -kv[0])))
               for i in range(len(keys))]
-    free = _free_cells(contacts, [*(r.polygon for r in all_regs), *air_polys, *ground],
-                       full, owners)
     cut = _Cut(law, float(grid), airport, all_regs, all_tree, list(air_polys), air_tree,
                ground, ground_tree)
     # graded levels only for a group holding a wall-enclosed pocket
@@ -390,7 +332,7 @@ def slice_pads(out: list, air_polys: _t.Sequence, airport: _t.Any, law: _t.Any,
         if gid is None:
             continue
         c = contacts[gid]
-        ix = np.unique(np.concatenate([over[i][gid], free.get(i, {}).get(gid, ix0)]))
+        ix = np.unique(over[i][gid])
         lows = [lv for lv in flat_levels(c.take(ix), slope_max=slope, split_m=split, log=log)
                 if lv.y <= -split + 1e-9]
         P = valid_area(unary_union([r.polygon for r in roots[key]]))

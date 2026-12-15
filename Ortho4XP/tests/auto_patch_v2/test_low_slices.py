@@ -6,6 +6,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import numpy as np
+from shapely.ops import unary_union
 import pytest
 from auto_patch_v2.airport.group_routing import _SeatPlan as SeatPlan
 from auto_patch_v2.airport.underside_levels import _Contacts as Contacts
@@ -177,24 +178,23 @@ def _wide_airport(tread: np.ndarray, extra: "np.ndarray | None" = None) -> Simpl
     return SimpleNamespace(undersides=maps, clusters=[SimpleNamespace(id="u1", pids=(1,))])
 
 
-def test_a_lower_level_beyond_the_pad_is_its_slice(law):
-    """Owner answer Q1 (S2b): the slice follows the group's own footprint --
-    a lower level standing almost wholly outside the layout pad is sliced
-    there, a riser off the pad (MEASURED KATL Terminal F, -11 m)."""
+def test_a_slice_takes_no_ground_outside_its_pad(law):
+    """One-pad review 2026-12-15 row 33 (RULINGS 2026-12-15b): a lower level
+    standing almost wholly outside the pad is no slice reaching out (the
+    12-04 reading, KATL Terminal F, -11 m) -- what lies outside is a level
+    piece minted with the pad (``classify/level_pieces``); the slicer cuts
+    inside the pad alone."""
     jj, ii = np.meshgrid(np.arange(140), np.arange(H))
     e = jj + 0.5
     t = np.where(e < 76.0, 0.0, -11.0)
     reg = Registries()
     counts: dict = {}
     out = slice_pads(_pad(), [], _wide_airport(t), law, 0.5, counts, reg=reg, seat=_seat())
-    lows = {k: v for k, v in reg.landings.items() if v.get("source") == "underside"}
-    assert list(lows) == ["building7/p1"]
-    rec = lows["building7/p1"]
-    assert rec["y_lo"] == -11.0 and rec["beyond_m2"] > 50 * H
-    level = [r.polygon for r in out if r.ref == "building7/p1"]
-    assert max(g.bounds[2] for g in level) > 130.0          # out to the group's edge
-    pad = [r.polygon for r in out if r.ref == "building7"]
-    assert all(g.distance(p) > 0.4 for g in level if g.bounds[0] >= 80.0 for p in pad)
+    pad = unary_union([r.polygon for r in _pad()])
+    for r in out:
+        if r.ref.startswith("building7/p"):
+            assert r.polygon.difference(pad.buffer(1e-6)).area < 1e-6, r.ref
+    assert all(v.get("beyond_m2", 0.0) == 0.0 for v in reg.landings.values())
 
 
 def test_a_stacked_deck_stands_on_the_lower_ground():
