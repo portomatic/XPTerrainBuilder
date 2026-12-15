@@ -1141,7 +1141,8 @@ def _classify(airport: Airport, law: Law, rules: Rules, cache,
     from .pad_sunk import hold_sunk_cells
     cells, stats["pads_sunk_held"] = hold_sunk_cells(cells, airport, law, rules.cells.min_area_m2)
     # RULINGS 2026-12-15b (2): no road or lot stands on a pad, by construction
-    from .outline_cells import roads_in_pads
+    from .outline_cells import roads_in_pads, roads_off_pads
+    cells, stats["roads_off_pads_dropped"] = roads_off_pads(cells, rules.cells.min_area_m2)
     _rp = roads_in_pads(cells)
     stats["roads_in_pads"], stats["roads_in_pads_m2"] = _rp[0], _rp[1]
     if _rp[0]:
