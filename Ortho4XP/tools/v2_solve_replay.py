@@ -2337,6 +2337,11 @@ def link_lines(outline, frame) -> list[str]:
     return out
 
 
+#: how far (link-grid cells) a ``--site`` may stand off a group's outline
+#: for the seat table to name that group
+_SITE_REACH_CELLS = 40
+
+
 def site_seat_lines(airport, law, seats, sites) -> list[str]:
     """THE SEAT TABLE at each ``--site`` (pads review 2026-12-15 §4 stage 1
     (3)): the group whose outline holds the site, its seat source, stations
@@ -2362,14 +2367,18 @@ def site_seat_lines(airport, law, seats, sites) -> list[str]:
     for lat, lon in sites:
         e, n = to_xy(lon, lat)
         r, c = (int(v) for v in g.cells(e, n, g.step))
-        hit = None
+        hit, best = None, _SITE_REACH_CELLS + 1.0
         for gid in sorted(out.masks):
             r0, c0, h, w, _b = out.masks[gid]
-            if r0 <= r < r0 + h and c0 <= c < c0 + w and out.mask(gid)[2][r - r0, c - c0]:
-                hit = gid
-                break
+            if not (r0 - best <= r < r0 + h + best and c0 - best <= c < c0 + w + best):
+                continue
+            rr, cc = np.nonzero(out.mask(gid)[2])
+            d = float(np.min(np.hypot(rr + r0 - r, cc + c0 - c))) if len(rr) else best
+            if d < best:
+                hit, best = gid, d
         if hit is None:
-            lines.append(f"site {lat},{lon}: no group outline")
+            lines.append(f"site {lat},{lon}: no group outline within "
+                         f"{_SITE_REACH_CELLS * g.step:.0f} m")
             continue
         st, rec = by.get(hit), recs.get(hit)
         share = "-"
@@ -2382,7 +2391,7 @@ def site_seat_lines(airport, law, seats, sites) -> list[str]:
                 _bd, _up, on = support(rr, cc)
                 k = int(at.sum())
                 share = f"{int((on > storey_m(law)).sum())}/{k}" if k else "0/0"
-        lines.append(f"site {lat},{lon}: g{hit} " + (
+        lines.append(f"site {lat},{lon}: g{hit} ({best * g.step:.0f} m off its outline) " + (
             f"seat {st['source']} z0 {st['z0']} stations {st.get('stations')} "
             f"parts {len(st.get('pids') or ())}" if st else "no seat")
             + f"; root y {getattr(rec, 'root_y', None)}; pier share {share}")
