@@ -61,10 +61,14 @@ def test_t3_a_rootless_groups_addition_stands_at_its_root_level():
     # without the root given (the off arm's reading) nothing changes
     assert gp._levels(own, {"building2": box(0, 0, 10, 10)},
                       {"building2": np.full(6, 3.1)})["building2"][2] == "group"
-    # an addition WITH its own evidence keeps its own read (the underside
-    # level over it)
+    # an addition WITH its own evidence of a lower floor still stands at
+    # the root (that floor is its pit, the slicer's); with no root at all
+    # it keeps its own read
     lv = gp._levels({"building2": (-4.0, 80)}, {"building2": box(0, 0, 10, 10)},
                     {"building2": np.full(80, -4.0)}, 0.0, {"building2"}, 0.0)
+    assert lv["building2"] == (0.0, 80, "root")
+    lv = gp._levels({"building2": (-4.0, 80)}, {"building2": box(0, 0, 10, 10)},
+                    {"building2": np.full(80, -4.0)}, 0.0, {"building2"}, None)
     assert lv["building2"] == (-4.0, 80, "own")
 
 
