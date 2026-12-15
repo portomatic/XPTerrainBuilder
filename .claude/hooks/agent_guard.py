@@ -90,4 +90,31 @@ if subagent_type not in ALLOWED_TYPES:
     )
     sys.exit(2)
 
+# Owner 2026-12-15T22:52Z (after lonepad5/6 briefs said "one at a time" and
+# tripled each round's wall time on a 128 GB machine): heavy runs go in
+# PARALLEL, admitted by memory headroom (memory-oom-20261125: up to 4,
+# Python RSS + ~25 GB each <= 80 GB). A brief may hold runs back only with a
+# memory number in the same sentence.
+import re
+
+SERIAL = re.compile(
+    r"one at a time|sequential(?:ly)?|serial(?:ly)?|never (?:run )?(?:in )?parallel|"
+    r"not (?:in )?parallel|never concurrent",
+    re.I,
+)
+HEAVY = re.compile(r"replay|capture|build|census|run", re.I)
+MEMNUM = re.compile(r"\d+\s*GB", re.I)
+for sentence in re.split(r"(?<=[.;\n])", prompt):
+    if SERIAL.search(sentence) and HEAVY.search(sentence) and not MEMNUM.search(sentence):
+        print(
+            "BLOCKED (owner 2026-12-15T22:52Z): this brief serialises heavy runs "
+            f"({sentence.strip()[:160]!r}). Replays, captures, builds and censuses "
+            "run IN PARALLEL, admitted by memory headroom (O4_Machine_Slots; up to "
+            "4, Python RSS + ~25 GB each <= 80 GB). Remove the restriction, or give "
+            "the memory number (e.g. 'OTHH capture alone needs ~70 GB') in that "
+            "sentence.",
+            file=sys.stderr,
+        )
+        sys.exit(2)
+
 sys.exit(0)

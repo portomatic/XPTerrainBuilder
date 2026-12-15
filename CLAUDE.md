@@ -44,7 +44,10 @@ on demand. Canonical law: `Ortho4XP/docs/RULINGS.md`.
   swap-out): use all available resources but scale back when other apps
   need them — heavy jobs (capture/replay/build/census) admit by memory
   headroom and shed workers under pressure via `O4_Machine_Slots` (lane
-  lmemgate), CPU at dev nice 15; never parallel captures in one lane.
+  lmemgate), CPU at dev nice 15. Run airports IN PARALLEL (replays, captures,
+  builds, censuses), admitted by memory headroom (up to 4, Python RSS + ~25 GB
+  each <= 80 GB); hold one back only when it alone would pass that budget.
+  Briefs never say "one at a time" (owner 2026-12-15; hook-enforced).
 - HARD RULE 2026-11-06: ≤ 8 running lanes, ≤ 16 worktrees (reuse via
   `lane_worktree.sh up`); never raise `O4_LANE_CAP`. `df -h` ≥ 30 GB before
   a build. Builds share memory machine-wide and yield to the owner's app
