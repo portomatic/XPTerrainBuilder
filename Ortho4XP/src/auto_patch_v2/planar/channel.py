@@ -58,10 +58,9 @@ from .channel_geometry import (_across, _bank_toe_half, _bank_width, _deck_ring,
                                _walls_half)
 from .structure_approach import carriageway_width_m, is_bridge, is_tunnel, unit
 from .channel_floor import (DATUM_CLEARANCE, DATUM_LIDAR, DATUM_PACK,
-                            channel_floor as _floor, visible_rejoined)
+                            channel_floor as _floor)
 from .channel_ramp import crest_with_ramps, exit_ramps
 from .channel_stretch import witnessed_stretch
-from .channel_depth import VisibleFloor, crest_through_feet, extend_axis
 from .structure_underpass import aeroway_decks
 from ..airport.dem import dem_z_at
 
@@ -129,14 +128,6 @@ def _is_road_or_rail(w: OsmWay, law: Law) -> bool:
         return False           # a bridge way is the CROSSING, not the channel
     return bool(tags.get("highway") or tags.get("railway"))
 
-
-def _kind(w) -> str:
-    """A way's kind for the axis's continuation: ``"rail"``, ``"road"`` or
-    ``""`` (a bridge way is the crossing, never the corridor)."""
-    tags = getattr(w, "tags", None) or {}
-    if w is None or len(getattr(w, "points", ())) < 2 or is_bridge(w):
-        return ""
-    return "rail" if tags.get("railway") else ("road" if tags.get("highway") else "")
 
 
 # ── (1) IDENTIFICATION ───────────────────────────────────────────────────
@@ -274,8 +265,7 @@ def identify_channels(airport: Airport, classification, law: Law,
                       objects: _t.Sequence = (),
                       claimed_ways: _t.AbstractSet[int] = frozenset(),
                       pit_shell_ids: _t.AbstractSet[str] = frozenset(),
-                      synth_ways: _t.AbstractSet = frozenset(),
-                      cuts: _t.Sequence = ()
+                      synth_ways: _t.AbstractSet = frozenset()
                       ) -> tuple[list[Channel], ChannelStats]:
     """THE CHANNEL RECORDS (§45 (1)–(7)), derived ONCE.
 
@@ -312,9 +302,9 @@ def identify_channels(airport: Airport, classification, law: Law,
         wall/floor witness.  A channel left without a depth witness by
         it then faces (c).
 
-    ``cuts`` are the HIDDEN shells' visible cuts (``airport/visible_cut``,
-    owner RULINGS 2026-11-06d (6)): over a corridor they state the floor
-    profile, the half-width and the reach (``planar/channel_depth``).
+    A hidden pack shell standing in for a trench states nothing here: it is
+    dropped before the terrain is shaped (owner RULINGS 2026-12-12m (1); the
+    station's pad and the grade back to terrain make the trench).
     """
     stats = ChannelStats()
     ch = law.tables.structures.channel
@@ -411,7 +401,7 @@ def identify_channels(airport: Airport, classification, law: Law,
     channels: list[Channel] = []
     for k, grp in enumerate(groups):
         c = _build_one(airport, law, f"channel:{k}", grp, union, objects, stats,
-                       pit_shell_ids, cuts)
+                       pit_shell_ids)
         if c is None:
             continue
         channels.append(c)
@@ -464,8 +454,7 @@ def _merge(cands: list[_Cand], merge_m: float, cap_m: float) -> list[list[_Cand]
 
 def _build_one(airport: Airport, law: Law, cid: str, grp: list[_Cand], union,
                objects: _t.Sequence, stats: ChannelStats,
-               pit_shells: _t.AbstractSet[str] = frozenset(),
-               cuts: _t.Sequence = ()) -> Channel | None:
+               pit_shells: _t.AbstractSet[str] = frozenset()) -> Channel | None:
     """One channel's record: the axis, the decks, the corridor's
     half-width, the FLOOR (§45 (3)), the walls (§45 (5)) and the ends."""
     ch = law.tables.structures.channel
@@ -474,17 +463,7 @@ def _build_one(airport: Airport, law: Law, cid: str, grp: list[_Cand], union,
     # carriageway is the corridor's real route, and averaging two
     # carriageways 121 m apart would put the axis on the median that is
     # real fill (scout §2a).  The other members ride beside it.
-    lead = max(grp, key=lambda c: c.line.length)
-    # 2026-11-06d (6): under a VISIBLE CUT the axis runs on along the lead
-    # way's own continuation while the cut's members do
-    # (``planar/channel_depth.extend_axis``)
-    axis_ln, run_on = extend_axis(lead.line, airport.osm_ways, cuts,
-                                  ch.corridor_max_half_width_m, _kind)
-    if run_on:
-        stats.notes.append(f"{cid}: the axis runs on along way(s) "
-                           f"{'+'.join(str(i) for i in run_on)} — the visible cut's members "
-                           f"continue past the lead way's end (2026-11-06d (6)); "
-                           f"{lead.line.length:.0f} -> {axis_ln.length:.0f} m")
+    axis_ln = max(grp, key=lambda c: c.line.length).line
     step = ch.station_m
     ss = [min(axis_ln.length, k * step) for k in range(int(axis_ln.length // step) + 1)]
     if not ss or ss[-1] < axis_ln.length - 1e-6:
@@ -602,8 +581,7 @@ def _build_one(airport: Airport, law: Law, cid: str, grp: list[_Cand], union,
             stats.notes.append(
                 f"{cid}: §45 (20) way(s) {names} stay with their §34 (5) SYNTHESISED "
                 f"bore(s) — this channel states no depth witness")
-            return _build_one(airport, law, cid, kept, union, objects, stats, pit_shells,
-                              cuts)
+            return _build_one(airport, law, cid, kept, union, objects, stats, pit_shells)
     if half_walls:
         half_at, width_src = min(cap, max(half_walls, half_base)), "pack walls (10) (i)"
     elif lidar:
@@ -641,14 +619,7 @@ def _build_one(airport: Airport, law: Law, cid: str, grp: list[_Cand], union,
     # ≤ ``ramp_max_grade`` — §37's join, not a second ramp of ours.
     ends = _ends(airport, law, decks, axis_ln, axis_fn, half_at, objects, packs,
                  lidar)
-    # 2026-11-06d (6): A VISIBLE CUT over the corridor (a hidden shell's
-    # members lying on it, ``planar/channel_depth``) reaches the ends to the
-    # stations its members span
-    vis = VisibleFloor(cuts, axis_ln, cap)
-    span = vis.span
-    if span is not None:
-        ends = (max(0.0, min(ends[0], span[0])), min(axis_ln.length, max(ends[1], span[1])))
-    elif packs and _lidar_credible(airport, law):
+    if packs and _lidar_credible(airport, law):
         # RULINGS 2026-11-09a (6): a pack witness counts only along its own
         # stretch; beyond it a credible survey reading no cut stops the
         # channel (``planar/channel_stretch``)
@@ -676,7 +647,7 @@ def _build_one(airport: Airport, law: Law, cid: str, grp: list[_Cand], union,
     # ── (3) THE FLOOR DATUM, in the ruled precedence ───────────────────
     profile, datum, wall_shape, witness_name = _floor(
         airport, law, cid, grp, axis_ln, axis_fn, ss, decks, half_at, objects, stats,
-        packs, lidar, visible=vis.profile(ss, step, tn.object.shell_flat_m))
+        packs, lidar)
     if profile is None:
         return None
     # §45 (13) (a) A BRIDGE-ONLY WITNESS IS §34 (5)'s UNDERPASS (owner
@@ -718,72 +689,45 @@ def _build_one(airport: Airport, law: Law, cid: str, grp: list[_Cand], union,
     else:
         stats.datum_clearance += 1
 
-    def shape(profile, widths, half_at, width_src):
-        """The corridor over ``profile``: its edges, walls, region, bank and
-        crest (run again when an exit ramp's feet leave the floor)."""
-        # 2026-11-06d (6): the visible cut's members state the floor's edge and
-        # the crest at every station (``planar/channel_depth.VisibleFloor.sides``)
-        halves = crests = None
-        pins = feet = rings = ()
-        if vis_ok:
-            halves, crests, pins, feet, rings = vis.sides(
-                profile, axis_fn, half_base, cap, tn.wall_gap_m + tn.wall_band_width_m,
-                ch.corridor_min_length_m, ch.foot_margin_m)
-            widths = tuple((float(s), max(a, b)) for s, a, b in zip(ss, *halves, strict=True))
-            half_at, width_src = max(h for _s, h in widths), "the visible cut (2026-11-06d (6))"
-        # ── (5) THE WALLS: crest = the DESIGN surface, shape witness-first ──
-        left, right = _sides(axis_fn, ss, *(halves or (half_at,)))
-        walls = (ChannelWall("left", wall_shape, CREST_DESIGN, tuple(left), tuple(left),
-                             witness_name),
-                 ChannelWall("right", wall_shape, CREST_DESIGN, tuple(right), tuple(right),
-                             witness_name))
-        region = tuple(left) + tuple(reversed(right))
-        # the bank's plan run at each station: (crest − floor) / bank_slope,
-        # sized off the DEM ONLY to give the mesh room — the crest's VALUE is
-        # the solved surface (§45 (5)), stated by ``constraints/channel.py``.
-        #
-        # §45 (17) THE FLOOR AND THE AIRSIDE SURFACE NEVER SHARE A VERTEX
-        # (Fable 2026-09-16; owner RULINGS 2026-09-15bo).  The band between
-        # the floor and every airside / adjacent-ground cell is the channel's
-        # OWN, exactly as a bore's is: it is never thinner than the bore's
-        # ``[tunnel] wall_gap_m + wall_band_width_m`` stand-off, the one
-        # ``planar/structures`` mints its ``retaining_wall`` void with
-        # (``rim_off`` there).  The KDFW measurement this answers: 378
-        # ``channel_floor_at_declaration`` rows, worst 12.626 m, all
-        # ``pavement_ceiling`` on vertices the floor SHARED with an airside
-        # cell (v14070: cross_connector / retaining_wall / tunnel_trench,
-        # 169.40 against 182.28 over ~23 m) — an infeasible hard set by
-        # construction, not a solver failure.  ``channel_cells`` stands the
-        # floor back from every DECK by the same band, so a deck's airside
-        # faces meet the band's CREST and never the floor.
-        # §45 (19): where the lidar states the bank, its PLAN RUN is measured
-        # — toe to top — and not inferred from ``bank_slope``; the corridor
-        # edge (the crest ring) then lands at the top, which at KDFW is the
-        # taxiway bridges' own span.
-        bank = max(_bank_width(airport, axis_fn, ss, profile, ch.bank_slope, wall_shape,
-                               law.tables.emit.identity.min_distinct_spacing_m),
-                   toe_top - half_at if wall_shape == "lidar" else 0.0,
-                   tn.wall_gap_m + tn.wall_band_width_m)
-        lo, ro = _sides(axis_fn, ss, *(crests or (half_at + bank,)))
-        if rings:   # the crest runs through each pinned ledge foot (#1918)
-            lo, ro = crest_through_feet(lo, rings[0]), crest_through_feet(ro, rings[1])
-        crest_ring = tuple(lo) + tuple(reversed(ro))
-        return widths, half_at, width_src, pins, feet, walls, region, bank, crest_ring
-
-    vis_ok = vis.feet is not None and witness_name == "visible cut"
-    base = (widths, half_at, width_src)
-    widths, half_at, width_src, pins, feet, walls, region, bank, crest_ring = shape(profile, *base)
+    # ── (5) THE WALLS: crest = the DESIGN surface, shape witness-first ──
+    left, right = _sides(axis_fn, ss, half_at)
+    walls = (ChannelWall("left", wall_shape, CREST_DESIGN, tuple(left), tuple(left),
+                         witness_name),
+             ChannelWall("right", wall_shape, CREST_DESIGN, tuple(right), tuple(right),
+                         witness_name))
+    region = tuple(left) + tuple(reversed(right))
+    # the bank's plan run at each station: (crest − floor) / bank_slope,
+    # sized off the DEM ONLY to give the mesh room — the crest's VALUE is
+    # the solved surface (§45 (5)), stated by ``constraints/channel.py``.
+    #
+    # §45 (17) THE FLOOR AND THE AIRSIDE SURFACE NEVER SHARE A VERTEX
+    # (Fable 2026-09-16; owner RULINGS 2026-09-15bo).  The band between
+    # the floor and every airside / adjacent-ground cell is the channel's
+    # OWN, exactly as a bore's is: it is never thinner than the bore's
+    # ``[tunnel] wall_gap_m + wall_band_width_m`` stand-off, the one
+    # ``planar/structures`` mints its ``retaining_wall`` void with
+    # (``rim_off`` there).  The KDFW measurement this answers: 378
+    # ``channel_floor_at_declaration`` rows, worst 12.626 m, all
+    # ``pavement_ceiling`` on vertices the floor SHARED with an airside
+    # cell (v14070: cross_connector / retaining_wall / tunnel_trench,
+    # 169.40 against 182.28 over ~23 m) — an infeasible hard set by
+    # construction, not a solver failure.  ``channel_cells`` stands the
+    # floor back from every DECK by the same band, so a deck's airside
+    # faces meet the band's CREST and never the floor.
+    # §45 (19): where the lidar states the bank, its PLAN RUN is measured
+    # — toe to top — and not inferred from ``bank_slope``; the corridor
+    # edge (the crest ring) then lands at the top, which at KDFW is the
+    # taxiway bridges' own span.
+    bank = max(_bank_width(airport, axis_fn, ss, profile, ch.bank_slope, wall_shape,
+                           law.tables.emit.identity.min_distinct_spacing_m),
+               toe_top - half_at if wall_shape == "lidar" else 0.0,
+               tn.wall_gap_m + tn.wall_band_width_m)
+    lo, ro = _sides(axis_fn, ss, half_at + bank)
+    crest_ring = tuple(lo) + tuple(reversed(ro))
     # #2127 R3 Part A: a road leaving through a wall climbs on a ramp part of
-    # the floor (``planar/channel_ramp``); its pack run's feet are no floor feet
-    ramps, ramp_rows, ramp_notes = exit_ramps(airport, law, cid, axis_ln, ends, profile,
-                                              region, crest_ring, bank, vis if vis_ok else None)
-    raw = vis.without_ramp_feet(ramp_rows) if ramp_rows else None
-    if raw is not None:
-        profile = visible_rejoined(airport, law, axis_ln, axis_fn, raw)
-        widths, half_at, width_src, pins, feet, walls, region, bank, crest_ring = shape(
-            profile, *base)
-        ramps, _rows, ramp_notes = exit_ramps(airport, law, cid, axis_ln, ends, profile,
-                                              region, crest_ring, bank, vis)
+    # the floor (``planar/channel_ramp``)
+    ramps, ramp_notes = exit_ramps(airport, law, cid, axis_ln, ends, profile,
+                                   region, crest_ring, bank)
     stats.notes.extend(ramp_notes)
     crest_ring = crest_with_ramps(crest_ring, ramps)
     wits = sorted(_wits(grp))
@@ -820,8 +764,7 @@ def _build_one(airport: Airport, law: Law, cid: str, grp: list[_Cand], union,
         crest_ring=crest_ring,
         region_ll=tuple(ll(p) for p in region),
         profile_ll=tuple((*ll(axis_fn(s)), float(z)) for s, z in profile),
-        notes=tuple(notes) + tuple(ramp_notes), ledge_pins=pins, member_feet=feet,
-        ramps=ramps)
+        notes=tuple(notes) + tuple(ramp_notes), ramps=ramps)
 
 
 

@@ -6,23 +6,16 @@ THE EXIT (A1): a mapped at-grade road route of a ribbon class
 crossing way runs on the channel's floor for at least ``[channel]
 corridor_min_length_m`` and that leaves the corridor for good
 (``cut_runout.exits``, read within the run-out reach) through a LATERAL wall —
-an end line is ``planar/channel_depth.rejoin``'s.  Exits within
+an end line is the corridor's own end.  Exits within
 ``cut_runout.END_M`` of each other are ONE end (``cut_runout.exit_ends``):
 parallel carriageways climb side by side, each on its own ramp.
 
-THE PROFILE (A2), the pack first (owner 16s): where one visible member's
-feet flank the route within its carriageway half-width plus ``[tunnel]
-lane_width_m`` and that run ends in LEDGE feet, the ramp's long section IS
-that foot line — from the last foot standing within ``[cockpit] visual_m``
-of the shell's floor level through every later foot — and beyond its last
-foot it runs on at that last interval's grade (never under ``ramp_grade``
-nor over ``ramp_max_grade``) to its ground (``geom/ramp_profile.
-runout_profile``).  Those feet are RAMP feet (``channel_depth.RAMP``): no
-floor foot.  Without such feet the ramp is the road ramp law from the floor
-edge outward.
+THE PROFILE (A2): the road ramp law from the floor edge outward (a hidden
+shell's member feet state no ramp: the shell is dropped before the terrain
+is shaped, owner RULINGS 2026-12-12m (1)).
 
 THE CELL (A3): the ramp's plan is the exit route's carriageway from its
-first station to its top, widened to the foot line where feet state it;
+first station to its top, ;
 ``ChannelRamp.outline`` (the ramp ⊕ the channel's wall band, flat at the
 top line) is what the main floor stands back from and the corridor's knife
 covers (``channel_claims.channel_cells``).  Its floor is read by
@@ -41,7 +34,6 @@ from shapely.ops import substring, unary_union
 from ..airport.dem import dem_z_at
 from ..geom.ramp_profile import runout_profile
 from ..model.structures import ChannelRamp, profile_z
-from .channel_depth import LEDGE
 from .channel_geometry import _poly
 from .cut_runout import MAX_RUN_M, exit_ends, exits, road_routes
 
@@ -61,28 +53,23 @@ class _Exit(_t.NamedTuple):
 
 
 def exit_ramps(airport, law, cid: str, axis_ln: LineString, ends: tuple[float, float],
-               profile, region, crest_ring, band: float, vis=None
-               ) -> tuple[tuple[ChannelRamp, ...], frozenset, list[str]]:
-    """``(ramps, the (station, row) feet of their pack runs, notes)`` of one
-    channel (module doc); ``vis`` its ``channel_depth.VisibleFloor`` or
-    ``None``."""
+               profile, region, crest_ring, band: float
+               ) -> tuple[tuple[ChannelRamp, ...], list[str]]:
+    """``(ramps, notes)`` of one channel (module doc)."""
     floor, crest = _poly(region), _poly(crest_ring)
     if floor is None or crest is None or getattr(airport, "dem", None) is None:
-        return (), frozenset(), []
+        return (), []
     notes: list[str] = []
     found = _exits(airport, law, cid, axis_ln, ends, floor, crest, band, notes)
     ramps: list[ChannelRamp] = []
-    rows: set[tuple[int, int]] = set()
     by_pt = {id(e.point): e for e in found}
     for _lip, _d, pts in exit_ends([(e.point, e.out) for e in found]):
         # one end: each carriageway climbs its own ramp, side by side
         for e in sorted((by_pt[id(p)] for p in pts), key=lambda e: -e.in_floor):
-            got = _ramp(airport, law, cid, len(ramps), e, profile, axis_ln, floor, band,
-                        vis, notes)
+            got = _ramp(airport, law, cid, len(ramps), e, profile, axis_ln, floor, band, notes)
             if got is not None:
-                ramps.append(got[0])
-                rows |= got[1]
-    return tuple(ramps), frozenset(rows), notes
+                ramps.append(got)
+    return tuple(ramps), notes
 
 
 def crest_with_ramps(crest_ring, ramps) -> tuple:
@@ -127,34 +114,29 @@ def _exits(airport, law, cid, axis_ln, ends, floor, crest, band, notes) -> list[
     return out
 
 
-def _ramp(airport, law, cid, n, lead: _Exit, profile, axis_ln, floor, band, vis, notes):
-    """One exit's ``(ChannelRamp, pack feet)`` or ``None``."""
+def _ramp(airport, law, cid, n, lead: _Exit, profile, axis_ln, floor, band, notes):
+    """One exit's ``ChannelRamp`` or ``None``."""
     tn = law.tables.structures.tunnel
     visual = float(law.tables.emit.cockpit.visual_m)
-    run = _pack_run(vis, lead, tn.lane_width_m, visual)
     route = lead.route
     t_x = route.project(lead.point)
 
     def ground(u: float) -> float:
         return _ground(airport, route, u)
-    if run is not None:
-        prof, source = _pack_profile(run, ground, tn, route.length), "pack"
-    else:
-        lips = [route.project(q) for q in shapely.get_parts(route.intersection(floor.boundary))
-                if q.geom_type == "Point"]
-        lips = [t for t in lips if t <= t_x]
-        if not lips:
-            return None
-        t0 = max(lips)
-        z0 = profile_z(profile, axis_ln.project(route.interpolate(t0)))
-        if ground(t0) <= z0 + visual:
-            notes.append(f"{cid}: way {lead.way.id} leaves through the wall at "
-                         f"{_ll(airport, lead.point)} onto ground within {visual} m of the "
-                         f"floor — no exit ramp (#2127 R3 A2)")
-            return None
-        rise = _fitted_run(z0, lambda u: ground(t0 + u), tn.ramp_grade, tn,
-                           route.length - t0)
-        prof, source = [(t0 + u, z) for u, z in rise], "law"
+    lips = [route.project(q) for q in shapely.get_parts(route.intersection(floor.boundary))
+            if q.geom_type == "Point"]
+    lips = [t for t in lips if t <= t_x]
+    if not lips:
+        return None
+    t0 = max(lips)
+    z0 = profile_z(profile, axis_ln.project(route.interpolate(t0)))
+    if ground(t0) <= z0 + visual:
+        notes.append(f"{cid}: way {lead.way.id} leaves through the wall at "
+                     f"{_ll(airport, lead.point)} onto ground within {visual} m of the "
+                     f"floor — no exit ramp (#2127 R3 A2)")
+        return None
+    rise = _fitted_run(z0, lambda u: ground(t0 + u), tn.ramp_grade, tn, route.length - t0)
+    prof, source = [(t0 + u, z) for u, z in rise], "law"
     t0, t_top = prof[0][0], min(prof[-1][0], route.length)
     if t_top - t0 < 2.0 * STEP_M:
         return None
@@ -162,7 +144,7 @@ def _ramp(airport, law, cid, n, lead: _Exit, profile, axis_ln, floor, band, vis,
     zs = np.interp(ts, [t for t, _z in prof], [z for _t, z in prof])
     stations = tuple((float(route.interpolate(t).x), float(route.interpolate(t).y), float(z))
                      for t, z in zip(ts, zs, strict=True))
-    ring = _plan(lead, t0, t_top, run)
+    ring = _plan(lead, t0, t_top)
     if ring is None:
         return None
     outline = _outline(ring, route, t_top, band)
@@ -173,39 +155,7 @@ def _ramp(airport, law, cid, n, lead: _Exit, profile, axis_ln, floor, band, vis,
                  f"{t_top - t0:.0f} m, steepest {_steepest(ts, zs):.1%} (#2127 R3 A1-A3)")
     rec = ChannelRamp(ref, tuple(ring.exterior.coords)[:-1], tuple(outline.exterior.coords)[:-1],
                       stations, source, (way_key(lead.way),))
-    return rec, frozenset((r[0], r[1]) for r in (run or ()))
-
-
-def _pack_run(vis, e: _Exit, lane: float, visual: float):
-    """The run ``[(station, row, t, z, (x, y))]`` of one member's feet flanking the
-    route ``e`` and ending in LEDGE feet (A2), or ``None``."""
-    if vis is None or vis.feet is None or vis.level is None:
-        return None
-    route, reach = e.route, e.half + lane
-    t_x = route.project(e.point)
-    by: dict[int, list] = {}
-    for i, (f, k) in enumerate(zip(vis.feet, vis.kinds, strict=True)):
-        for j, r in enumerate(f):
-            q = Point(float(r[4]), float(r[5]))
-            if route.distance(q) > reach:
-                continue
-            t = route.project(q)
-            if t_x - MAX_RUN_M <= t <= t_x + reach:
-                by.setdefault(int(r[3]), []).append((i, j, t, float(r[2]), k[j],
-                                                     (float(r[4]), float(r[5]))))
-    best = None
-    for feet in by.values():
-        feet.sort(key=lambda r: r[2])
-        if feet[-1][4] != LEDGE:
-            continue
-        low = [m for m, (i, _j, _t, z, _k, _xy) in enumerate(feet)
-               if np.isfinite(vis.level[i]) and abs(z - float(vis.level[i])) <= visual]
-        if not low:
-            continue
-        run = [(i, j, t, z, xy) for i, j, t, z, _k, xy in feet[low[-1]:]]
-        if len(run) >= 2 and (best is None or len(run) > len(best)):
-            best = run
-    return best
+    return rec
 
 
 def _fitted_run(z0: float, ground, g: float, tn, avail: float) -> list[tuple[float, float]]:
@@ -221,36 +171,12 @@ def _fitted_run(z0: float, ground, g: float, tn, avail: float) -> list[tuple[flo
         g = min(cap, g + 0.01)
 
 
-def _pack_profile(run, ground, tn, length: float) -> list[tuple[float, float]]:
-    """The foot line (never falling) and, past its last foot, the run-out at
-    the last interval's grade to the ground (A2) within the road's
-    ``length``."""
-    prof, top = [], -math.inf
-    for _i, _j, t, z, _xy in run:
-        top = max(top, z)
-        if not prof or t > prof[-1][0] + 1e-6:
-            prof.append((t, top))
-    (ta, za), (tb, zb) = prof[-2], prof[-1]
-    g = min(max((zb - za) / max(tb - ta, 1e-6), tn.ramp_grade), tn.ramp_max_grade)
-    rise = _fitted_run(zb, lambda u: ground(tb + u), g, tn, length - tb)
-    return prof + [(tb + u, z) for u, z in rise[1:]]
-
-
-def _plan(lead: _Exit, t0: float, t_top: float, run) -> "Polygon | None":
-    """The ramp's plan: the exit route's carriageway over the ramp's span,
-    widened to its foot line (A3); one polygon."""
-    parts = [substring(lead.route, t0, t_top).buffer(lead.half, cap_style="flat",
-                                                     join_style="mitre")]
-    for side in (1.0, -1.0):
-        feet = [r for r in (run or ()) if _side(lead.route, r) == side]
-        if len(feet) >= 2:
-            pts = [lead.route.interpolate(r[2]) for r in feet]
-            foot = [_foot_xy(lead.route, r) for r in feet]
-            strip = Polygon([(p.x, p.y) for p in pts] + foot[::-1]).buffer(0)
-            if not strip.is_empty:
-                parts.append(strip)
-    plan = unary_union(parts) if parts else None
-    if plan is None or plan.is_empty:
+def _plan(lead: _Exit, t0: float, t_top: float) -> "Polygon | None":
+    """The ramp's plan: the exit route's carriageway over the ramp's span
+    (A3); one polygon."""
+    plan = substring(lead.route, t0, t_top).buffer(lead.half, cap_style="flat",
+                                                   join_style="mitre")
+    if plan.is_empty:
         return None
     if plan.geom_type != "Polygon":
         plan = max(plan.geoms, key=lambda g: g.area)
@@ -274,17 +200,6 @@ def _outline(ring: Polygon, route: LineString, t_top: float, band: float) -> Pol
     if out.geom_type != "Polygon":
         out = max(out.geoms, key=lambda g: g.area)
     return out
-
-
-def _side(route: LineString, r) -> float:
-    i_xy = _foot_xy(route, r)
-    p = route.interpolate(r[2])
-    q = route.interpolate(min(route.length, r[2] + 1.0))
-    return 1.0 if (q.x - p.x) * (i_xy[1] - p.y) - (q.y - p.y) * (i_xy[0] - p.x) >= 0 else -1.0
-
-
-def _foot_xy(_route, r) -> tuple[float, float]:
-    return r[4] if len(r) > 4 else (np.nan, np.nan)
 
 
 def _ground(airport, route: LineString, u: float) -> float:

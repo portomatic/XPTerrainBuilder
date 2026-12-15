@@ -196,7 +196,7 @@ def level_counts(pad_airside: _t.Mapping[str, _t.Any]) -> dict:
 
 def channels_after_basins(airport, classification, law, objects, corridors, extra,
                          plates, cache, orep, claimed_ways, shell_claimed,
-                         synth_ways=frozenset(), reads=None, cuts=(),
+                         synth_ways=frozenset(), reads=None,
                          skip_split=frozenset(), floor_group=frozenset()):
     """§45 (13) (d) AMENDED — A MEMBER OF A *BUILT* BASIN, BASINS BEFORE
     CHANNELS (owner RULINGS 2026-09-15aw).  THE ONE ORDERING SITE; the
@@ -231,7 +231,7 @@ def channels_after_basins(airport, classification, law, objects, corridors, extr
     same exclusion, known before either call.
     """
     ch0, st0 = identify_channels(airport, classification, law, objects, claimed_ways,
-                                 frozenset(floor_group), synth_ways=synth_ways, cuts=cuts)
+                                 frozenset(floor_group), synth_ways=synth_ways)
     if not any(c.witness_ids for c in ch0):
         st0.notes.append("§45 (13) (d): no channel took a pack wall/floor witness — "
                          "the BUILT-basin exclusion cannot change this airport's reading "
@@ -244,7 +244,7 @@ def channels_after_basins(airport, classification, law, objects, corridors, extr
                                        skip_split=skip_split)
     pit = frozenset(str(i) for b in basins0 for i in (b.member_ids or ())) | floor_group
     channels, stats = identify_channels(airport, classification, law, objects,
-                                        claimed_ways, pit, synth_ways, cuts=cuts)
+                                        claimed_ways, pit, synth_ways)
     stats.notes.append(
         f"§45 (13) (d): the basin pass ran FIRST and built {len(basins0)} basin(s); their "
         f"{len(pit)} member placement(s) are the exclusion (a pit CANDIDATE that never "
@@ -361,7 +361,7 @@ def build(airport: Airport, classification: Classification, law: Law,
         tstats.plates = pstats.plates
         # A TRENCH OBJECT'S OWN FLOOR IS THE CUT (#1903, owner 2026-11-06):
         # read ONCE, here and in the structures replay alike
-        floors, corridors, cuts = object_floor_stage(airport, objects, cache, law, corridors,
+        floors, corridors = object_floor_stage(airport, objects, cache, law, corridors,
                                                      tstats, cl_ag)
         roads, wells = not_floors(roads, floors), not_floors(wells, floors)
         floor_frame = {pid for f in floors for pid in (f.object_id, *f.covers)}
@@ -415,7 +415,7 @@ def build(airport: Airport, classification: Classification, law: Law,
     shell_ids = pit_skip(shells)
     channels, chstats = channels_after_basins(
         airport, classification, law, objects, corridors, extra, plates, cache, orep,
-        hard_claims, frozenset(tstats.shell_claimed), synth_claims, reads=rings, cuts=cuts,
+        hard_claims, frozenset(tstats.shell_claimed), synth_claims, reads=rings,
         skip_split=shell_ids, floor_group=pit_group(floors, objects))
     laps.lap("channels")
     # THE EDGE BRIDGES, read ONCE (owner RULINGS 2026-10-27l / 27r / 28d,
@@ -517,7 +517,6 @@ def build(airport: Airport, classification: Classification, law: Law,
     sstats.hard_decks.extend(frame_notes)
     tunnels, mouth_notes = floor_mouths(tunnels, floors, law)
     sstats.object_floors.extend(mouth_notes)
-    sstats.object_floors.extend(n for c in cuts for n in c.notes)
     decks = with_cuts(decks, tunnels)
     # #2239: the floor runs under what stands in a deck's cut (``cut_feet``)
     tunnels, feet_notes = footed(tunnels, objects, cache, law, decks)

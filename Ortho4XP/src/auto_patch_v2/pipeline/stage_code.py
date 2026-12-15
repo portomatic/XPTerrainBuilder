@@ -715,7 +715,6 @@ CODE_MODULES: dict[str, tuple[str, ...]] = {
         "auto_patch_v2.airport.unit_storey",
         "auto_patch_v2.airport.frontage_face",
         "auto_patch_v2.airport.user_roles",
-        "auto_patch_v2.airport.visible_cut",
         "auto_patch_v2.airport.wall_class",
         "auto_patch_v2.airport.wall_corridor_probe",
         "auto_patch_v2.airport.wall_corridors",
@@ -903,7 +902,6 @@ CODE_MODULES: dict[str, tuple[str, ...]] = {
         "auto_patch_v2.planar.cell_knife",
         "auto_patch_v2.planar.channel",
         "auto_patch_v2.planar.channel_claims",
-        "auto_patch_v2.planar.channel_depth",
         "auto_patch_v2.planar.channel_floor",
         "auto_patch_v2.planar.channel_geometry",
         "auto_patch_v2.planar.channel_ramp",
@@ -3017,7 +3015,6 @@ CODE_MODULES["solve"] = _mods("""
     airport.object_floor airport.floor_rim geom.author_ground geom.lowest_face
     planar.object_floor_cells airport.walled_trench planar.pack_deck_trench
     planar.deck_trench_runout
-    airport.visible_cut planar.channel_depth
     pipeline.lot_follow solve.follow_stage
     geom.exact
         law.runway_ends_schema law.terrain_witness_schema
@@ -3259,7 +3256,6 @@ CODE_MODULES["late_cut"] = CODE_MODULES["late_solve"] = _mods("""
     planar.object_floor_cells airport.walled_trench planar.pack_deck_trench
     planar.deck_trench_runout
     geom.author_ground geom.lowest_face
-    airport.visible_cut planar.channel_depth
     solve.follow_stage
     geom.exact
         law.runway_ends_schema law.terrain_witness_schema
@@ -3687,7 +3683,7 @@ CODE_MODULES["emit"] = _mods("""
     airport.tunnel_walls airport.wall_corridor_probe airport.wall_corridors
     airport.wall_mouth geom.ramp_profile law.approach_corridor law.deck_gen_schema
     pipeline.generated_publication planar.bore_continuation planar.cell_knife planar.channel
-    planar.channel_depth planar.channel_floor planar.channel_geometry planar.channel_stretch
+    planar.channel_floor planar.channel_geometry planar.channel_stretch
     planar.channel_witness
     planar.covered_ground planar.whole_tunnel planar.deck_bridge planar.deck_end_top
     planar.deck_generated planar.deck_route planar.deck_walls geom.wall_lines model.deck_bank

@@ -40,7 +40,6 @@ from ..airport.object_floor import (
     owns_ground,
     read_object_floors,
 )
-from ..airport.visible_cut import visible_cuts
 from ..geom.parts import densified_parts, polygon_parts_with_area
 from ..geom.plane_groups import plane_groups
 from .floor_decks import floor_decks
@@ -159,15 +158,14 @@ def _bores(airport, law) -> list:
 
 
 def object_floor_stage(airport, objects, cache, law, corridors, tstats,
-                       classification=None) -> tuple[list, list, list]:
-    """``(floors, corridors, cuts)``: every trench object's floor read ONCE
+                       classification=None) -> tuple[list, list]:
+    """``(floors, corridors)``: every trench object's floor read ONCE
     (``airport/object_floor``), the axis corridors they supersede dropped (a
     split shell's floor read as a corridor), their placements claimed out of
     the basin intake like a shell's, the refusals noted, and every pack
     portal on a floor pinned at that floor's own height (``tstats`` is
-    updated in place); each HIDDEN shell's visible cut
-    (``airport/visible_cut``, 2026-11-06d (6)) is returned in ``cuts``, the
-    channels' depth witness.  ``planar.build.build`` and the
+    updated in place).  A hidden shell standing in for a trench states no
+    cut (owner RULINGS 2026-12-12m (1)).  ``planar.build.build`` and the
     ``--stage structures`` replay share it."""
     msl = {o.id: o.y_offset_m for o in airport.dsf_objects if o.kind == "OBJECT_MSL"}
     cover_of = dict(getattr(tstats, "shell_covers", ()) or ())
@@ -237,8 +235,7 @@ def object_floor_stage(airport, objects, cache, law, corridors, tstats,
         tstats.shell_claimed = tuple(sorted(set(tstats.shell_claimed) | floor_ids))
     tstats.refused.extend(n for n in notes if not n.startswith("object floor"))
     tstats.portals = floor_portals(tstats.portals, floors)
-    cuts = visible_cuts(floors, objects, cache, law)
-    return floors, list(corridors), cuts
+    return floors, list(corridors)
 
 
 def floor_mouths(tunnels: _t.Sequence, floors: _t.Sequence, law) -> tuple[list, list[str]]:

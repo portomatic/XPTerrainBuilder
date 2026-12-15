@@ -1533,12 +1533,8 @@ def channel_facilities(planar: PlanarMap, law: Law,
     and ``crest_parts_m`` are what the solve actually produced.
     ``datum_source`` names which of §45 (3)'s three the floor came from,
     so a ``--refresh-data dem`` moving a site from (iii) to (ii) shows up
-    in the sidecar with no law change.  A visible cut's channel adds
-    ``ledge_pins`` ``[[lat, lon, z], ...]`` and ``member_feet`` ``[[lat, lon,
-    authored y, placement id, kind], ...]`` (spec object-gate-member-floors
-    §4.6; a ledge foot whose crest vertex a governed cell shares is
-    ``unmet``) — the drawn gate's FEET row — and its exit ramps ``ramps``
-    (#2127 R3, :func:`_ramps`)."""
+    in the sidecar with no law change.  A channel adds its exit ramps
+    ``ramps`` (#2127 R3, :func:`_ramps`)."""
     out: list[dict[str, _t.Any]] = []
     chans = getattr(planar, "channels", ())
     if not chans:
@@ -1577,8 +1573,6 @@ def channel_facilities(planar: PlanarMap, law: Law,
             "crest_parts_m": sorted({round(v, 2) for v in c_zs}),
             "crest_count": len(wvs),
             "notes": list(c.notes)})
-        if airport is not None and getattr(c, "member_feet", ()):
-            out[-1].update(_member_feet(planar, law, c, airport.frame.transformers()[1]))
         if airport is not None and getattr(c, "ramps", ()):
             out[-1]["ramps"] = _ramps(c, airport.frame.transformers()[1])
     return out
@@ -1596,25 +1590,6 @@ def _ramps(c, to_ll) -> list[dict]:
                                     for x, y, z in r.stations],
                     "ring_ll": [[round(v, 8) for v in to_ll(x, y)] for x, y in r.ring]})
     return out
-
-
-def _member_feet(planar: PlanarMap, law: Law, c, to_ll) -> dict[str, list]:
-    """A visible cut's ``ledge_pins`` and ``member_feet`` in lat / lon
-    (:func:`channel_facilities`): a ledge foot whose nearest pin took no row
-    (``constraints/channel.ledge_pin_vertices``) is published ``unmet``."""
-    from ..constraints.channel import ledge_pin_vertices
-    met = {k for k, _z in ledge_pin_vertices(planar, law, c).values()}
-    pins = list(c.ledge_pins)
-    feet = []
-    for x, y, yy, pid, kind in c.member_feet:
-        if kind == "ledge" and pins:
-            k = min(range(len(pins)), key=lambda i: math.hypot(pins[i][0] - x, pins[i][1] - y))
-            kind = kind if k in met else "unmet"
-        la, lo = to_ll(x, y)
-        feet.append([round(la, 8), round(lo, 8), round(float(yy), 3), pid, kind])
-    return {"ledge_pins": [[*(round(v, 8) for v in to_ll(x, y)), round(float(zz), 3)]
-                           for x, y, zz in pins],
-            "member_feet": feet}
 
 
 def object_cuts(planar: PlanarMap, airport: Airport) -> list[dict[str, _t.Any]]:

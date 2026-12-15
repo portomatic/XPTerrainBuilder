@@ -20,7 +20,7 @@ from ..model.structures import Deck
 from ..airport.dem import dem_z_at
 from .channel_geometry import _lidar_floor
 
-__all__ = ["channel_floor", "visible_rejoined", "DATUM_PACK", "DATUM_LIDAR", "DATUM_CLEARANCE"]
+__all__ = ["channel_floor", "DATUM_PACK", "DATUM_LIDAR", "DATUM_CLEARANCE"]
 
 #: §45 (3): the three floor DATUM sources, in the ruled precedence.
 DATUM_PACK = "pack"            # (i)   the pack's floor plates along the axis
@@ -28,20 +28,10 @@ DATUM_LIDAR = "lidar"          # (ii)  a CREDIBLE lidar inset's DTM floor
 DATUM_CLEARANCE = "clearance"  # (iii) deck top - bridge.clearance_m
 
 
-def visible_rejoined(airport: Airport, law: Law, axis_ln, axis_fn, visible
-                     ) -> tuple[tuple[float, float], ...]:
-    """A visible cut's floor profile with its ends rejoined to the road
-    running on (``planar/channel_depth.rejoin``, §45 (16))."""
-    from .channel_depth import rejoin
-    return rejoin(tuple(visible), axis_ln.length, lambda s: dem_z_at(airport, axis_fn(s)),
-                  law.tables.structures.tunnel.ramp_max_grade,
-                  law.tables.structures.channel.corridor_min_length_m)
-
-
 def channel_floor(airport: Airport, law: Law, cid: str, grp: _t.Sequence, axis_ln,
                   axis_fn, ss: list[float], decks: list[Deck], half: float,
                   objects: _t.Sequence, stats, packs: _t.Sequence[str] = (),
-                  lidar: bool = False, visible=None):
+                  lidar: bool = False):
     """§45 (3) THE FLOOR DATUM — precedence, then "Cut the road down".
 
     (i) the pack's floor plates along the axis; (ii) a CREDIBLE lidar
@@ -50,11 +40,8 @@ def channel_floor(airport: Airport, law: Law, cid: str, grp: _t.Sequence, axis_l
     the road's own longitudinal law clamped ≤ that datum and
     ≤ ``ramp_max_grade``.  Returns ``(profile, datum, wall shape, witness)``.
 
-    (i) READ OFF A VISIBLE CUT (owner RULINGS 2026-11-06d (6)): where a
-    hidden shell stood over the corridor, ``visible`` is the profile its
-    visible members' bottoms state along the axis
-    (``planar/channel_depth.VisibleFloor.profile``) and it IS the pack's floor — a
-    profile, never one flat datum, and never the hidden shell's faces.
+    A hidden shell standing in for a trench is no floor witness (owner
+    RULINGS 2026-12-12m (1)): it is dropped before the terrain is shaped.
 
     The clamp is stated as ``min over decks of (z_d + grade·|s − s_d|)``,
     which IS "≤ that datum and ≤ ramp_max_grade" written once: two decks
@@ -70,16 +57,6 @@ def channel_floor(airport: Airport, law: Law, cid: str, grp: _t.Sequence, axis_l
     good = [z for z in samples if not math.isnan(z)]
     crest_est = (sum(good) / len(good)) if good else float("nan")
 
-    if visible:
-        for c in grp:
-            c.witnesses.add("pack")
-        visible = visible_rejoined(airport, law, axis_ln, axis_fn, visible)
-        zs = [z for _s, z in visible]
-        stats.notes.append(f"{cid}: floor from the visible cut (§45 (3) (i), 2026-11-06d (6)) "
-                           f"— the bottoms of the pack's members lying on it, "
-                           f"{min(zs):.2f}..{max(zs):.2f} m over {len(visible)} station(s) "
-                           f"against a crest of {crest_est:.2f}")
-        return tuple(visible), DATUM_PACK, "face", "visible cut"
     # (i) THE PACK'S FLOOR PLATES — the SAME witness set the width (10)
     # (i) read, never a second read at a second radius
     packs = list(packs)

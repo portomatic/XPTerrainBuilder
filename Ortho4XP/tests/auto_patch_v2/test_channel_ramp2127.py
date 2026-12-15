@@ -10,7 +10,6 @@ import types
 import numpy as np
 from auto_patch_v2.geom import channel_declared as DCL
 from auto_patch_v2.planar import channel_ramp as CR
-from auto_patch_v2.planar.channel_depth import FLOOR, LEDGE
 from shapely.geometry import LineString
 from test_hanging_objects1298 import LAW
 
@@ -41,28 +40,14 @@ def _exit_road(i=-14, start=60.0):
     return _road(i, [(start, 0.0), (200.0, 0.0), (260.0, 60.0), (300.0, 160.0)])
 
 
-def _vis(feet_rows):
-    """A visible floor whose one station holds ``feet_rows`` ``(t, z, kind)``
-    of member 0 along the exit road's diagonal, 5 m off it on the outside."""
-    rows, kinds = [], []
-    u = np.array([60.0, 60.0]) / np.hypot(60.0, 60.0)
-    n = np.array([-u[1], u[0]])
-    for t, z, _k in feet_rows:
-        x, y = np.array([200.0, 0.0]) + u * t + n * 5.0
-        rows.append((x, 0.0, z, 0.0, x, y))
-        kinds.append(_k)
-    return types.SimpleNamespace(feet=[np.array(rows)], kinds=[np.array(kinds, dtype=object)],
-                                 level=np.array([FLOOR_Z]))
-
-
-def _ramps(*ways, vis=None):
+def _ramps(*ways):
     return CR.exit_ramps(_airport(*ways), LAW, "channel:0", AXIS, (0.0, 400.0), PROFILE,
-                         REGION, CREST, 6.0, vis)
+                         REGION, CREST, 6.0)
 
 
 def test_a_road_leaving_through_the_wall_climbs_at_the_road_ramp_law():
-    ramps, rows, notes = _ramps(_exit_road())
-    assert len(ramps) == 1 and not rows
+    ramps, notes = _ramps(_exit_road())
+    assert len(ramps) == 1
     r = ramps[0]
     assert r.source == "law" and r.ref == "channel_floor:0#r0"
     zs = [z for _x, _y, z in r.stations]
@@ -73,27 +58,15 @@ def test_a_road_leaving_through_the_wall_climbs_at_the_road_ramp_law():
     assert any("exit ramp" in n for n in notes)
 
 
-def test_a_member_foot_line_states_the_ramp():
-    feet = [(-30.0, 70.1, FLOOR), (-10.0, 70.3, FLOOR), (5.0, 71.2, LEDGE),
-            (15.0, 72.0, LEDGE), (25.0, 72.8, LEDGE)]
-    ramps, rows, _notes = _ramps(_exit_road(), vis=_vis(feet))
-    r = ramps[0]
-    assert r.source == "pack"
-    # from the last foot within visual_m of the floor (t -10) through the ledges
-    assert rows == frozenset({(0, 1), (0, 2), (0, 3), (0, 4)})
-    zs = [z for _x, _y, z in r.stations]
-    assert abs(zs[0] - 70.3) < 1e-6 and abs(zs[-1] - GROUND) < 0.1
-
-
 def test_a_short_run_on_the_floor_is_no_exit():
-    ramps, _rows, notes = _ramps(_exit_road(start=195.0))   # 47 m on the floor
+    ramps, notes = _ramps(_exit_road(start=195.0))   # 47 m on the floor
     assert ramps == () and any("no exit ramp" in n for n in notes)
 
 
 def test_the_ramp_is_a_part_of_the_floor_the_crest_takes_in():
     from auto_patch_v2.model.structures import Channel
     from auto_patch_v2.planar.channel_claims import channel_cells
-    ramps, _rows, _notes = _ramps(_exit_road())
+    ramps, _notes = _ramps(_exit_road())
     crest = CR.crest_with_ramps(CREST, ramps)
     c = Channel(id="channel:0", ways=(1,), axis=tuple(AXIS.coords), profile=PROFILE,
                 region=REGION, crest_ring=crest, floor_ref="channel_floor:0",
@@ -124,7 +97,7 @@ def test_a_road_that_ends_gets_a_ramp_that_meets_its_ground_before_it():
     end — MEASURED LGAV -1129: at 5 % it ran 7 m past the way's end and the
     unpinned top line stepped 1.56 m."""
     short = _road(-1129, [(60.0, 0.0), (200.0, 0.0), (260.0, 60.0), (290.0, 100.0)])
-    ramps, _rows, _notes = _ramps(short)
+    ramps, _notes = _ramps(short)
     st = np.array(ramps[0].stations)
     assert abs(st[-1, 2] - GROUND) < 0.1
     run = np.hypot(np.diff(st[:, 0]), np.diff(st[:, 1]))

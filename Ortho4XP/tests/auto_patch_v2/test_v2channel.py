@@ -1121,7 +1121,7 @@ def _ledge_world(pins):
     ns = types.SimpleNamespace
     from auto_patch_v2.model.structures import CREST_DESIGN
     c = ns(id="channel:0", crest=CREST_DESIGN, ways=(1,), axis=((0.0, 0.0), (100.0, 0.0)),
-           profile=((0.0, 70.0), (100.0, 70.0)), floor_z=lambda s: 70.0, ledge_pins=pins)
+           profile=((0.0, 70.0), (100.0, 70.0)), floor_z=lambda s: 70.0)
     verts = {0: (0.0, 5.0), 1: (100.0, 5.0), 2: (50.0, 10.0), 3: (60.0, 10.0)}
     planar = ns(channels=(c,), vertices={k: ns(xy=v) for k, v in verts.items()},
                 faces={"G": ns(role="apron"), "W": ns(role="retaining_wall"),
@@ -1132,27 +1132,20 @@ def _ledge_world(pins):
     return planar, vw, c
 
 
-def test_a_ledge_pin_holds_its_crest_vertex_unless_the_ground_shares_it(law, monkeypatch):
+def test_a_crest_vertex_takes_the_two_offsets_and_no_pin(law, monkeypatch):
+    # a hidden shell states no ledge (RULINGS 2026-12-12m (1)): the crest
+    # vertex takes the two Offsets to its governed cell
     from auto_patch_v2.constraints import channel as CC
     from auto_patch_v2.model.constraints import Offset, Pin
-    pins = ((50.0, 10.0, 72.5), (60.0, 10.0, 73.0))
-    planar, vw, _c = _ledge_world(pins)
+    planar, vw, _c = _ledge_world(())
     monkeypatch.setattr(CC, "view", lambda _p, _l: vw)
     monkeypatch.setattr(CC, "floor_faces_of",
                         lambda _p: {"channel:0": [type("F", (), {"id": "F"})]})
     monkeypatch.setattr(CC, "wall_faces_of", lambda _p: {"channel:0": [type("W", (), {"id": "W"})]})
     monkeypatch.setattr(CC, "nearest_vertex_of_containing_cell", lambda *_a: 9)
-    got = CC.ledge_pin_vertices(planar, law, planar.channels[0])
-    assert got == {2: (0, 72.5)}            # vertex 3 is the apron's: the cell governs
     rows = CC.channels(planar, law, None)
-    crest = [r for r in rows if getattr(r, "v", None) == 2 or getattr(r, "a", None) == 2]
-    assert [type(r) for r in crest] == [Pin] and crest[0].z == pytest.approx(72.5)
-    # no visible cut: the crest vertex takes the two Offsets, exactly as before
-    planar2, vw2, _c2 = _ledge_world(())
-    monkeypatch.setattr(CC, "view", lambda _p, _l: vw2)
-    rows2 = CC.channels(planar2, law, None)
-    assert sum(isinstance(r, Offset) for r in rows2) == 2
-    assert not any(isinstance(r, Pin) and r.v == 2 for r in rows2)
+    assert sum(isinstance(r, Offset) for r in rows) == 2
+    assert not any(isinstance(r, Pin) and r.v == 2 for r in rows)
 
 
 def test_the_census_judges_a_ledge_crest_against_its_pin():

@@ -836,14 +836,6 @@ class Channel:
     region_ll: tuple[tuple[float, float], ...] = ()
     profile_ll: tuple[tuple[float, float, float], ...] = ()
     notes: tuple[str, ...] = ()
-    #: spec object-gate-member-floors §4.3 (a visible cut's channel only):
-    #: ``(x, y, z)`` where the crest runs through a LEDGE member's foot —
-    #: the crest vertex there is PINNED at the foot (``constraints/channel``)
-    #: — and ``(x, y, authored y, placement id, kind)`` per member foot, per
-    #: side and station (``planar/channel_depth.VisibleFloor.sides``; the drawn
-    #: gate's FEET row)
-    ledge_pins: tuple[tuple[float, float, float], ...] = ()
-    member_feet: tuple[tuple[float, float, float, str, str], ...] = ()
     #: #2127 R3: the exit ramps, parts of the floor (:class:`ChannelRamp`)
     ramps: tuple[ChannelRamp, ...] = ()
 
