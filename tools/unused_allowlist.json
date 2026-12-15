@@ -635,24 +635,9 @@
   "reason": "the water map record rasterise_water returns (Airport.water); unit_underside, underside_levels and model/airport read its fields by annotation and attribute only"
  },
  {
-  "path": "Ortho4XP/src/auto_patch_v2/classify/group_pad_mint.py",
-  "name": "group_pad_pieces",
-  "reason": "G3b pad pieces (spec beta12-g3-review-20261208 \u00a74, frozen API: keeps its signature); late_group_pads reads it in-module, test_group_pad_mint pins it"
- },
- {
   "path": "Ortho4XP/src/auto_patch_v2/constraints/group_publish.py",
   "name": "seat_before_pads",
   "reason": "the contacts rule read blind to the G3b pads (spec beta12-g3-review-20261208 \u00a74 R3, frozen API); resolve calls it in-module, test_group_pad_stage pins it"
- },
- {
-  "path": "Ortho4XP/src/auto_patch_v2/pipeline/group_pad_stage.py",
-  "name": "group_pad_cut",
-  "reason": "G3b last stage, R2 the cut against the final map (spec beta12-g3-review-20261208 \u00a74, frozen API); run_group_pads calls it in-module, test_group_pad_stage pins it"
- },
- {
-  "path": "Ortho4XP/src/auto_patch_v2/pipeline/group_pad_stage.py",
-  "name": "group_pad_levels",
-  "reason": "G3b last stage, R3 the pads laid at their seats (spec beta12-g3-review-20261208 \u00a74, frozen API); run_group_pads calls it in-module, test_group_pad_stage pins it"
  },
  {
   "path": "Ortho4XP/src/O4_Machine_Shed.py",
