@@ -22,7 +22,7 @@ import typing as _t
 
 __all__ = ["CLASSES", "EXCEPTED", "RELATIONS", "WITNESSES", "Member", "Level",
            "Stretch", "DoorLine", "End", "Ends", "GroupRecord", "records_of",
-           "class_counts"]
+           "class_counts", "root_levels"]
 
 #: one class per group (§2.1); the first is the only one a group zero seats
 CLASSES = ("building", "long_connector", "free_line", "soft", "pit", "shell", "bridge",
@@ -261,6 +261,15 @@ class GroupRecord:
         """The group takes no group zero (:data:`EXCEPTED`)."""
         return self.cls in EXCEPTED
 
+    @property
+    def root_y(self) -> "float | None":
+        """The y of its root level where cells witness one (area over 0);
+        ``None`` for a nominal root (a group read by its contacts alone,
+        whose feet need not stand at its origin: MEASURED KATL g381, its
+        one contact 2.51 m up)."""
+        return next((float(lv.y) for lv in self.levels
+                     if lv.kind == "root" and lv.area_m2 > 0.0), None)
+
     def to_dict(self) -> dict:
         return {"gid": self.gid, "cls": self.cls, "pids": list(self.pids),
                 "rows": list(self.rows), "members": [m.to_dict() for m in self.members],
@@ -303,6 +312,13 @@ class GroupRecord:
                    None if d.get("frame_z") is None else float(d["frame_z"]),
                    None if d.get("base_y") is None else float(d["base_y"]),
                    None if d.get("aloft_m") is None else float(d["aloft_m"]))
+
+
+def root_levels(recs: _t.Iterable[GroupRecord]) -> dict[int, float]:
+    """``gid -> y`` of each record's witnessed root level
+    (:attr:`GroupRecord.root_y`): the level of its unwitnessed outline
+    additions (``constraints/group_pads``, ``planar/low_slices``)."""
+    return {int(r.gid): y for r in recs if (y := r.root_y) is not None}
 
 
 def records_of(plan: _t.Any) -> tuple[GroupRecord, ...]:

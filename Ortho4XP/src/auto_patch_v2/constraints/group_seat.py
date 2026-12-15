@@ -93,6 +93,7 @@ import numpy as np
 from ..geom import exact as _exact
 from ..law import Law
 from ..model.constraints import Linear, Source
+from ..model.group_record import root_levels
 from ..model.planar import PlanarMap
 from .group_pads import FEET_M, LEVEL_DZ
 
@@ -495,13 +496,6 @@ def _record_maps(airport: _t.Any, recs: _t.Sequence[_t.Any]
     return cells, stations, groups
 
 
-def _root_levels(recs: _t.Sequence[_t.Any]) -> dict[int, float]:
-    """``gid -> y`` of each record's root level (``group_pads``: the level
-    of its unwitnessed outline additions)."""
-    return {int(r.gid): float(lv.y) for r in recs for lv in (r.levels or ())
-            if lv.kind == "root"}
-
-
 def seat_groups(planar: PlanarMap, law: Law, airport: _t.Any,
                 levels: _t.Mapping[int, float], out_rep: "dict | None" = None
                 ) -> list[GroupSeat]:
@@ -532,7 +526,7 @@ def seat_groups(planar: PlanarMap, law: Law, airport: _t.Any,
     iso = [r for r in recs if r.cls == "isolated"]
     skip = frozenset(r.gid for r in recs if r.excepted)
     cells, stations, groups = _record_maps(airport, seat)
-    pads = owned_pads(planar, law, airport, groups, skip, cells, _root_levels(seat)) \
+    pads = owned_pads(planar, law, airport, groups, skip, cells, root_levels(seat)) \
         if cells else {}
     held_d = _held(planar, law, levels)
     surf = _Surface(planar, law, airport, levels)

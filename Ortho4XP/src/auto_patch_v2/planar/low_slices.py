@@ -336,12 +336,6 @@ def _join_additions(roots: dict, keys: list, full: list, owners: list,
     return n
 
 
-def _record_roots(airport: _t.Any) -> dict[int, float]:
-    """``gid -> y`` of each group record's root level."""
-    return {int(r.gid): float(lv.y) for r in getattr(airport, "group_records", None) or ()
-            for lv in (r.levels or ()) if lv.kind == "root"}
-
-
 def slice_pads(out: list, air_polys: _t.Sequence, airport: _t.Any, law: _t.Any,
                grid: float, counts: dict, *, reg: Registries, seat: _t.Any,
                ground: _t.Sequence = (), adds: _t.Collection[str] = ()) -> list:
@@ -390,7 +384,8 @@ def slice_pads(out: list, air_polys: _t.Sequence, airport: _t.Any, law: _t.Any,
         keys = sorted(roots)
         full = _full(keys)
         over, owners = _owners(full, contacts)
-    rooty = _record_roots(airport) if adds else {}
+    from ..model.group_record import root_levels
+    rooty = root_levels(getattr(airport, "group_records", None) or ()) if adds else {}
     pl = law.tables.structures.placement
     split = float(pl.floor_split_m)
     slope = float(law.tables.emit.within_shape.pad_slope_max)

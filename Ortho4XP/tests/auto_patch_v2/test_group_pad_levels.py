@@ -239,3 +239,18 @@ def test_g2_an_addition_left_to_stage_2_rides_its_groups_pad():
     # an addition sharing nothing with its group rides nothing
     lone = gs.GroupSeat(5, 100.0, "airside", (1,), ((9, "building2", 0.0),), adds=(9,))
     assert gs._addition_ties(pm, [lone], {5: [(9, "riser")]}, set(), {3, 4}, set()) == {}
+
+
+def test_g2_a_nominal_root_gives_an_addition_no_level():
+    # a root no cell witnesses (area 0: the group read by its contacts
+    # alone) is no level for its additions (KATL g381: one contact 2.51 m up)
+    from types import SimpleNamespace as NS
+
+    from auto_patch_v2.model.group_record import GroupRecord, root_levels
+    lv = lambda k, y, a: NS(kind=k, y=y, area_m2=a)        # noqa: E731
+    rec = lambda g, *ls: NS(gid=g, levels=list(ls))         # noqa: E731
+    recs = [rec(1, lv("root", 0.0, 0.0), lv("lower", -3.0, 900.0)),
+            rec(2, lv("lower", -4.0, 50.0), lv("root", -1.5, 600.0))]
+    for r in recs:
+        r.root_y = GroupRecord.root_y.fget(r)
+    assert root_levels(recs) == {2: -1.5}
