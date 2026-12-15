@@ -199,6 +199,7 @@ CODE_MODULES: dict[str, tuple[str, ...]] = {
         "auto_patch_v2.airport.outline_decks",
         "auto_patch_v2.airport.outline_groups",
         "auto_patch_v2.airport.outline_links",
+        "auto_patch_v2.airport.outline_support",
         "auto_patch_v2.airport.outline_nodes",
         "auto_patch_v2.airport.trench_bands",
         "auto_patch_v2.airport.deck_profile",
@@ -544,6 +545,7 @@ CODE_MODULES: dict[str, tuple[str, ...]] = {
         "auto_patch_v2.airport.outline_decks",
         "auto_patch_v2.airport.outline_groups",
         "auto_patch_v2.airport.outline_links",
+        "auto_patch_v2.airport.outline_support",
         "auto_patch_v2.airport.outline_nodes",
         "auto_patch_v2.airport.trench_bands",
         "auto_patch_v2.airport.deck_profile",
@@ -1101,6 +1103,7 @@ CODE_MODULES: dict[str, tuple[str, ...]] = {
         "auto_patch_v2.airport.outline_decks",
         "auto_patch_v2.airport.outline_groups",
         "auto_patch_v2.airport.outline_links",
+        "auto_patch_v2.airport.outline_support",
         "auto_patch_v2.airport.outline_nodes",
         "auto_patch_v2.airport.trench_bands",
         "auto_patch_v2.airport.deck_profile",
@@ -1352,6 +1355,7 @@ CODE_MODULES: dict[str, tuple[str, ...]] = {
         "auto_patch_v2.airport.outline_decks",
         "auto_patch_v2.airport.outline_groups",
         "auto_patch_v2.airport.outline_links",
+        "auto_patch_v2.airport.outline_support",
         "auto_patch_v2.airport.outline_nodes",
         "auto_patch_v2.airport.trench_bands",
         "auto_patch_v2.airport.deck_profile",
@@ -1676,6 +1680,7 @@ CODE_MODULES: dict[str, tuple[str, ...]] = {
         "auto_patch_v2.airport.outline_decks",
         "auto_patch_v2.airport.outline_groups",
         "auto_patch_v2.airport.outline_links",
+        "auto_patch_v2.airport.outline_support",
         "auto_patch_v2.airport.outline_nodes",
         "auto_patch_v2.airport.trench_bands",
         "auto_patch_v2.airport.deck_profile",
@@ -2754,7 +2759,7 @@ CODE_MODULES["constraints.assembly"] = _mods("""
     airport.placement_family airport.placement_file airport.placement_geom
     airport.floor_split
     airport.outline_decks airport.outline_groups airport.outline_links
-    airport.outline_nodes
+    airport.outline_nodes airport.outline_support
     airport.placement_leaves airport.placement_motion
     airport.placement_plan
     airport.airside_deck_seat airport.airside_group_seat airport.cut_deck_seat
@@ -2927,7 +2932,7 @@ CODE_MODULES["jetway_strip"] = _mods("""
     airport.placement_cut airport.placement_deck airport.placement_family
     airport.floor_split
     airport.outline_decks airport.outline_groups airport.outline_links
-    airport.outline_nodes
+    airport.outline_nodes airport.outline_support
     airport.placement_file airport.placement_geom airport.placement_leaves
     airport.placement_motion airport.placement_plan
     airport.airside_deck_seat airport.airside_group_seat airport.cut_deck_seat
@@ -3062,7 +3067,7 @@ CODE_MODULES["solve"] = _mods("""
     airport.placement_cut airport.placement_deck airport.placement_family
     airport.floor_split
     airport.outline_decks airport.outline_groups airport.outline_links
-    airport.outline_nodes
+    airport.outline_nodes airport.outline_support
     airport.placement_file airport.placement_geom airport.placement_leaves
     airport.placement_motion airport.placement_plan
     airport.airside_deck_seat airport.airside_group_seat airport.cut_deck_seat
@@ -3303,7 +3308,7 @@ CODE_MODULES["late_cut"] = CODE_MODULES["late_solve"] = _mods("""
     airport.placement_cut airport.placement_deck airport.placement_family
     airport.floor_split
     airport.outline_decks airport.outline_groups airport.outline_links
-    airport.outline_nodes
+    airport.outline_nodes airport.outline_support
     airport.placement_file airport.placement_geom airport.placement_leaves
     airport.placement_motion airport.placement_plan
     airport.airside_deck_seat airport.airside_group_seat airport.cut_deck_seat
@@ -3564,7 +3569,7 @@ CODE_MODULES["emit"] = _mods("""
     airport.placement_family airport.placement_file airport.placement_geom
     airport.floor_split
     airport.outline_decks airport.outline_groups airport.outline_links
-    airport.outline_nodes
+    airport.outline_nodes airport.outline_support
     airport.placement_leaves airport.placement_motion
     airport.placement_plan
     airport.airside_deck_seat airport.airside_group_seat airport.cut_deck_seat
@@ -3770,7 +3775,7 @@ CODE_MODULES["verify"] = _mods("""
     airport.placement_family airport.placement_file airport.placement_geom
     airport.floor_split
     airport.outline_decks airport.outline_groups airport.outline_links
-    airport.outline_nodes
+    airport.outline_nodes airport.outline_support
     airport.placement_leaves airport.placement_motion
     airport.placement_plan
     airport.airside_deck_seat airport.airside_group_seat airport.cut_deck_seat
@@ -4325,6 +4330,7 @@ for _stage, _mods_of in list(CODE_MODULES.items()):
                                                     "airport.outline_decks airport.outline_groups "
                                                     "airport.outline_links "
                                                     "airport.outline_nodes airport.agp_pieces "
+                                                    "airport.outline_support "
                                                     "law.outline_groups_schema")}))
 # #2324 (RULINGS 2026-11-29a/c): the helicopter apron (constraints/helipad_apron)
 # is read by the airside frames, so every stage that reaches them keys on it and
