@@ -246,7 +246,8 @@ class GradedFaces:
         samples are one run: ``{ref, at, length_m, step_m, worst_m, role,
         shoulder}`` -- its midpoint, its length, the median and the worst
         level difference pad - airside across the band, the role of the
-        airside face most of it faces and whether that is a shoulder.
+        airside face most of it faces and whether it faces a shoulder (a
+        face whose role, ref or kind names one).
         Longest first."""
         air = [j for j, c in enumerate(self.cls) if c == "airside"]
         if not air:
@@ -295,12 +296,14 @@ class GradedFaces:
         for _p, _s, d, o in run:
             roles[self.faces[o]["role"]] = roles.get(self.faces[o]["role"], 0.0) + d
         role = max(roles, key=roles.get)
+        sh = any("shoulder" in " ".join(str(self.faces[o].get(k) or "") for k in
+                                        ("role", "ref", "kind")) for _p, _s, _d, o in run)
         return {"ref": str(self.faces[i]["ref"]).split("#", 1)[0],
                 "at": self.ll(run[len(run) // 2][0]),
                 "length_m": round(float(sum(d for _p, _s, d, _o in run)), 1),
                 "step_m": round(float(np.median(steps)), 2),
                 "worst_m": round(float(steps[np.abs(steps).argmax()]), 2),
-                "role": role, "shoulder": "shoulder" in role}
+                "role": role, "shoulder": sh}
 
     def _worst(self, i: int, j: int, zone):
         """``(step, run, xy, z_i, z_j)``: the worst of face ``i``'s rim

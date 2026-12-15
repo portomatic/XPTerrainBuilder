@@ -25,9 +25,9 @@ spec ``group-pads-architecture-review-20261215`` G2) never reads a
 neighbour: unwitnessed, it stands at its group's ROOT level (the record's
 ``root`` level on the ground line, ``root``) -- the rule the last-stage
 group pad has (``classify/group_pad_mint``), never the tread plurality of
-cells a storey up nor the level of a pad across the group.  Two pads of one group sharing a vertex are ONE
-level (the one with more evidence; listed ``no_riser``): a riser between
-them is B2's.  A registered level reads its ``y`` as
+cells a storey up nor the level of a pad across the group.  Two pads of one
+group sharing a vertex are ONE level (the one with more evidence; listed
+``no_riser``): a riser between them is B2's.  A registered level reads its ``y`` as
 ``platform.landing_rows`` holds it: a lower level its block's ``y_k`` +
 ``y_lo``; an upper level or a ramp landing its block's ``y_k`` + ``y``."""
 from __future__ import annotations

@@ -136,7 +136,8 @@ def main(argv=None) -> int:
         with open(os.path.join(d, name), encoding="utf-8") as fh:
             return json.load(fh)
     graded = os.path.join(a.dir, f"{a.icao}.graded.json")
-    got = pad_levels(load(a.dir, f"o4_v2_rebake_{a.icao}.json"), load(a.dir, f"{a.icao}.graded.json"),
+    got = pad_levels(load(a.dir, f"o4_v2_rebake_{a.icao}.json"),
+                     load(a.dir, f"{a.icao}.graded.json"),
                      load(a.against, f"{a.icao}.graded.json") if a.against else None)
     lines = level_text(got, a.top)
     if a.standoff:
