@@ -140,7 +140,11 @@ def span_footprints(airport: _t.Any, law: _t.Any) -> list:
             # the deck: the component's cells under its carried road (a
             # terminal's upper level the deck lands on is no span)
             at = (own == c) & road
-            out.append(unary_union(shapely.box(e[at] - h, n[at] - h, e[at] + h, n[at] + h)))
+            # the cells' staircase smoothed to the deck's edge (MEASURED
+            # LGAV: the raw cell union left 1 m risers on the cut pad's rim,
+            # census within_shape building 75 -> 341)
+            got = unary_union(shapely.box(e[at] - h, n[at] - h, e[at] + h, n[at] + h))
+            out.append(got.simplify(2.0 * h, preserve_topology=True))
     return out
 
 
