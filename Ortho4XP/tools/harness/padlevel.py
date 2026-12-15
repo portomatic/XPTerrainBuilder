@@ -37,6 +37,12 @@ for _p in (os.path.join(os.path.dirname(_TOOLS), "src"), _TOOLS,
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+# The console is UTF-8 before anything prints (#171, #125): ONE derivation
+# site, ``src/O4_Console_Encoding.py``.  Twin: ``tests/test_console_encoding.py``.
+import O4_Console_Encoding as _o4console  # noqa: E402, I001
+
+_o4console.configure_console_streams()
+
 __all__ = ["BAR_M", "pad_levels", "level_text", "main"]
 
 #: a pad piece off ``z0 + y_k`` by more than this misses the row (m)

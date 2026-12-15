@@ -23,6 +23,13 @@ import sys
 
 import numpy as np
 
+# The console is UTF-8 before anything prints (#171, #125): ONE derivation
+# site, ``src/O4_Console_Encoding.py``.  Twin: ``tests/test_console_encoding.py``.
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
+import O4_Console_Encoding as _o4console  # noqa: E402, I001
+
+_o4console.configure_console_streams()
+
 DEFAULT_MAP = os.path.expanduser("~/X-Plane 12/Custom Scenery rename map 2026-12-14.tsv")
 ROOT = "/Custom Scenery/"
 
