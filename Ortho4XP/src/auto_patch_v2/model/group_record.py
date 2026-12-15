@@ -21,7 +21,7 @@ import dataclasses as _dc
 import typing as _t
 
 __all__ = ["CLASSES", "EXCEPTED", "RELATIONS", "WITNESSES", "Member", "Level",
-           "Stretch", "DoorLine", "End", "Ends", "GroupRecord", "records_of",
+           "Stretch", "DoorLine", "End", "Ends", "Piece", "GroupRecord", "records_of",
            "class_counts", "root_levels"]
 
 #: one class per group (§2.1); the first is the only one a group zero seats
@@ -106,6 +106,22 @@ class Level:
                    float(d["standing"]), float(d["inside"]), str(d["witness"]),
                    bool(d["accepted"]), str(d["why"]),
                    None if d.get("move_m") is None else float(d["move_m"]), _ll(d["at"]))
+
+
+@_dc.dataclass(frozen=True)
+class Piece:
+    """One piece of the group's ONE pad (``airport/group_pieces``; pads
+    review 2026-12-15 §4 stage 2): ``kind`` root | level | sheet, ``y`` the
+    ground its pad stands at (a sheet: its upper level's), ``y_floor`` the
+    lower level a sheet runs down to (``y`` otherwise), ``area_m2``, its
+    plan ``rings`` (lat/lon, exteriors and holes) and centre ``at``."""
+
+    kind: str
+    y: float
+    y_floor: float
+    area_m2: float
+    rings: tuple[tuple[LL, ...], ...]
+    at: LL
 
 
 @_dc.dataclass(frozen=True)
@@ -255,6 +271,9 @@ class GroupRecord:
     #: the door line's modal cells ``((e, n), ...)`` in the airport frame,
     #: where the seat reads the solved airside (§3.1; in memory only)
     door_xy: tuple = _dc.field(default=(), compare=False)
+    #: THE PIECE TABLE (:class:`Piece`, ``airport/group_pieces``): its one
+    #: pad's root, level and sheet pieces, read once (in memory only)
+    pieces: tuple = _dc.field(default=(), compare=False)
 
     @property
     def excepted(self) -> bool:

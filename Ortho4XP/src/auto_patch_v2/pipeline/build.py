@@ -470,6 +470,11 @@ def pack_stage(icao: str, airport, law: Law, inputs: Inputs, lrep,
     _say(f"  [floor-shade] {len(airport.floor_frame_ids)} frame row(s), "
          f"{0.0 if airport.floor_shade is None else airport.floor_shade.area:.0f} m2 "
          f"({time.perf_counter() - _t_fs:.1f} s)", out)
+    # RULINGS 2026-12-15f (2): the floorless ramps leave every pad
+    from ..planar.ramp_shade import attach_ramp_shade
+    airport, _n_rs = attach_ramp_shade(airport, pack_objects, ocache, law)
+    _say(f"  [ramp-shade] {_n_rs} floorless ramp(s), "
+         f"{0.0 if airport.ramp_shade is None else airport.ramp_shade.area:.0f} m2", out)
     # #2090 (RULINGS 2026-11-14f (1)): the routes around every pack deck,
     # wherever it stands — a deck past the feed box had no mapped route
     from ..airport.deck_routes import attach_deck_routes

@@ -144,13 +144,15 @@ def sheet_register(lands: dict, graded: _t.Sequence, key: str, tmpl: _t.Any, k0:
     regs: list = []
     for n, (p, L, S, E, SE) in enumerate(graded):
         ref = plane_ref(key, k0 + n)
+        base = p.y_join if p.y_floor is None else p.y_floor
         regs += [_dc.replace(tmpl, ref=ref + SHEET_SUFFIX, polygon=q) for g in (L, E)
-                 for q in _bands(g, p.grid, p.y_join, bar)]
+                 for q in _bands(g, p.grid, base, bar)]
         regs += [_dc.replace(tmpl, ref=ref + STRIP_SUFFIX, polygon=q) for g in (S, SE)
                  for q in nonempty_polygon_parts(g)]
         lands[ref] = {"block": key, "y": round(p.y_hi - y_root, 3), "deck": None,
                       "kind": SHEET_KIND, "source": SOURCE, "gid": int(gid),
                       "y_join": p.y_join, "y_lo": p.y_lo, "y_hi": p.y_hi, "y_root": y_root,
+                      "y_floor": p.y_floor,
                       "area_m2": round(float(L.area + E.area), 1),
                       "beyond_m2": round(float(E.area), 1), "read_m2": p.area_m2,
                       "grid": p.grid}

@@ -255,6 +255,25 @@ def _root_pieces(R, H) -> tuple[list, int]:
     return kept, len(parts) - len(kept)
 
 
+def _ramps(ramps: list, c: _t.Any, y0: float, kw: _t.Mapping, shade: _t.Any) -> list:
+    """The piece table's ramps cut with their lower levels
+    (``piece_lows.split_sheets``: ``(plan, upper, lower)`` over the pad's
+    level ``y0``) as graded levels ``(piece, L, S, E, SE)`` on the owner's
+    plan cells ``c`` (``sheet_level.plan_cells``)."""
+    import shapely
+
+    from ..airport.sheet_level import ramp_piece
+    out: list = []
+    if c is None:
+        return out
+    for part, up, lo in ramps:
+        ix = np.nonzero(shapely.contains_xy(part, c.e, c.n))[0]
+        p = ramp_piece(c, ix, y0 + up, y0 + lo, kw, shade)
+        if p is not None:
+            out.append((p, part, Polygon(), Polygon(), Polygon()))
+    return out
+
+
 def slice_pads(out: list, air_polys: _t.Sequence, airport: _t.Any, law: _t.Any,
                grid: float, counts: dict, *, reg: Registries, seat: _t.Any,
                ground: _t.Sequence = (), adds: _t.Collection[str] = ()) -> list:
@@ -319,11 +338,20 @@ def slice_pads(out: list, air_polys: _t.Sequence, airport: _t.Any, law: _t.Any,
     # its sloped ground lifted the roads beside it 5-9 m, lane lhecabis)
     from .sheet_cut import walled_gids
     _walled = walled_gids(airport, law)
-    plan = {g: c for g, c in plan_cells(airport, by_map).items()
-            if g in set(owners) and g in _walled}
+    every = plan_cells(airport, by_map)
+    plan = {g: c for g, c in every.items() if g in set(owners) and g in _walled}
     sheets = _Sheets(plan, full, [*(r.polygon for r in all_regs), *air_polys, *ground], owners,
                      sheet_law(law),
                      {g: s for g, s in shade_cells(airport, by_map).items() if g in plan})
+    # the PIECE TABLE (``planar/piece_lows``): the owner record's levels,
+    # what rides them and the ramps between them
+    from ..airport.underside_levels import LEVEL_MIN_M2
+    from .piece_lows import split_sheets, table_lows
+    recs = {int(r.gid): r for r in getattr(airport, "group_records", None) or ()}
+    to_xy = (airport.frame.entry()
+             if any(getattr(r, "pieces", ()) for r in recs.values()) else None)
+    skw = sheet_law(law)
+    shades = shade_cells(airport, by_map)
     done: dict[str, list] = {}
     made, refused, log = [], [], []
     pad_y: dict[int, tuple[int, float]] = {}       # gid -> (cells, root key's y0)
@@ -339,14 +367,20 @@ def slice_pads(out: list, air_polys: _t.Sequence, airport: _t.Any, law: _t.Any,
         alone = None if key not in adds else \
             pad_y[gid][1] if gid in pad_y else rooty.get(gid)    # G3: an addition
         lows = _under_root(lows, c, ix, P, split, storey, alone) if lows else []
+        cx = c.take(ix)
+        lows, area0 = table_lows(recs.get(gid), P, to_xy, lows, cx,
+                                 _root_level(c, ix, P, storey, alone),
+                                 lambda cells, cx=cx: _cell_area(cx, cells), split=split,
+                                 storey=storey, min_m2=LEVEL_MIN_M2)
         H, mine = P, []
         if lows:
-            area0 = {id(lv): _cell_area(c.take(ix), lv.cells) for lv in lows}
             H, mine = cut.root(key, roots[key], P, lows, area0, refused)
+        mine, ramps = split_sheets(mine)
         y0 = _root_level(c, ix, H, storey, alone)
         if key not in adds and len(ix) > pad_y.get(gid, (-1, 0.0))[0]:
             pad_y[gid] = (len(ix), y0)
         H, graded = sheets.cut(cut, i, key, roots[key], P, H, mine, gid, y0, refused)
+        graded = _ramps(ramps, every.get(gid), y0, skw, shades.get(gid)) + graded
         if not mine and not graded:
             continue
         made += mine
@@ -360,7 +394,8 @@ def slice_pads(out: list, air_polys: _t.Sequence, airport: _t.Any, law: _t.Any,
                 counts["low_level_root_crumbs"] = counts.get("low_level_root_crumbs", 0) + crumbs
         for n, (lv, L, S, E, SE) in enumerate(mine):
             ref = plane_ref(key, k0 + n)
-            y_lo = round(lv.y - y0, 3)
+            rel = getattr(lv, "rel", None)
+            y_lo = round(lv.y - y0, 3) if rel is None else rel
             regs += [_dc.replace(tmpl, ref=ref, polygon=q) for g in (L, E)
                      for q in nonempty_polygon_parts(g)]
             regs += [_dc.replace(tmpl, ref=ref + STRIP_SUFFIX, polygon=q) for g in (S, SE)

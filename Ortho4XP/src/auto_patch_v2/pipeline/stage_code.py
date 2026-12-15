@@ -4525,7 +4525,7 @@ for _stage, _mods_of in list(CODE_MODULES.items()):
     if "auto_patch_v2.planar.platform" in _mods_of:
         CODE_MODULES[_stage] = tuple(sorted({*CODE_MODULES[_stage], *_mods(
             "planar.low_slices airport.underside_levels airport.group_routing "
-            "geom.underside_map")}))
+            "geom.underside_map planar.piece_lows")}))
 CODE_MODULES["emit"] = tuple(sorted({*CODE_MODULES["emit"], *_mods("geom.water_line")}))
 # lb2s2c/d: the water-line levels (geom/water_line) the underside reader
 # takes, imported where the emit stage reaches it

@@ -92,12 +92,11 @@ def test_a_raised_part_over_an_apron_is_no_airside_contact():
     assert got[1] == "airside" and got[0] == pytest.approx(12.5 - 11.34)
 
 
-@pytest.mark.parametrize("cells,source", [(20, "ground"), (60, "airside")])
-def test_a_sliver_over_an_apron_is_an_overlap_not_a_contact(cells, source):
-    """Pads review 2026-12-15 §4 stage 1 (2): rule 3b seats a group on the
-    airside only with ``LEVEL_CELLS_MIN`` root-level stations there (OMDB:
-    all 7 airside seats were 2-20 station slivers, g1940 +20.1 m); fewer
-    is an overlap and the group keeps rule 3."""
+@pytest.mark.parametrize("cells", [1, 3, 60])
+def test_any_floor_station_on_an_apron_seats_the_group(cells):
+    """Owner 2026-12-15T22:25Z ("any building touching apron to be seated
+    at the apron level"), reverting stage 1's ``LEVEL_CELLS_MIN`` gate: one
+    root-level station on the airside seats the group there."""
     e = np.append(np.arange(cells, dtype=float) / 10.0, 50.0)
     n = np.zeros(cells + 1)
     h = np.zeros(cells + 1)
@@ -109,8 +108,47 @@ def test_a_sliver_over_an_apron_is_an_overlap_not_a_contact(cells, source):
     surf = SimpleNamespace(air=AIR, gs=GS, touching=touching,
                            airside_z=lambda x, y: 12.5, ground=lambda x, y: 3.4)
     got = gs._seat_of(surf, [(e, n, h)], [(e, n, h)], None, [], floor=0.0)
-    assert got[1] == source
-    assert got[0] == pytest.approx(12.5 if source == "airside" else 3.4)
+    assert got[1] == "airside" and got[0] == pytest.approx(12.5) and got[3] == cells
+
+
+def test_a_pier_foot_on_an_apron_is_no_floor_contact():
+    """Owner 2026-12-15T22:25Z: rule 3b reads the floor's stations on a
+    body neither raised nor carried over a storey (``outline_support``):
+    a deck's pier feet at the floor's level on an apron (OMDB g1940) do not
+    seat it; the same stations on a plain body do."""
+    e = np.append(np.arange(5, dtype=float), 50.0)
+    n = np.zeros(6)
+    h = np.zeros(6)
+    on_air = e < 10.0
+
+    def touching(x, y, kind):
+        return (on_air if kind is AIR else np.zeros(6, bool)), x, y
+    AIR, GS = np.array([True]), np.array([False])
+    surf = SimpleNamespace(air=AIR, gs=GS, touching=touching,
+                           airside_z=lambda x, y: 12.5, ground=lambda x, y: 3.4)
+    carried = lambda x, y: np.zeros(len(x), bool)       # noqa: E731
+    got = gs._seat_of(surf, [(e, n, h)], [(e, n, h)], None, [], floor=0.0, body=carried)
+    assert got[1] == "ground"
+    plain = lambda x, y: np.ones(len(x), bool)          # noqa: E731
+    got = gs._seat_of(surf, [(e, n, h)], [(e, n, h)], None, [], floor=0.0, body=plain)
+    assert got[1] == "airside"
+
+
+def test_the_floor_body_reads_the_outline_support():
+    """``_floor_body``: raised or carried over a storey, or a hanging line,
+    is no floor body (``outline_support.reader``, the link test's reading)."""
+    from auto_patch_v2.airport.outline_groups import Grid
+    from auto_patch_v2.airport.outline_decks import _key
+    g = Grid(x0=0.0, y1=100.0, cell=1.0, pool=1, level=0)
+    keys = np.sort(_key(np.array([10, 10, 10]), np.array([0, 1, 2])))
+    support = (keys, np.array([0.0, 5.0, 0.0]), np.array([0.0, 0.0, 9.0]),
+               np.array([], dtype=keys.dtype))
+    ap = SimpleNamespace(partition=SimpleNamespace(footprint=SimpleNamespace(
+        outline=SimpleNamespace(support=support, grid=g))))
+    on = gs._floor_body(ap, 3.0)
+    got = on(np.array([0.5, 1.5, 2.5, 3.5]), np.full(4, 89.5))
+    assert got.tolist() == [True, False, False, True]
+    assert gs._floor_body(SimpleNamespace(), 3.0) is None
 
 
 def test_held_pad_seats_first():

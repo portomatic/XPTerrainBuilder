@@ -55,7 +55,7 @@ from ..model.planar import SHEET_KIND
 from .underside_levels import LEVEL_DZ, _Contacts, _flat, _lowest, _shift
 
 __all__ = ["SHEET_KIND", "SOURCE", "SheetGrid", "SheetPiece", "plan_cells",
-           "shade_cells", "sheet_pieces", "sheet_law"]
+           "shade_cells", "sheet_pieces", "ramp_piece", "sheet_law"]
 
 #: its ``source``
 SOURCE = "sheet"
@@ -102,6 +102,10 @@ class SheetPiece:
     y_hi: float
     y_join: float
     grid: SheetGrid
+    #: a RAMP's lower level (RULINGS 2026-12-15f (1), the piece table's
+    #: sheet): it runs from ``y_join`` (the upper) down to it; ``None``: a
+    #: sheet over its root
+    y_floor: "float | None" = None
 
 
 def _map_plan(m: _t.Any) -> "tuple[np.ndarray, ...] | None":
@@ -239,3 +243,24 @@ def sheet_pieces(c: _Contacts, ix: np.ndarray, y_join: float, kw: _t.Mapping,
                                                 / (float(kw["grade_max"]) * step))) + 1,
                                     shade)))
     return sorted(out, key=lambda p: -p.area_m2)
+
+
+def ramp_piece(c: _Contacts, ix: np.ndarray, y_join: float, y_floor: float, kw: _t.Mapping,
+               shade: "tuple[np.ndarray, np.ndarray] | None" = None) -> "SheetPiece | None":
+    """A FLOORED RAMP of the piece table (``airport/group_pieces`` rule 2;
+    RULINGS 2026-12-15f (1)) as a graded level: the plan cells ``ix`` of
+    ``c`` under its sheet piece, from its upper level ``y_join`` down to
+    ``y_floor``, its grid held as :func:`_grid` holds a sheet's; ``None``
+    with no cell."""
+    ix = np.asarray(ix, dtype=np.int64)
+    if not len(ix):
+        return None
+    step = float(np.max(c.step[ix]))
+    h = c.h[ix]
+    grade = float(kw["grade_max"])
+    margin = int(np.ceil(max(y_join - y_floor, 0.0) / (grade * step))) + 1
+    return SheetPiece(np.sort(ix), round(float((c.step[ix] ** 2).sum()), 1),
+                      round(float(np.median(h)), 3), round(float(h.min()), 3),
+                      round(float(h.max()), 3), round(float(y_join), 3),
+                      _grid(c.e[ix], c.n[ix], h, step, grade, margin, shade),
+                      round(float(y_floor), 3))

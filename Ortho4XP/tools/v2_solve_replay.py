@@ -723,6 +723,10 @@ def capture(icao: str, out: Path | None, mod_cache_root: str | None = None,
     from auto_patch_v2.airport.entrance_shade import attach_entrance_shade
     airport = attach_entrance_shade(airport, pack_objects, ocache, law, _epins)   # #1747
     airport = _floor_shade(icao, airport, pack_objects, ocache, law)
+    from auto_patch_v2.planar.ramp_shade import attach_ramp_shade
+    airport, _n_rs = attach_ramp_shade(airport, pack_objects, ocache, law)  # 12-15f (2)
+    print(f"[{icao}] [ramp-shade] {_n_rs} floorless ramp(s), "
+          f"{0.0 if airport.ramp_shade is None else airport.ramp_shade.area:.0f} m2")
     from auto_patch_v2.airport.deck_routes import attach_deck_routes
     airport, _dr_notes = attach_deck_routes(airport, pack_objects, inputs.osm_root, law,
                                             inputs.radius_deg)        # #2090
@@ -2086,7 +2090,8 @@ def stage1_diff(a: Path, b: Path, movers: Path | None, json_out: Path | None,
     return 0
 
 
-def pad_read(icao: str, pm, law, airport, sites: list[tuple[float, float]]) -> dict:
+def pad_read(icao: str, pm, law, airport, sites: list[tuple[float, float]],
+             cells=()) -> dict:
     """THE PAD READ of a re-run arrangement (lane ``spjcpads``, issues #3 /
     #4, RULINGS 2026-09-23a): what the planar stage made of the building
     pads, read off the MAP (not the mint) so it is what the solve sees.
@@ -2179,6 +2184,59 @@ def pad_read(icao: str, pm, law, airport, sites: list[tuple[float, float]]) -> d
             print(f"[{icao}] PAD READ site {lat},{lon}: {row}")
         if not hit:
             print(f"[{icao}] PAD READ site {lat},{lon}: no face")
+        near = sorted((round(g.distance(P), 1), str(pm.faces[fid].ref), round(g.area, 1))
+                      for fid, g in polys.items()
+                      if pm.faces[fid].role == "building" and g.distance(P) <= 60.0)
+        for d, ref, a in near[:24]:
+            print(f"[{icao}] PAD READ site {lat},{lon}: {d:5.1f} m {ref} {a:,.1f} m2")
+    # the site group's PIECE TABLE (pads review 2026-12-15 §4 stage 2) and
+    # the faces each piece lies under
+    for ln in site_seat_lines(airport, law, None, sites):
+        print(f"[{icao}] PAD READ {ln}")
+    for ln in piece_face_lines(pm, polys, airport, sites, cells):
+        print(f"[{icao}] PAD READ {ln}")
+    return out
+
+
+def piece_face_lines(pm, polys: dict, airport, sites, cells=()) -> list[str]:
+    """Per level / sheet piece of a group within 60 m of a ``--site``: the
+    face refs it lies under (m2 by ref and role) -- where the piece table's
+    plan went in the arrangement -- and the classified pads (``cells``)."""
+    from collections import defaultdict
+
+    from shapely.geometry import Point, Polygon
+    from shapely.ops import unary_union
+    from shapely.strtree import STRtree
+    to_xy = airport.frame.entry()
+    fids = list(polys)
+    tree = STRtree([polys[f] for f in fids])
+    out = []
+    for rec in getattr(airport, "group_records", None) or ():
+        for p in getattr(rec, "pieces", ()) or ():
+            if p.kind == "root":
+                continue
+            P = unary_union([Polygon([to_xy(lo, la) for la, lo in r]).buffer(0)
+                             for r in p.rings if len(r) >= 3])
+            if not any(P.distance(Point(to_xy(lon, lat))) <= 60.0 for lat, lon in sites):
+                continue
+            by = defaultdict(float)
+            for k in tree.query(P, predicate="intersects"):
+                f = pm.faces[fids[int(k)]]
+                by[(f.role, str(f.ref))] += polys[fids[int(k)]].intersection(P).area
+            top = sorted(by.items(), key=lambda kv: -kv[1])[:8]
+            free = P.area - sum(by.values())
+            out.append(f"g{rec.gid} {p.kind} y {p.y:+.3f} {P.area:,.0f} m2 under: " + ", ".join(
+                f"{r}:{ref} {a:,.0f}" for (r, ref), a in top) + f"; under no face {free:,.0f}")
+            cby = defaultdict(float)
+            for cc in cells or ():
+                ref = str(getattr(cc, "ref", "")) or str(getattr(cc, "role", "?"))
+                q = Polygon(cc.ring, getattr(cc, "holes", None) or None).buffer(0)
+                if q.intersects(P):
+                    cby[ref] += q.intersection(P).area
+            if cby:
+                out.append(f"g{rec.gid} {p.kind} y {p.y:+.3f} classified cells under it: "
+                           + ", ".join(f"{r} {a:,.0f}" for r, a in
+                                       sorted(cby.items(), key=lambda kv: -kv[1])[:10]))
     return out
 
 
@@ -2395,6 +2453,10 @@ def site_seat_lines(airport, law, seats, sites) -> list[str]:
             f"seat {st['source']} z0 {st['z0']} stations {st.get('stations')} "
             f"parts {len(st.get('pids') or ())}" if st else "no seat")
             + f"; root y {getattr(rec, 'root_y', None)}; pier share {share}")
+        lines += [f"  g{hit} piece {p.kind} y {p.y:+.3f}"
+                  + (f"..{p.y_floor:+.3f}" if p.y_floor != p.y else "")
+                  + f" {p.area_m2:,.0f} m2 at {p.at[0]:.6f},{p.at[1]:.6f}"
+                  for p in getattr(rec, "pieces", ()) or ()]
     return lines
 
 
@@ -2808,7 +2870,7 @@ def replay_problem(pkl: Path, resume: str, drop: list[str],
             road_pref, _r, _p = preferred_road_z(airport, pm, law, inputs.road_grade_limit,
                                                  inputs.lane_width_m)
             pm = _dc.replace(pm, preferred_z=road_pref)
-            _pr = pad_read(icao, pm, law, airport, sites or [])
+            _pr = pad_read(icao, pm, law, airport, sites or [], cl.cells)
             if shape_dump is not None:
                 # THE SHAPE READ (#100 round 4): every labelled vertex's shape by
                 # canonical lat/lon, so two arms diff the 08k labelling BY IDENTITY
