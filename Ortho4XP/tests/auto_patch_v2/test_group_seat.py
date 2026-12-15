@@ -51,14 +51,20 @@ def test_a_contact_on_the_airside_seats_a_padded_group_and_its_pad_never_reseats
     h = np.array([0.2, 0.2, 0.2, 0.0])
     on_air = e < 10.0
 
+    on_gs = np.zeros(4, bool)
+
     def touching(x, y, kind):
-        return (on_air if kind is AIR else np.zeros(len(x), bool)), x, y
+        return (on_air if kind is AIR else on_gs), x, y
     AIR, GS = np.array([True]), np.array([False])
     surf = SimpleNamespace(air=AIR, gs=GS, touching=touching,
                            airside_z=lambda x, y: 12.5, ground=lambda x, y: 3.4)
     got = gs._seat_of(surf, [(e, n, h)], [(e, n, h)], None, [])
     assert got[1] == "airside" and got[0] == pytest.approx(12.3) and got[3] == 3
     assert "airside" not in gs.FREE                   # its pads are pinned to it
+    on_gs[3] = True                                   # a groundside contact reads first
+    got = gs._seat_of(surf, [(e, n, h)], [(e, n, h)], None, [])
+    assert got[1] == "groundside" and got[0] == pytest.approx(3.4)
+    on_gs[:] = False
     on_air[:] = False                                 # nothing on the airside: the DEM
     got = gs._seat_of(surf, [(e, n, h)], [(e, n, h)], None, [])
     assert got[1] == "ground" and got[0] == pytest.approx(3.2)
