@@ -162,17 +162,18 @@ def test_t6_a_gap_cell_inside_an_outline_is_absorbed_and_an_apron_piece_listed(
     from auto_patch_v2.geom.outline_pads import GroupOutline
     from auto_patch_v2.model.outline_pad import OUTLINE_PAD_KEY
     # one group outline 0..100 x 0..100: its addition holds the west half;
-    # a gap piece and an apron-origin piece stand in the east half, a lot
-    # outside the outline, and a taxiway 300 m off
+    # a gap piece, a road of its own and an apron-origin piece stand in
+    # the east half, a lot outside the outline, and a taxiway 300 m off
     monkeypatch.setattr(oc, "_outlines", lambda _a: [
         (GroupOutline(7, (), ("c1",), "building"), box(0, 0, 100, 100))])
     cells = [_cell(0, "building", "building3", box(0, 0, 50, 100),
                    evidence={OUTLINE_PAD_KEY: 1.0}),
-             _cell(1, "groundside_pavement", "gap:4", box(55, 0, 100, 40)),
+             _cell(1, "groundside_pavement", "gap:4", box(55, 0, 70, 15)),
              _cell(2, "groundside_pavement", "pav9#beyond1", box(55, 60, 100, 100),
                    evidence={"road_beyond_page": "pav9"}),
              _cell(3, "parking_lot", "lot1", box(200, 0, 240, 40)),
-             _cell(4, "primary_parallel", "twy", box(400, 0, 420, 100), side="airside")]
+             _cell(4, "primary_parallel", "twy", box(400, 0, 420, 100), side="airside"),
+             _cell(5, "service_road", "small_roads:-1", box(55, 20, 100, 50))]
     stats: dict = {}
     out = oc.absorb_leftovers(cells, SimpleNamespace(), law, stats)
     by = {c.ref: c for c in out}
@@ -180,8 +181,11 @@ def test_t6_a_gap_cell_inside_an_outline_is_absorbed_and_an_apron_piece_listed(
     assert by["building3#1"].evidence[OUTLINE_PAD_KEY] == 1.0
     assert by["pav9#beyond1"].role == "groundside_pavement"     # listed, kept
     assert by["lot1"].role == "parking_lot"                     # outside: untouched
-    assert stats["outline_leftovers"]["absorbed"] == [1, 1800.0]
+    assert stats["outline_leftovers"]["absorbed"] == [1, 225.0]
     assert stats["outline_leftovers"]["apron"] == [1, 1800.0]
+    # a road over the least pad area keeps its own grade: listed
+    assert stats["outline_leftovers"]["through"] == [1, 1350.0]
+    assert by["small_roads:-1"].role == "service_road"
     # a leftover in the airside keep-off band is listed, never absorbed
     cells[4] = _cell(4, "primary_parallel", "twy", box(100.5, 0, 120, 100), side="airside")
     cells[1] = _cell(1, "groundside_pavement", "gap:4", box(97, 0, 100, 40))
@@ -190,9 +194,9 @@ def test_t6_a_gap_cell_inside_an_outline_is_absorbed_and_an_apron_piece_listed(
     assert stats["outline_leftovers"]["band"][0] == 1
     assert "gap:4" in {c.ref for c in out}
     # leftovers past the addition's own weight are listed (the census share)
-    cells[1] = _cell(1, "groundside_pavement", "gap:4", box(50, 0, 100, 100))
+    cells[1] = _cell(1, "groundside_pavement", "gap:4", box(55, 0, 70, 15))
     cells[4] = _cell(4, "primary_parallel", "twy", box(400, 0, 420, 100), side="airside")
-    cells[0] = _cell(0, "building", "building3", box(0, 0, 10, 100),
+    cells[0] = _cell(0, "building", "building3", box(0, 0, 2, 100),
                      evidence={OUTLINE_PAD_KEY: 1.0})
     stats = {}
     oc.absorb_leftovers(cells[:2], SimpleNamespace(), law, stats)
@@ -200,9 +204,9 @@ def test_t6_a_gap_cell_inside_an_outline_is_absorbed_and_an_apron_piece_listed(
 
 
 def test_t5_an_addition_stands_at_its_groups_root_over_its_pit(law, monkeypatch):
-    # G3: an addition is cut at its group's lower levels under the
-    # RECORD'S root (y 0), never at the plurality of its own cells (KATL
-    # g124446: -4, its -11 m pit read 7 m under it)
+    # G3: an addition is cut at its group's lower levels under its group's
+    # root (here no root pad: the record's, y 0), never at the plurality of
+    # its own cells (KATL g124446: -4, its -11 m pit read 7 m under it)
     from types import SimpleNamespace as NS
 
     from test_low_slices import _airport, _seat
