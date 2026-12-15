@@ -382,13 +382,15 @@ def _floor_door(door: tuple, rec: _t.Any, f: float) -> "tuple | None":
 
 
 def _seat_of(surf: _Surface, st: list, cs: list, door: "tuple | None", held: list,
-             paved: bool = False) -> "tuple | None":
+             paved: bool = False, floor: "float | None" = None) -> "tuple | None":
     """``(z0, rule, other witnesses, stations)`` of one group by the
     owner's order (module doc), or ``None`` with no ground under it.
     ``door``: :func:`_door_seat`'s; ``held``: ``[(D - y_k, cells)]`` of its
     held pads; ``paved``: groundside pavement ends on one of its pads (a
     shared vertex) or its perimeter has a pavement stretch, a groundside
-    contact the stations may not reach."""
+    contact the stations may not reach; ``floor``: the y of its root level
+    (``GroupRecord.root_y``; ``None``: its lowest station), the only
+    stations rule 3b reads."""
     held = sorted(held, key=lambda r: -r[1])
     if door is not None:
         return door[0], door[1], [(c, z) for z, c in held], door[2]
@@ -406,7 +408,13 @@ def _seat_of(surf: _Surface, st: list, cs: list, door: "tuple | None", held: lis
         # surface at publication).  Read AFTER the groundside contact: read
         # first, it pinned a pad welded to a sloping apron 1.1 m under its
         # weld (lonepad4 KATL replay: 22 relaxed pad rows)
+        # ... and only where its OWN floor meets the airside: a raised
+        # part over an apron is no contact (lonepad4 OMDB g1935: a rail
+        # deck 11.34 m over its zero hanging over an apron re-seated the
+        # group 12.18 m)
         hit, x, y = surf.touching(e, n, surf.air)
+        fl = float(np.min(h)) if floor is None else float(floor)
+        hit = hit & (np.abs(h - fl) <= LEVEL_DZ)
         got = _contact_seat(e, n, h, hit, x, y, surf.airside_z)
         if got is not None:
             return got[0], "airside", [(c, z) for c, z in got[2]], got[1]
@@ -598,7 +606,8 @@ def seat_groups(planar: PlanarMap, law: Law, airport: _t.Any,
             # rule 3: a group with pads stage 2 places (FREE), its estimate
             # the contact median as R2 read it, else the DEM's
             if gid in cells:
-                got = _seat_of(surf, stations[gid], cells[gid], None, [], paved)
+                got = _seat_of(surf, stations[gid], cells[gid], None, [], paved,
+                               rec.root_y)
             if got is None:
                 got = (_estimate(rec, surf, to_xy), "groundside" if paved else "ground", (), 0)
             if got[0] is None:

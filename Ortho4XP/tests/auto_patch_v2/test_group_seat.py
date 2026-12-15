@@ -70,6 +70,26 @@ def test_a_contact_on_the_airside_seats_a_padded_group_and_its_pad_never_reseats
     assert got[1] == "ground" and got[0] == pytest.approx(3.2)
 
 
+def test_a_raised_part_over_an_apron_is_no_airside_contact():
+    """lonepad5 fix 4 (b): only the group's OWN floor (its root level)
+    meeting the airside seats it; a deck hanging 11.34 m over an apron
+    (lonepad4 OMDB g1935, re-seated +12.18 m) is no contact."""
+    e = np.array([0.0, 1.0, 2.0, 50.0])
+    n = np.zeros(4)
+    h = np.array([11.34, 11.34, 11.34, 0.0])
+    on_air = e < 10.0
+
+    def touching(x, y, kind):
+        return (on_air if kind is AIR else np.zeros(4, bool)), x, y
+    AIR, GS = np.array([True]), np.array([False])
+    surf = SimpleNamespace(air=AIR, gs=GS, touching=touching,
+                           airside_z=lambda x, y: 12.5, ground=lambda x, y: 3.4)
+    got = gs._seat_of(surf, [(e, n, h)], [(e, n, h)], None, [], floor=0.0)
+    assert got[1] == "ground"
+    got = gs._seat_of(surf, [(e, n, h)], [(e, n, h)], None, [], floor=11.3)
+    assert got[1] == "airside" and got[0] == pytest.approx(12.5 - 11.34)
+
+
 def test_held_pad_seats_first():
     surf = SimpleNamespace()
     got = gs._seat_of(surf, [], [], None, [(18.7, 84), (15.0, 9)])

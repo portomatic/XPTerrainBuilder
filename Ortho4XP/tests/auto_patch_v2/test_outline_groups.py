@@ -236,7 +236,7 @@ def test_8_a_light_object_inside_an_outline_rides_it(tmp_path):
 
 def test_9_draped_hidden_and_empty_objects_are_no_node(tmp_path):
     (tmp_path / "empty.obj").write_text("I\n800\nOBJ\n\nPOINT_COUNTS 0 0 0 0\n",
-                                        encoding="utf-8")
+                                        encoding="utf-8", newline="\n")
     ap, units, _w, cache = _scene(tmp_path, [("a", [BLD], (), (0, 0)),
                                              ("b", [BLD], (), (12, 0))])
     rows = ap.dsf_objects + (DsfObject("dsf:obj9", "empty.obj", ap.dsf_objects[0].xy, 0.0,

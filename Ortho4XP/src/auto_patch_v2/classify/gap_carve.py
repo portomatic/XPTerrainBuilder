@@ -42,8 +42,10 @@ def carve_gap_pieces(cells: list, ribbons: list, law: Law, rules: Rules
     if not ribbons:
         return stats
     tree = STRtree(ribbons)
-    serial = 1 + max((int(c.ref.split(":")[1]) for c in cells if is_gap_ref(c.ref)),
-                     default=-1)
+    # a split piece keeps its serial before ``#`` (``gap:0#1``; OTHH capture
+    # on lonepad4 e86d2088c: ValueError)
+    serial = 1 + max((int(c.ref.split(":")[1].split("#")[0]) for c in cells
+                      if is_gap_ref(c.ref)), default=-1)
     out: list = []
     more: list = []
     for c in cells:

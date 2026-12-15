@@ -473,6 +473,36 @@ def _railing_points(nd: "_on._Nodes", k: int, comp: int) -> np.ndarray:
     return np.column_stack((e, n))
 
 
+def _hanging_cells(nd: "_on._Nodes", grid: Grid, hang: _t.Sequence[tuple],
+                   rows: np.ndarray, cols: np.ndarray
+                   ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """``(rows, cols, labels)``: the link-grid cells of each HANGING part
+    ``(placement, component, label)`` that rides a group, outside every
+    drawn group's cells (``rows``, ``cols``): its plan joins its group's
+    outline mask -- and so its pad -- and links nothing (owner
+    2026-12-15T13:15Z / RULINGS 2026-12-12m (2): the station's pad takes
+    its platforms)."""
+    from .outline_decks import _cells_of, _key, _rc
+    taken = set(_key(rows, cols).tolist())
+    keys, labs = [], []
+    for k, comp, lb in hang:
+        if k is None:
+            continue
+        pts = _railing_points(nd, k, comp)
+        if not len(pts):
+            continue
+        got = np.array([c for c in _cells_of(pts.reshape(-1, 6), grid).tolist()
+                        if c not in taken], np.int64)
+        keys.append(got)
+        labs.append(np.full(len(got), lb, np.int64))
+    if not keys:
+        return (np.zeros(0, np.int64),) * 3
+    kk, ll = np.concatenate(keys), np.concatenate(labs)
+    kk, i = np.unique(kk, return_index=True)
+    r, c = _rc(kk)
+    return r, c, ll[i]
+
+
 def _light_points(nd: "_on._Nodes", k: int) -> np.ndarray:
     """A light-only placement's anchor and light points (frame)."""
     from ..geom.place_matrix import place
@@ -621,8 +651,14 @@ def labels(airport: _t.Any, units: _t.Sequence[_t.Any], objects: _t.Sequence[_t.
             rcells.append((int(r[0]), int(c[0])))
     mlab = final[ras.lab]
     keep = np.isin(mlab, list(gid_of_lab))
+    hr, hc, hl = _hanging_cells(nd, grid, [(at.get(str(m.id)), int(p.comp), int(lab[i]))
+                                           for i, (p, m) in enumerate(zip(parts, owners,
+                                                                          strict=True))
+                                           if kind[i] == _on.HANGING and lab[i] > 0],
+                                ras.rows[keep], ras.cols[keep])
     masks = {gid_of_lab[int(lb)]: v for lb, v in masks_of(
-        ras.rows[keep], ras.cols[keep], mlab[keep]).items()}
+        np.concatenate((ras.rows[keep], hr)), np.concatenate((ras.cols[keep], hc)),
+        np.concatenate((mlab[keep], hl))).items()}
     area: dict[int, float] = {}
     for raw, fin in enumerate(final.tolist()):
         if raw and fin in gid_of_lab:

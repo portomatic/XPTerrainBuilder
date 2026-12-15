@@ -263,8 +263,15 @@ def _classes(airport: _t.Any, seat: _t.Any, members_of: _t.Mapping[int, list]) -
     for gid, mems in members_of.items():
         ids = {str(m.id) for m, _pids in mems}
         pids = [p for _m, ps in mems for p in ps]
+        # an ELEVATED STRUCTURE (lonepad5 fix 4 (a); OMDB's people-mover
+        # rail, owner 2026-12-15T13:40Z): every member a deck on piers
+        # (``Member.elevated_deck``, ``deck_signature.elevated_deck``'s pier
+        # test: its underside clears the ground, no floor at grade) is no
+        # pad group; the deck path seats it as a bridge's
         out[gid] = ("long_connector" if gid in seat.connectors else
-                    "bridge" if ids & bridge or all(id(m) in decks for m, _p in mems) else
+                    "bridge" if ids & bridge or all(id(m) in decks for m, _p in mems)
+                    or (mems and all(getattr(m, "elevated_deck", False) for m, _p in mems))
+                    else
                     "pit" if ids & pit or (frame and ids and ids <= frame) else
                     "shell" if pids and 2 * sum(p in adapted for p in pids) > len(pids) else
                     "soft" if gid in soft else "building")
