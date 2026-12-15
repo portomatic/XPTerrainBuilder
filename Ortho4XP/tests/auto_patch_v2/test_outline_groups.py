@@ -367,10 +367,10 @@ def test_a_sunk_link_is_a_trench_and_keeps_its_buildings_one_group(tmp_path):
     assert _cells(out, g[0]) < whole           # the trench's cells left the outline
 
 
-def test_a_line_hanging_under_its_ground_is_a_structure_part(tmp_path):
-    # a fence stands on its ground; a long thin slab hanging 8 m under its
-    # zero (a sunk station's platform) is a body of its group
-    slab = (10.0, 50.0, -8.0, -7.5, -5.05, -4.95)
+def test_a_line_hanging_under_its_ground_rides_the_group_it_stands_in(tmp_path):
+    # a fence stands on its ground; a line hanging 8 m under its zero (a
+    # sunk station's platform edge) is a member of the group it stands in
+    slab = (2.0, 8.0, -8.0, -7.5, -5.05, -4.95)
     ap, units, _w, cache = _scene(tmp_path, [("a", [BLD], (), (0, 0)),
                                              ("slab", [slab], (), (0, 0))])
     v, _ = _groups(ap, units, cache)
