@@ -320,38 +320,31 @@ def pack_stage(icao: str, airport, law: Law, inputs: Inputs, lrep,
         # import ``planar``.
         from ..planar.cluster import clusters as _derive_clusters
 
-        # unit-platform spec §2 (owner RULINGS 2026-09-28a (2)): THE ONE
-        # CONNECTOR VERDICT, derived on the DEM and STAMPED on the partition —
-        # ``plan_clusters`` reads it here and the rebake plan carries it to the
-        # object stage.  It reads the DEM, which the partition cache does not
-        # fingerprint, so it is derived fresh on every build and a cached
-        # cluster set derived under a different verdict is re-derived.
-        from ..planar.cluster import connector_verdicts as _cverdicts
+        # THE LINKS SPLIT THEIR GROUPS (RULINGS 2026-12-13a (3),
+        # ``airport/outline_groups.split_links``): a group whose buildings
+        # cannot share one height splits at its long thin link, and each cut
+        # link is THE ONE CONNECTOR VERDICT (unit-platform spec §2), stamped
+        # on the partition -- ``plan_clusters`` reads it here and the rebake
+        # plan carries it to the object stage.  It reads the DEM, which the
+        # partition cache does not fingerprint, so it is derived on every
+        # build from the cached labels; a cached cluster set derived under
+        # different verdicts is re-derived.
+        from ..airport.outline_groups import split_links as _split_links
         _t = time.perf_counter()
-        _pulse.tick("reading the connectors")
+        _pulse.tick("splitting the groups at their links")
         _stamped = getattr(_part, "connectors", None)
-        _verdicts = _cverdicts(_dc.replace(airport, partition=_dc.replace(
-            _part, connectors=None)), law, pool=_wpool)
+        _fv0 = getattr(_part, "footprint", None)
+        _fv1, _verdicts = (_split_links(airport, _fv0, law) if _fv0 is not None
+                           else (None, ()))
         _sub["connectors"] = time.perf_counter() - _t
         for _ln in _pcache.companion_notes():       # [topology] cache HIT|MISS
             _say("  " + _ln, out)
         if _cached_clusters is not None and _stamped != _verdicts:
             _cached_clusters = None
-        _part = _dc.replace(_part, connectors=_verdicts)
-        _say(f"  [connectors] {len(_verdicts)} connector(s): "
-             f"{sum(1 for v in _verdicts if v.solid)} SOLID, "
-             f"{sum(1 for v in _verdicts if not v.solid)} CUT", out)
-        # RULINGS 2026-12-08n (1): the groups joined on FULL geometry (thin,
-        # animated and below-grade components as bridges), once, before any
-        # reader of the groups (``airport/full_links``)
-        from ..airport import full_links as _flinks
-        _t = time.perf_counter()
-        _part, _fls = _flinks.stamp(_dc.replace(airport, partition=_part), law, ocache)
-        _sub["full_links"] = time.perf_counter() - _t
-        if _fls:
-            _say(f"  [full links] {_fls['joined_groups']} group(s) joined by "
-                 f"{_fls['links']} link(s) over {_fls['bridges']} bridge(s) "
-                 f"({_fls['seconds']} s)", out)
+        _part = _dc.replace(_part, connectors=_verdicts, footprint=_fv1)
+        _nl = len(getattr(getattr(_fv1, "outline", None), "links", ()) or ())
+        _say(f"  [connectors] {_nl} link(s) read, {len(_verdicts)} cut "
+             f"(outline groups split at their links)", out)
         # RULINGS 2026-12-02a stage 1: the footprint view read with the
         # partition (cached with it; read by nothing yet)
         from ..airport.footprint_view import log_line as _groups_line
@@ -716,17 +709,13 @@ def _build(icao: str, inputs: Inputs, out_dir: str | Path, config: Config | None
     _cgaps = centreline_pavement_gaps(airport, cl.cells)
     for _line in _cgaps.lines(icao):
         _say(_line, out)
-    # THE LAST STAGES: with a pad road, a car lot or a group pad minted,
+    # THE LAST STAGES: with a pad road or a car lot minted,
     # every stage below runs on the classification WITHOUT them (the BASE;
     # the pack pavement pieces are the base's own, RULINGS 2026-12-12c) and
     # ``pipeline/late_stage`` solves them against its levels after the
     # solve.  None: ``None``, and only a ramp foot's run-out can need the
     # last stage.
-    # G3b (spec beta12-g3-review-20261208 §4 R1): the groups' own pads are
-    # in no map until the last of the last stages (``group_pad_stage``)
-    from .group_pad_stage import pad_cells, run_group_pads, without_pads
     from .stage_one_map import gap_free
-    _gpads, cl = pad_cells(cl), without_pads(cl)
     cl_gaps, _cl_base = None, gap_free(cl)
     _cl_digest = fc.output_digest("classify")
     _t_dig = time.perf_counter()
@@ -1038,13 +1027,6 @@ def _build(icao: str, inputs: Inputs, out_dir: str | Path, config: Config | None
                 "welded_lots": _cl_rep["follow"]["welded_lots"],
                 "terraced_lots": _cl_rep["follow"]["terraced_lots"]}
             _late_report["car_lot_terraces"] = _cl_rep["follow"]["terraces"]
-    if _gpads:
-        # G3b: the last of the last stages -- cut against the final map,
-        # laid at each group's seat; nothing standing moves
-        pm, sol, cl, _gp_rep = run_group_pads(
-            _gpads, cl, pm, sol, airport, law, (design_rep.reach_seed or {}).get("group_seat"),
-            rules=load_rules(), out=lambda m: _say(f"[{icao}] {m}", out))
-        stage = _dc.replace(stage, pm=pm)
     # OWNER RULINGS 2026-09-27a (10): THE RIBBON YIELDS (``emit_stage``)
     pm = with_join_yield(icao, pm, law, airport, sol, _pin_yield, out)
     # OWNER RULINGS 2026-10-26b: THE TILE SEAM OUTRANKS A CIFP THRESHOLD
@@ -1120,8 +1102,6 @@ def _build(icao: str, inputs: Inputs, out_dir: str | Path, config: Config | None
     report["solve_clocks"] = {"by_label": _clocks.summary(_solve_clk), "records": _solve_clk}
     if _late_report is not None:
         report["late_stage"] = _late_report
-    if _gpads:
-        report["group_pads"] = {**_gp_rep, "pads": list(pm.group_pads)}
     paths = None
     vrows = None
     pieces = None

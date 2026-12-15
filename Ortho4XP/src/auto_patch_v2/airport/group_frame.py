@@ -34,13 +34,27 @@ wheels or feet) is left on the ground as authored, whatever pavement it
 stands on (lane lb12r2d: KMCI's 772 at 12.9 m off the routed apron took
 a fuselage door line and sank 5.45 m).
 
+THE FLAT FRAME (owner RULINGS 2026-12-13d (1), spec
+``outline-groups-spec-20261213.md`` §3.4; :func:`flat_lifts`): inside a
+group the heights are the PACK'S -- our ground under separate placement
+points never sets an object's height.  A family's origin stands at its own
+authored lift over the reference family's authored ground; the group has
+ONE datum, the reference's floor zero (``Member.floor_zero``), so a row
+without that zero stands its origin where the reference's origin stands
+(before 12-13 each row subtracted only its OWN zero).  Where the reference
+stands on two levels (a floor zero ``D``), another family's authored ground
+is the reference's low ground or its floor, whichever our ground at its
+anchor is nearer (``step``).  A converted ``OBJECT_MSL`` row keeps the
+drawn reading (``P_u - P_ref``) on the one datum.
+
 Nothing here names a pack, an object or an airport."""
 from __future__ import annotations
 
 import collections
 import typing as _t
 
-__all__ = ["pid_p", "reference", "references", "self_placed"]
+__all__ = ["pid_p", "reference", "references", "self_placed", "member_zeros", "flat_lifts",
+           "reference_lift"]
 
 
 def _dem_at(airport: _t.Any, lat: float, lon: float) -> "float | None":
@@ -85,10 +99,10 @@ def pid_p(airport: _t.Any, units: "_t.Sequence[_t.Any] | None" = None
     return p_of, u_of
 
 
-def reference(pids: _t.Iterable[int], area: _t.Mapping[int, float],
-              p_of: _t.Mapping[int, float], u_of: _t.Mapping[int, int]) -> "float | None":
-    """``P_ref`` of a set of parts: the ``P`` of the family holding most of
-    their part area (ties: the lowest unit index); ``None`` with no part
+def _reference_part(pids: _t.Iterable[int], area: _t.Mapping[int, float],
+                    u_of: _t.Mapping[int, int]) -> "int | None":
+    """A part of the family holding most of ``pids``' part area (ties: the
+    lowest unit index): that family's first part; ``None`` with no part
     placed."""
     by: collections.Counter = collections.Counter()
     first: dict[int, int] = {}
@@ -100,7 +114,91 @@ def reference(pids: _t.Iterable[int], area: _t.Mapping[int, float],
     if not by:
         return None
     top = max(by.values())
-    return p_of[first[min(k for k, v in by.items() if v == top)]]
+    return first[min(k for k, v in by.items() if v == top)]
+
+
+def reference(pids: _t.Iterable[int], area: _t.Mapping[int, float],
+              p_of: _t.Mapping[int, float], u_of: _t.Mapping[int, int]) -> "float | None":
+    """``P_ref`` of a set of parts: the ``P`` of the family holding most of
+    their part area (ties: the lowest unit index); ``None`` with no part
+    placed."""
+    q = _reference_part(pids, area, u_of)
+    return None if q is None else p_of[q]
+
+
+def member_zeros(units: _t.Sequence[_t.Any]) -> dict[int, tuple[float, float, bool]]:
+    """``pid -> (its unit's agl_m, its member's zero_y, floor_zero)``."""
+    out: dict[int, tuple[float, float, bool]] = {}
+    for u in units:
+        agl = float(getattr(u, "agl_m", 0.0) or 0.0)
+        for m in u.members:
+            z = (agl, float(getattr(m, "zero_y", 0.0) or 0.0),
+                 bool(getattr(m, "floor_zero", False)))
+            for p in m.parts:
+                out[int(p.pid)] = z
+    return out
+
+
+def flat_lifts(pids: _t.Iterable[int], area: _t.Mapping[int, float],
+               p_of: _t.Mapping[int, float], u_of: _t.Mapping[int, int],
+               zeros: _t.Mapping[int, tuple[float, float, bool]],
+               steps: "dict | None" = None) -> dict[int, float]:
+    """THE FLAT FRAME of one group (module doc): ``pid -> lift``, the move
+    of the part's ``y`` (over its member's ``zero_y``) into the group's
+    frame, whose zero is the reference's floor.  A row's file origin then
+    stands at ``z0 + lift - zero_y``.  ``steps`` (optional) collects
+    ``unit -> (step, margin_m)`` for every family the datum's two levels
+    were chosen for (the margin: how much nearer the chosen level is)."""
+    pids = [int(q) for q in pids]
+    r = _reference_part(pids, area, u_of)
+    if r is None:
+        return {}
+    ru = u_of[r]
+    agl_ref, datum = _reference_zero(pids, area, u_of, zeros, r)
+    low = p_of[r] - datum                         # the reference's low ground + its lift
+    step_of: dict[int, float] = {}
+    out: dict[int, float] = {}
+    for q in pids:
+        if q not in u_of:
+            continue
+        agl, zy, fl = zeros.get(q, (0.0, 0.0, False))
+        if zy and not fl:                         # a converted OBJECT_MSL row
+            out[q] = p_of[q] - p_of[r] - datum
+            continue
+        u = u_of[q]
+        if u not in step_of:
+            step_of[u] = 0.0
+            if datum and u != ru:
+                want = (p_of[q] - agl) - (low - agl_ref)
+                step_of[u] = datum if abs(want - datum) < abs(want) else 0.0
+                if steps is not None:
+                    steps[u] = (step_of[u], round(abs(abs(want) - abs(want - datum)), 3))
+        out[q] = agl - agl_ref + zy - datum + step_of[u]
+    return out
+
+
+def _reference_zero(pids: _t.Sequence[int], area: _t.Mapping[int, float],
+                    u_of: _t.Mapping[int, int], zeros: _t.Mapping[int, tuple[float, float, bool]],
+                    r: int) -> tuple[float, float]:
+    """``(agl_ref, datum)`` of the reference family of ``r`` (its largest
+    part's authored lift and floor zero): the flat frame's zero over the
+    pack's ground is their sum."""
+    ru = u_of[r]
+    ref = max((q for q in pids if u_of.get(q) == ru), key=lambda q: (area.get(q, 0.0), -q))
+    agl_ref, zy_ref, fl_ref = zeros.get(ref, (0.0, 0.0, False))
+    return float(agl_ref), float(zy_ref if fl_ref else 0.0)
+
+
+def reference_lift(pids: _t.Iterable[int], area: _t.Mapping[int, float],
+                   u_of: _t.Mapping[int, int],
+                   zeros: _t.Mapping[int, tuple[float, float, bool]]) -> float:
+    """THE FLAT FRAME'S ZERO OVER THE PACK'S GROUND (module doc): a height
+    ``y`` in the group's frame stands ``y + reference_lift`` over the
+    ground the pack author laid (``airport/author_ground``); ``0.0`` with
+    no part placed."""
+    pids = [int(q) for q in pids]
+    r = _reference_part(pids, area, u_of)
+    return 0.0 if r is None else sum(_reference_zero(pids, area, u_of, zeros, r))
 
 
 def references(groups: _t.Mapping[int, int], area: _t.Mapping[int, float],

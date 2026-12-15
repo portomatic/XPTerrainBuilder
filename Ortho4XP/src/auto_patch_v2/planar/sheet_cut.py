@@ -4,7 +4,7 @@ spec ``docs/specs/ldsp-wall-foot-review-20261209.md`` §4.2-4.3).
 The slicer (``planar/low_slices``) cuts a root pad at its group's LOWER
 levels; this is its second cut, of the same root and by the same cutter
 (``low_slices._Cut.root``: ``low_level.level_cut`` inside the root, its
-``_beyond`` outside it), at the group's GRADED LEVELS
+never outside it, one-pad review 2026-12-15 row 33), at the group's GRADED LEVELS
 (``airport/sheet_level.sheet_pieces``: the sloped ground sheet the group
 draws as its own ground, over the root's level ``y_join``).
 
@@ -48,10 +48,11 @@ class Sheets:
     def __init__(self, plan: _t.Mapping[int, _t.Any], full: _t.Sequence, taken: _t.Sequence,
                  owners: _t.Sequence["int | None"], kw: _t.Mapping,
                  shade: "_t.Mapping[int, _t.Any] | None" = None) -> None:
-        from .low_slices import _cells_over, _free_cells
+        from .low_slices import _cells_over
         self.plan, self.kw, self.shade = plan, kw, shade or {}
+        # a graded level stays in its group's pad as a slice does (one-pad
+        # review 2026-12-15 row 33): the cells over the pad alone
         self.over = _cells_over(list(full), plan) if plan else {}
-        self.free = _free_cells(plan, list(taken), list(full), owners) if plan else {}
 
     def cut(self, cut: _t.Any, i: int, key: str, regs: list, P, H, mine: list, gid: int,
             y_join: float, refused: list) -> tuple[_t.Any, list]:
@@ -68,8 +69,7 @@ class Sheets:
         if c is None or deriving():
             return H, []
         ix0 = np.zeros(0, dtype=np.int64)
-        ix = np.unique(np.concatenate([self.over.get(i, {}).get(gid, ix0),
-                                       self.free.get(i, {}).get(gid, ix0)]))
+        ix = np.unique(self.over.get(i, {}).get(gid, ix0))
         ix = _off_ramps(cut.airport, c, ix)
         pieces = sheet_pieces(c, ix, y_join, self.kw, self.shade.get(gid)) if len(ix) else []
         if not pieces:

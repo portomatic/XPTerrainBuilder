@@ -49,6 +49,7 @@ from .evidence import Evidence, polygon_parts
 from .gap_apron import Verdict, close_rim, fill_to_taxi, judge
 from .gap_band import attach, band_parts, road_split, runway_knife
 from .gap_stands import holds_stand, startup_tree
+from .outline_cells import is_addition_cell
 from .rules import Rules
 
 __all__ = ["mint_gap_pieces", "admitted", "standoff_m", "ROLE",
@@ -134,7 +135,11 @@ def mint_gap_pieces(airport: Airport, ev: Evidence, cells: list, law: Law,
     grid = rules.cells.snap_grid_m
     p = law.tables.precedence
     rolling = set(p.runway_family.members) | set(p.taxi_family.members)
-    polys = [(c, q) for c, q in ((c, _poly(c.ring, c.holes)) for c in cells)
+    # a group outline addition is NOT standing here: an apron the mint
+    # makes wins it, a lot it makes yields to it after the mint
+    # (``outline_cells.yield_to_gap_aprons``, spec group-pads-respec 14a)
+    polys = [(c, q) for c, q in ((c, _poly(c.ring, c.holes)) for c in cells
+                                 if not is_addition_cell(c))
              if q is not None]
     # THE STAND-OFF (spec §53 (12), master 2026-10-04): a piece welds ONLY to
     # the APRON rim (pass C's own rim rule) and shares its rim with the

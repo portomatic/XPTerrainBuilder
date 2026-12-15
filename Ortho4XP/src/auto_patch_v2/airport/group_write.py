@@ -12,8 +12,11 @@ per-body chain (``placement_plan.build_splits``) ever sees it:
   isolated) keeps its authored file, point and heading.  Its file origin
   WANTS ``P_u + dz`` = ``z0 + offset`` (architecture review I2: ``z0`` the
   body's published zero, ``offset`` the row's ``Member.offset_m`` over the
-  record's ONE frame, ``airport/group_frame``).  ON-GROUND FIRST (I7,
-  owner RULINGS 2026-12-08c): where X-Plane's own placement of the
+  record's ONE frame, ``airport/group_frame``).  A row of a group of
+  several rows is always written there: everything inside a group's outline
+  moves with the group (owner RULINGS 2026-12-13f (1)).  A LONE row (its
+  group's only row) is ON-GROUND FIRST (I7, owner RULINGS 2026-12-08c,
+  12-13f (2)): where X-Plane's own placement of the
   authored row (``landing``: the surface at its point, plus its AGL lift)
   stands within the visibility bar of that (0.05 m on a pavement seat, 0.5
   m elsewhere) the row is NOT rewritten; a body standing on the airside
@@ -27,8 +30,11 @@ per-body chain (``placement_plan.build_splits``) ever sees it:
   of the resource cut the same way reuses it -- each set's row
   ``OBJECT_MSL`` at its largest body's height, every cut listed with its
   measured difference;
-* a non-rigid piece in such a row (a soft or isolated group's parts, parts
-  no group reads) RIDES the rigid body its own ground agrees with within
+* a piece of such a row in no group (a fence, a part no group reads) lying
+  on a rigid body's plan is IN that body (owner RULINGS 2026-12-13a/d/f:
+  nothing inside a group is cut from it, :func:`_inside`);
+* any other non-rigid piece in such a row (a soft group's parts, a piece off
+  every body's plan) RIDES the rigid body its own ground agrees with within
   ``split_tol_m`` (or whose ground does not read), or holds it in the
   air -- only a piece authored a storey or more over the row's zero or
   one that TOUCHES that body's groups (``group_touch``; owner RULINGS
@@ -395,14 +401,10 @@ class _Ctx:
         return (getattr(r, "seat", None) or {}).get("source") in _PAVED
 
     def touches(self, host: "_Body", ps: list) -> bool:
-        """The piece touches a group of ``host`` (``group_touch``), read
-        with its row's file origin at the host's height."""
-        if self.groups is None:
-            from .group_touch import GroupParts
-            self.groups = GroupParts(self.plan, self.by_gid, self.off, self.z0)
-        gids = {int(r.gid) for r in (self.rec_of.get(int(p.pid)) for p in host.parts)
-                if r is not None and r.cls in _SEATED}
-        return self.groups.touches(gids, ps, host.z, self.touch_m)
+        """``group_touch`` is deleted with the outline groups (RULINGS
+        2026-12-13a/d (2): a piece touching a group is IN it); a stub until
+        lane L2 deletes the piece rules."""
+        return False
 
     def bar(self, g: int, h: int) -> float:
         """I3: the visibility bar between two bodies' heights."""
@@ -444,8 +446,29 @@ def _row_bodies(m: _t.Any, ctx: _Ctx) -> list[_Body]:
           for g, ps in by_gid.items()}
     bodies = _rigid_bodies(by_gid, zg, ctx.bar, ctx.reach_m)
     if rest:
-        bodies = _settle_rest(bodies, _pieces(rest, ctx.rec_of), zy, ctx)
+        bodies = _settle_rest(bodies, _inside(bodies, _pieces(rest, ctx.rec_of), ctx), zy, ctx)
     return bodies
+
+
+def _inside(bodies: _t.Sequence[_Body], pieces: _t.Sequence[list], ctx: _Ctx) -> list[list]:
+    """NOTHING INSIDE A GROUP IS CUT FROM IT (owner RULINGS 2026-12-13a/d/f):
+    a piece of the row in no group (a fence, a part no group reads) whose plan
+    lies on a rigid body's plan (within ``touch_m``) is IN that body and
+    moves with it -- the first such body, largest first; the rest (another
+    group's parts, a piece off every body's plan) are returned for
+    :func:`_settle_rest`."""
+    out = []
+    for ps in pieces:
+        host = None
+        if ctx.rec_of.get(int(ps[0].pid)) is None:
+            box = _box(ps)
+            host = next((b for b in bodies if _gap_m(_box(b.parts), box) <= ctx.touch_m), None)
+        if host is None:
+            out.append(ps)
+        else:
+            host.parts.extend(ps)
+            ctx.counts["g4_pieces_inside"] += 1
+    return out
 
 
 def _soft_bodies(m: _t.Any, row: _t.Any, ctx: _Ctx) -> "list[_Body] | None":
@@ -572,10 +595,16 @@ def _on_ground(m: _t.Any, idx: int, row: _t.Any, b: _Body, ctx: _Ctx, out: dict)
     airside (module doc); ``True`` when kept."""
     if float(getattr(m, "zero_y", 0.0) or 0.0) != 0.0:
         return False
+    rec = ctx.by_gid.get(b.gid)
+    if rec is not None and len({str(x.row) for x in rec.members}) > 1:
+        # a row inside a group's outline moves with the group: never left
+        # where X-Plane would stand it on its own ground (owner RULINGS
+        # 2026-12-13f (1)); a lone object sits on the ground (13f (2))
+        ctx.counts["g4_rows_in_group"] += 1
+        return False
     land = _landing(row, ctx.surface)
     if land is None:
         return False
-    rec = ctx.by_gid.get(b.gid)
     air = rec is not None and rec.cls == "isolated"
     bar = _BAR_PAVE_M if ctx.paved(b.gid) else _BAR_M
     if not air and abs(land - b.z) > bar:

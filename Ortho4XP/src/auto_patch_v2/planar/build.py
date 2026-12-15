@@ -164,6 +164,27 @@ class BuildStats:
     step_s: dict = _dc.field(default_factory=dict)
 
 
+def _pad_groups(cells) -> dict[str, int]:
+    """Each pad's group stamp (``classify/pad_stamp``), by base ref."""
+    from ..classify.pad_stamp import STAMP_KEY
+    from ..model.planar import pad_base_ref
+    return {pad_base_ref(c.ref): int(c.evidence[STAMP_KEY]) for c in cells
+            if c.role == "building" and STAMP_KEY in (c.evidence or {})}
+
+
+def _pad_levels(cells) -> dict[str, float]:
+    """Each level piece's level (``classify/level_pieces``), by base ref."""
+    from ..classify.pad_stamp import LEVEL_KEY
+    from ..model.planar import pad_base_ref
+    return {pad_base_ref(c.ref): float(c.evidence[LEVEL_KEY]) for c in cells
+            if c.role == "building" and LEVEL_KEY in (c.evidence or {})}
+
+
+def _addition_refs(cells) -> frozenset:
+    """The outline additions' and level pieces' base refs."""
+    from ..classify.outline_cells import addition_refs
+    return addition_refs(cells)
+
 def level_counts(pad_airside: _t.Mapping[str, _t.Any]) -> dict:
     """The ``levels`` block of the report: every ``low_level*`` /
     ``upper_levels`` count ``planar/low_level`` left in the arrangement's
@@ -844,6 +865,9 @@ def build(airport: Airport, classification: Classification, law: Law,
                    pad_roads=frozenset(
                        c.ref for c in classification.cells if is_pad_road_cell(c)),
                    sunk_pads=sunk_levels(classification.cells),
+                   pad_groups=_pad_groups(classification.cells),
+                   pad_levels=_pad_levels(classification.cells),
+                   pad_additions=_addition_refs(classification.cells),
                    ramp_runouts=_runouts(classification),
                    jetway_ground=tuple(getattr(classification, "jetway_ground", ())),
                    storey_shells=tuple(storeys),

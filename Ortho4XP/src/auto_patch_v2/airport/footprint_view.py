@@ -2,6 +2,13 @@
 groups they form (owner RULINGS 2026-12-02a; spec
 ``findings/grouping-20261202/SPEC-grouping.md`` V0-V2, stage 1).
 
+SINCE THE OUTLINE GROUPS (RULINGS 2026-12-13a/d): the build's groups are
+drawn from above (``airport/outline_groups.labels``, at the partition) and
+fill THIS module's :class:`FootprintView`, whose contract its readers keep
+(:func:`plan_groups`, :func:`cut_groups`, :func:`group_seats`,
+:func:`cut_view`).  :func:`view` below (L1/L2) is read only for a plan
+written before them (:func:`plan_groups`' fallback) and by the older tools.
+
 The owner, verbatim: "look at the whole airport plan in 2D from underneath on
 a flat plane and consider all objects that are connected by something other
 than a fence or hedge, those would be the groups".  Read ONCE, at load, over
@@ -21,9 +28,6 @@ V1 THE CLASSES, each by a law in force:
   (``free_line.closed_wall_rings``) -- read only where the caller can open
   the files (:func:`shaped_by`).  A free line is no node and no link; its
   group id is :data:`FREE`.
-  A free line in STACKED CONTACT (a piece standing on its top, or it on
-  another's, one authored frame: ``stacked_contact``, #2377) joins that
-  piece's group, and links nothing else.
 * GROUND SHEET (#2074, 12-02a (1)): a part neither solid nor free whose
   height is at most ``[placement] isolated_sheet_max_aspect`` of its plan
   diagonal -- links nothing.
@@ -101,18 +105,23 @@ class FootprintView:
     #: partition's contact relation (``pack_partition``); ``None`` on a view
     #: read before stage 4
     links: "np.ndarray | None" = None
-    #: the groups joined on full geometry (``airport/full_links.stamp``,
-    #: RULINGS 2026-12-08n (1)); ``False`` on a view read before it
+    #: the groups drawn on full geometry (the outline groups draw every
+    #: component; ``full_links``, deleted 2026-12-13, stamped it before);
+    #: ``False`` on a view read before
     bridged: bool = False
-    #: ``(gid, y)``: a joined group's lowest bridge where X-Plane stands it
-    #: (``P + y``; ``full_links``), its full-geometry bottom when lower than
-    #: its parts'
+    #: ``(gid, y)``: a group's lowest bridge below its parts (``full_links``,
+    #: deleted; empty on an outline view)
     bridge_low: tuple = ()
-    #: the part ids each chain of thin, animated or below-grade components
-    #: touches in a group a connector or deck may be cut out of
-    #: (``full_links``, THE CHAINS): what :func:`cut_groups` keeps together;
-    #: ``None`` on a view read before it
+    #: chains :func:`cut_groups` keeps together (``full_links``, deleted;
+    #: ``()`` on an outline view: nothing is cut out of a group)
     chains: "tuple[tuple[int, ...], ...] | None" = None
+    #: THE OUTLINES (RULINGS 2026-12-13a/b, ``outline_groups.Outline``):
+    #: each group's mask on the link grid, its drawn area, the pack's own
+    #: level; ``None`` on a view read before the outline groups
+    outline: _t.Any = None
+    #: ``(DSF row id, gid)``: light-only objects that ride a group
+    #: (``outline_groups``, spec §2.4); the writer moves them with it
+    riders: tuple = ()
 
     def contacts(self) -> tuple[tuple[int, int], ...]:
         """The links as sorted ``(low pid, high pid)`` pairs."""
@@ -438,18 +447,6 @@ def view(units: _t.Sequence[_t.Any], law: _t.Any, ground: _t.Collection[str] = (
         contents[i] = True
     gids = pids[root]
     gids[free] = FREE
-    # #2377 (owner 2026-12-03): a free line in STACKED CONTACT -- a roof on
-    # its top, or it on another piece's -- joins THAT piece's group
-    from .stacked_contact import stacked
-    on = stacked(parts, [frame_of.get(m.id, "") for m in owners], polys, free,
-                 node, rules.touch_gap_m)
-    take = np.nonzero(on >= 0)[0]
-    if len(take):
-        gids[take] = gids[on[take]]
-        free[take] = False
-        ring[take] = False
-        solid[take] = np.fromiter((flaw.solid(parts[i]) for i in take), dtype=bool,
-                                  count=len(take))
     kind = np.full(n, THIN, dtype=np.int8)
     kind[solid] = SOLID
     kind[sheet] = SHEET

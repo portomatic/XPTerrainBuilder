@@ -32,6 +32,11 @@ lists every place a mapped road LEAVES the patch more than the bar off the
 base terrain UNDER THAT POINT (:func:`edge_rows`) -- never the ground's own
 fall over the sample step, and never only the worst of a road.
 
+``--pad-air OFF.graded.json`` (with ``--graded``; spec group-pads-respec §6)
+lists the pad-to-airside steps at each site (``graded_faces.pad_air_steps``:
+a weld step over 0.05 m, a rise over 0.5 m across the keep-off band) and
+apart those on pads OFF's map lacks (an A/B's outline additions).
+
 ``--grades`` lists every road whose worst grade over 10 m passes the road's cap
 plus its crossfall (:func:`grade_rows`): a dip of a step every metre under the
 bar is no step, and no road.
@@ -267,6 +272,22 @@ def _name_faces(rows, sites, graded: str, side: dict, osm_root: str) -> None:
         print(f"{row['site']}: {len(row['off_road'])} step(s) > 1 m of pavement off the roads")
 
 
+def _pad_air(rows, sites, graded: str, off: str, side: dict) -> None:
+    """``--pad-air`` (spec group-pads-respec §6): each site's pad-to-airside
+    steps, and those of the pads OFF's map lacks (``new``)."""
+    from graded_faces import GradedFaces
+    gf = GradedFaces(graded, side)
+    base = {str(f["ref"]).split("#", 1)[0] for f in GradedFaces(off).faces}
+    new = {str(f["ref"]).split("#", 1)[0] for f in gf.faces} - base
+    for row, site in zip(rows, sites, strict=True):
+        row["pad_air"] = gf.pad_air_steps(site)
+        row["pad_air_new"] = [q for q in row["pad_air"] if q["ref"].split("#", 1)[0] in new]
+        print(f"{row['site']}: {len(row['pad_air'])} pad-to-airside step(s) "
+              f"({len(row['pad_air_new'])} on pads OFF lacks)")
+        for q in row["pad_air_new"][:12]:
+            print(f"   {q['kind']} {q['step_m']} m at {q['run_m']} m @{q['at']} {q['ref']}")
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("patch")
@@ -279,6 +300,10 @@ def main(argv=None) -> int:
                     "the patch more than the bar off the base terrain")
     ap.add_argument("--grades", action="store_true", help="list every road steeper over "
                     "10 m than its cap plus its crossfall")
+    ap.add_argument("--pad-air", default=None, metavar="OFF.graded.json",
+                    help="with --graded: the pad-to-airside steps (graded_faces."
+                    "pad_air_steps) at each site; the pads whose refs OFF's graded map "
+                    "lacks (the outline additions of an A/B) are listed apart")
     ap.add_argument("--dem", default=None, help="GeoTIFF for points no face covers "
                     "(default: the patch ICAO's production tile DEM, else its inset)")
     a = ap.parse_args(argv)
@@ -307,6 +332,8 @@ def main(argv=None) -> int:
         for g in r.get("over_bar", [])[1:]:
             print(f"   also over the bar: way {g['way']} ({g['highway']}) {g['max_step_m']} m "
                   f"@{g['lat']},{g['lon']} patch {g['drawn']}")
+    if a.pad_air and a.graded:
+        _pad_air(rows, sites, a.graded, a.pad_air, side)
     if a.edges:
         for row, s in zip(rows, sites, strict=True):
             row["edges"] = edge_rows(a.patch, s, a.osm_root, side, decks, dem)

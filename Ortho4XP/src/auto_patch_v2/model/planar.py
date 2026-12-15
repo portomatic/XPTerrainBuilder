@@ -51,7 +51,7 @@ __all__ = ["RUNWAY_ZONE_PREFIX", "RUNWAY_FAMILY", "BEYOND", "NO_SHAPE", "drop_ed
            "is_agp_ground_ref", "is_agp_bank_ref", "PIT_BANK_PREFIX", "is_pit_bank_ref",
            "block_ref", "unit_ref_of", "block_of", "PLANE_SEP", "plane_ref",
            "plane_of", "FACADE_STRIP_PREFIX", "FACADE_LOT_PREFIX", "CAR_LOT_PREFIX",
-           "is_car_lot_ref", "GROUP_PAD_PREFIX", "is_group_pad_ref", "group_pad_gid",
+           "is_car_lot_ref",
            "is_facade_ref", "is_facade_strip_ref", "facade_strip_host",
            "EDGE_STRIP_PREFIX", "is_edge_strip_ref", "edge_strip_host",
            "FENCE_YARD_PREFIX", "fence_yard_pad",
@@ -938,6 +938,17 @@ class PlanarMap:
     #: ``classify/pad_sunk``): pad ref -> its own ground (the median DEM
     #: over its area), the level ``constraints/pad_sunk_level`` holds it at
     sunk_pads: _t.Mapping[str, float] = _dc.field(default_factory=dict)
+    #: THE GROUP STAMP (one-pad review 2026-12-15 rows 21, 38;
+    #: ``classify/pad_stamp``): pad base ref -> its group's record gid, as
+    #: minted; read by ``constraints/group_pads`` (a pad without one is
+    #: voted, counted)
+    pad_groups: _t.Mapping[str, int] = _dc.field(default_factory=dict)
+    #: the level pieces' levels (``classify/level_pieces``): base ref -> the
+    #: record's level ``y``, the level the seat stands the piece at
+    pad_levels: _t.Mapping[str, float] = _dc.field(default_factory=dict)
+    #: the pad base refs minted as a group's outline addition or level
+    #: piece (``classify/outline_cells.addition_refs``)
+    pad_additions: frozenset = frozenset()
     #: THE RAMP-FOOT RUN-OUTS (issue #669; owner RULINGS 2026-10-14c (5);
     #: ``classify/ramp_runout``): run-out ref -> ``(x0, y0, dx, dy, z0)`` —
     #: where the strip leaves the graded ground at an object ramp's foot,
@@ -1020,13 +1031,6 @@ class PlanarMap:
     #: published as sidecar ``storey_shells`` and seated whole by the
     #: object stage
     storey_shells: tuple = ()
-    #: THE GROUPS' OWN PADS (G3b, spec ``beta12-g3-review-20261208`` §4 R4;
-    #: additive): one record per G3b pad face the last stage laid
-    #: (``pipeline/group_pad_stage``) -- ``{"ref", "gid", "face", "z0", "y",
-    #: "level", ...}``; publication hands out ``z0`` and lists the face in the
-    #: group's ``seat.pads`` (``constraints/group_seat.published``).  Empty:
-    #: no G3b pad.
-    group_pads: tuple = ()
     #: THE PLANAR STAGE'S REGISTRIES (stage-cache spec §10 step 2, #841):
     #: the held platforms, plateaus, landings, run-outs, platform verdicts,
     #: declared terraces and the pad/airside publication this map's
@@ -1376,27 +1380,6 @@ def is_facade_ref(ref) -> bool:
 #: owner RULINGS 2026-11-16p (#2114): the ref ``classify/car_lot`` spells —
 #: ``carlot:<k>`` for the ground under a group of parked cars
 CAR_LOT_PREFIX = "carlot"
-#: G3b (spec ``beta12-g3-review-20261208`` §4 R4): the ref of a GROUP'S OWN
-#: PAD, ``gpad:<gid>:<k>`` (``classify/group_pad_mint``): a LAST-STAGE cell
-#: of the pad role, in no base map, cut and levelled after the car lots
-#: (``pipeline/group_pad_stage``)
-GROUP_PAD_PREFIX = "gpad"
-
-
-def is_group_pad_ref(ref) -> bool:
-    """A G3b group pad (:data:`GROUP_PAD_PREFIX`)."""
-    return str(ref or "").split(":", 1)[0] == GROUP_PAD_PREFIX
-
-
-def group_pad_gid(ref) -> "int | None":
-    """The group id a G3b pad ref names, else ``None``."""
-    parts = str(ref or "").split("#")[0].split(":")
-    if len(parts) < 2 or parts[0] != GROUP_PAD_PREFIX:
-        return None
-    try:
-        return int(parts[1])
-    except ValueError:
-        return None
 
 
 def is_car_lot_ref(ref) -> bool:

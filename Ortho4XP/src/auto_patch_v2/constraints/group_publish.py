@@ -24,14 +24,6 @@ seat is only the estimate the witness rules use.
   ``split_tol_m`` (I6 ``spread``).  A refusal seats it by rule 5 and is
   listed (``refused``).
 
-THE G3b PADS ARE NOT READ (spec ``beta12-g3-review-20261208`` §4 R3): a
-group's own pad is laid AFTER its seat, at ``z0 + y`` (``pipeline/
-group_pad_stage``), so ``S`` is the standing surface without them --
-:class:`SolvedReader` never sees a ``gpad:`` face (a pad or the collar
-welding a pad to the groundside pavement it stands in, ``pipeline/
-group_pad_weld``) and reads that pavement as it stood before the collar's
-hole, and :func:`seat_before_pads` is the contacts rule read on it.
-
 Nothing here names a pack, an object or an airport."""
 from __future__ import annotations
 
@@ -46,10 +38,8 @@ class SolvedReader:
     face's role)``; ``z`` the DEM off the patch, ``None`` off both."""
 
     def __init__(self, planar: _t.Any, law: _t.Any, surf: _t.Any, airport: _t.Any) -> None:
-        from ..model.planar import is_group_pad_ref
         from .face_index import FaceIndex
-        # the G3b pads and their collars are laid after the seats (module doc)
-        self.fi = FaceIndex(_unwelded(planar), law, skip=lambda f: is_group_pad_ref(f.ref))
+        self.fi = FaceIndex(planar, law)
         self.z = {int(v.id): float(v.z) for v in getattr(surf, "vertices", ()) or ()}
         self.to_xy = airport.frame.transformers()[0]
         self.dem = airport.dem
@@ -78,25 +68,6 @@ class SolvedReader:
         return (None if z is None or z != z else float(z)), False, None
 
 
-def _unwelded(planar: _t.Any) -> _t.Any:
-    """``planar`` with every host a welded G3b pad stands in as it stood
-    before it (``pipeline/group_pad_weld``: the collar's hole, ``weld_hole``
-    of the pad's record, dropped), so a seat reads the standing surface."""
-    import dataclasses as _dc
-    holes: dict[int, set] = {}
-    for p in getattr(planar, "group_pads", ()) or ():
-        if p.get("weld_hole"):
-            holes.setdefault(int(p["host_face"]), set()).add(tuple(p["weld_hole"]))
-    if not holes:
-        return planar
-    faces = dict(planar.faces)
-    for fid, drop in holes.items():
-        f = faces.get(fid)
-        if f is not None:
-            faces[fid] = _dc.replace(f, holes=tuple(h for h in f.holes if tuple(h) not in drop))
-    return _dc.replace(planar, faces=faces)
-
-
 def _contacts(rec: _t.Any, read: SolvedReader) -> list[tuple]:
     """``(lat, lon, y, S, on face, role)`` of the record's contact samples."""
     out = []
@@ -109,7 +80,7 @@ def _contacts(rec: _t.Any, read: SolvedReader) -> list[tuple]:
 
 def seat_before_pads(rec: _t.Any, read: SolvedReader) -> "float | None":
     """Rule 5 (module doc): ``median(S - y)`` over the record's contacts on
-    ``read`` -- the standing surface, every G3b pad unread."""
+    ``read`` -- the standing surface."""
     got = _contacts(rec, read)
     return float(statistics.median(z - y for _a, _b, y, z, _f, _r in got)) if got else None
 

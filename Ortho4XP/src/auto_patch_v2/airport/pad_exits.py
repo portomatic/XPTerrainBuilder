@@ -265,8 +265,7 @@ def road_touch(pm, law, airport, pad_reach_m: float) -> RoadTouch:
     from shapely.strtree import STRtree
 
     from ..law.tables import airside_stage_roles, is_rigid_role
-    from ..model.planar import (OSM_RIBBON_FEEDS, face_vertex_set, is_bank_ref,
-                                is_group_pad_ref)
+    from ..model.planar import OSM_RIBBON_FEEDS, face_vertex_set, is_bank_ref
     from .road_ways import road_ways
     ways = getattr(airport, "osm_ways", ()) or ()
     degree: dict[tuple, int] = {}
@@ -283,7 +282,7 @@ def road_touch(pm, law, airport, pad_reach_m: float) -> RoadTouch:
     for f in pm.faces.values():
         if f.role in stage1:
             airside.append(LevelPad(str(f.ref), str(f.ref), None, 0.0, (f.id,), 0.0))
-        elif is_rigid_role(law, f.role) and not (is_bank_ref(f.ref) or is_group_pad_ref(f.ref)):
+        elif is_rigid_role(law, f.role) and not is_bank_ref(f.ref):
             faces.setdefault(pad_block(f.ref), []).append(f.id)
     blocks = sorted(faces)
     shapes = _pad_shapes(pm, [LevelPad(b, b, None, 0.0, tuple(faces[b]), 0.0) for b in blocks])

@@ -75,3 +75,48 @@ def test_a_self_placed_family_is_one_row_on_its_own_geometry_at_its_ground_line(
              unit((30.0, 30.0), -3.0, pid=5),                  # authored below its line
              unit((30.0, 61.5), 2.4, agl=-2.5, pid=6)]         # AGL lift, 1.5 m off
     assert gf.self_placed(units, box, to_xy, reach_m=2.0, bar_m=0.5) == {0, 5}
+
+
+def _fam(anchor_z, agl, pids, zero_y=0.0, floor=False):
+    part = [types.SimpleNamespace(pid=q) for q in pids]
+    return types.SimpleNamespace(anchor=(0.0, 0.0), anchor_z=anchor_z, agl_m=agl,
+                                 members=[types.SimpleNamespace(parts=part, zero_y=zero_y,
+                                                                floor_zero=floor)])
+
+
+def test_the_flat_frame_keeps_the_authors_heights_on_one_datum():
+    """Spec outline-groups §3.4 test 6 (owner RULINGS 2026-12-13d (1)), the
+    KATL wall as a synthetic: a reference with a floor zero of 15.0, a plate
+    family at lift -4.572 on low ground and one at -19.812 on high ground.
+    Offsets (``lift - zero_y``) -15.000, -19.572 (step 0) and -19.812 (step
+    15.0): both plates (y = 20) stand 0.43 and 0.19 over the airside floor;
+    our ground under the anchors (299.101 / 290.517 / 301.080) sets none."""
+    units = [_fam(299.101, 0.0, [1], zero_y=15.0, floor=True),
+             _fam(290.517, -4.572, [2]), _fam(301.080, -19.812, [3])]
+    p_of, u_of = gf.pid_p(None, units)
+    area = {1: 1000.0, 2: 10.0, 3: 10.0}
+    steps: dict = {}
+    lift = gf.flat_lifts([1, 2, 3], area, p_of, u_of, gf.member_zeros(units), steps)
+    off = {q: round(lift[q] - (15.0 if q == 1 else 0.0), 3) for q in lift}
+    assert off == {1: -15.0, 2: -19.572, 3: -19.812}
+    assert {u: s for u, (s, _m) in steps.items()} == {1: 0.0, 2: 15.0}
+    assert round(20.0 + off[2], 2) == 0.43 and round(20.0 + off[3], 2) == 0.19
+
+
+def test_one_datum_for_every_row_of_a_group():
+    """A row of the reference family without the floor zero stands its
+    origin where the floor-zero rows stand theirs (one datum: before
+    2026-12-13 it subtracted only its own zero and stood 15 m higher); two
+    families on ground 5 m apart, both on the ground, share one height."""
+    units = [types.SimpleNamespace(anchor=(0.0, 0.0), anchor_z=100.0, agl_m=0.0, members=[
+        types.SimpleNamespace(parts=[types.SimpleNamespace(pid=1)], zero_y=15.0,
+                              floor_zero=True),
+        types.SimpleNamespace(parts=[types.SimpleNamespace(pid=2)], zero_y=0.0,
+                              floor_zero=False)])]
+    p_of, u_of = gf.pid_p(None, units)
+    lift = gf.flat_lifts([1, 2], {1: 9.0, 2: 1.0}, p_of, u_of, gf.member_zeros(units))
+    assert lift[1] - 15.0 == lift[2] - 0.0 == -15.0
+    units = [_fam(309.0, 0.0, [1]), _fam(304.0, 0.0, [2])]
+    p_of, u_of = gf.pid_p(None, units)
+    lift = gf.flat_lifts([1, 2], {1: 9.0, 2: 1.0}, p_of, u_of, gf.member_zeros(units))
+    assert lift == {1: 0.0, 2: 0.0}

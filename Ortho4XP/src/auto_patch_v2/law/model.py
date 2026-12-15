@@ -39,6 +39,7 @@ from .basin_schema import Basin  # noqa: F401
 from .base_profile_schema import BaseProfileLaw  # noqa: F401
 from .walled_plate_schema import WalledPlateLaw  # noqa: F401
 from .agp_schema import AgpLaw  # noqa: F401
+from .outline_groups_schema import OutlineGroupsLaw  # noqa: F401
 from .deck_gen_schema import DeckGenLaw, RoadGenLaw  # noqa: F401
 # the [tunnel.object] schema (05k-1/05n/06c/06f/09w; the THIN-PLATE wall
 # class of spec §33 (2)) likewise — the 1,000-line file law
@@ -652,14 +653,6 @@ class BuildingPad:
     #: ... and the root pad's footprint closes across this (m; ``airport/
     #: group_record._contact_footprint``)
     contact_close_m: float = 0.0
-    #: G3b PADS ON HELD GROUNDSIDE GROUND (owner 2026-12-09T00:58Z; RULINGS
-    #: 2026-12-08o (3)): the roles of a solved face a group's root pad may be
-    #: laid inside, welded to it across a collar of its own grade law
-    #: (``pipeline/group_pad_weld``); empty disarms
-    held_host_roles: tuple[str, ...] = ()
-    #: ... and a weld moves no other group's contact or post by more than
-    #: this (metres; ``weld_neighbour``)
-    held_weld_still_m: float = 0.0
     #: A SPLIT-LEVEL BUILDING (owner 2026-11-05, ``airport/split_level``):
     #: a wall side counts as CLOSED at a height where its wall faces cover
     #: at least this share of the side's length; ``0`` disarms the reader
@@ -806,6 +799,10 @@ class Structures:
     #: ``[road_gen]``, spec 2123, RULINGS 2026-11-16y).  Defaulted like ``agp``.
     deck_gen: DeckGenLaw = _dc.field(default_factory=DeckGenLaw)
     road_gen: RoadGenLaw = _dc.field(default_factory=RoadGenLaw)
+    #: OBJECT GROUPS ARE DRAWN FROM ABOVE (``[outline_groups]``, owner
+    #: RULINGS 2026-12-13a/b): the outline grouping's numbers.  Defaulted
+    #: like ``agp``.
+    outline_groups: OutlineGroupsLaw = _dc.field(default_factory=OutlineGroupsLaw)
 
 
 # ── emit.toml ────────────────────────────────────────────────────────────

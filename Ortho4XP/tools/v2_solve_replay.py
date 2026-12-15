@@ -686,8 +686,8 @@ def capture(icao: str, out: Path | None, mod_cache_root: str | None = None,
     _groups = _derive_groups(_part, _span_max(law), _bank,
                              dem_at=_dem_at, bank_slope=_bank)
     airport = _dc.replace(airport, partition=_part, groups=_groups)
+    airport = _outline_groups(airport, law, icao)
     airport = _stamp_connectors(airport, law, icao)
-    airport = _stamp_full_links(airport, law, icao)
     # THE CLUSTERS, beside the partition and the groups (``pipeline/
     # build.py:370-380``, the same call on the same input).  Without them
     # ``Airport.clusters`` is empty in every replay of the capture, so
@@ -2272,24 +2272,43 @@ def _stamp_connectors(airport, law, icao: str):
     return _dc.replace(airport, partition=_dc.replace(part, connectors=got))
 
 
-def _stamp_full_links(airport, law, icao: str):
-    """THE GROUPS JOINED ON FULL GEOMETRY stamped on the partition's view,
-    as ``pipeline/build.py`` stamps them after the connectors (RULINGS
-    2026-12-08n (1), ``airport/full_links``); a capture stamped with its
-    CHAINS keeps its stamp."""
+def terrain_model_objects(airport) -> tuple:
+    """The captured ``Airport.terrain_models`` rows ``(id, path, model,
+    lift)`` as the objects ``outline_groups.labels`` reads (``.id``,
+    ``.terrain_model``), so a replay names the terrain models the build
+    names."""
+    from types import SimpleNamespace
+    return tuple(SimpleNamespace(id=r[0], terrain_model=r[2])
+                 for r in getattr(airport, "terrain_models", ()) or ()
+                 if r[2] is not None)
+
+
+def _outline_groups(airport, law, icao: str):
+    """THE OUTLINE GROUPS on the captured partition, as ``pipeline/build.py``
+    stamps them (RULINGS 2026-12-13a/d, ``airport/outline_groups``): a
+    capture read before them is drawn here, its terrain models (the
+    captured ``Airport.terrain_models`` rows) left out as the build leaves
+    them out (``pack_partition._footprint``; one-pad review 2026-12-15 §0);
+    the links are split on the capture's own DEM and their verdicts
+    stamped, replacing a capture's older connector stamp."""
     part = getattr(airport, "partition", None)
     fv = getattr(part, "footprint", None)
-    if fv is None or getattr(fv, "chains", None) is not None:
+    if part is None:
         return airport
-    from auto_patch_v2.airport import frame_entry as _fe
-    from auto_patch_v2.airport import full_links as _fl
-    from auto_patch_v2.airport.obj8 import ResourceCache
-    cache = ResourceCache(law.tables.structures.basin.min_solid_thickness_m, _fe.quantum(law))
-    part, st = _fl.stamp(airport, law, cache)
-    print(f"[{icao}] [full links] {st.get('joined_groups', 0)} group(s) joined by "
-          f"{st.get('links', 0)} link(s) over {st.get('bridges', 0)} bridge(s) "
-          f"({st.get('seconds', 0)} s, stamped on the partition)")
-    return _dc.replace(airport, partition=part)
+    from auto_patch_v2.airport import outline_groups as _og
+    if getattr(fv, "outline", None) is None:
+        from auto_patch_v2.airport import frame_entry as _fe
+        from auto_patch_v2.airport.obj8 import ResourceCache
+        cache = ResourceCache(law.tables.structures.basin.min_solid_thickness_m,
+                              _fe.quantum(law))
+        ground = terrain_model_objects(airport)
+        fv = _og.labels(airport, part.units, ground, cache, law)
+        print(f"[{icao}] [outline groups] drawn on the capture ({fv.seconds:.1f} s; "
+              f"{len(ground)} terrain model(s) left out)")
+    fv, got = _og.split_links(airport, fv, law)
+    print(f"[{icao}] [connectors] {len(fv.outline.links)} link(s) read, {len(got)} cut "
+          f"(outline groups, stamped on the partition)")
+    return _dc.replace(airport, partition=_dc.replace(part, footprint=fv, connectors=got))
 
 
 def _group_records(icao: str, airport, law, always: bool = False):
@@ -2420,8 +2439,8 @@ def replay_problem(pkl: Path, resume: str, drop: list[str],
         print(f"[{icao}] capture predates §46's input quantum — this replay's "
               f"ENTRY projections are EXACT (the pre-§46 law), not "
               f"{_iq(law):g} m")
+    airport = _outline_groups(airport, law, icao)
     airport = _stamp_connectors(airport, law, icao)
-    airport = _stamp_full_links(airport, law, icao)
     # A CAPTURE PREDATING THE CLUSTERS derives them HERE, off its own
     # partition, and says so — the same "the publisher derives the
     # channel in the replay anyway" rule as the PlanarMap backfill above.
@@ -2845,15 +2864,6 @@ def replay_problem(pkl: Path, resume: str, drop: list[str],
                 "law": law, "cs": cs, "counts": counts, "inputs": inputs, "t0": t0,
                 "stage1": s1, CAPTURE_OVERLAY_KEY: _overlay, "objects": _objs}
 
-    # G3b (spec beta12-g3-review-20261208 §4 R1): the groups' own pads are in
-    # no map the solve sees; the replay lays them after it, as the build does
-    # (``pipeline/group_pad_stage``)
-    try:
-        from auto_patch_v2.pipeline.group_pad_stage import pad_cells as _pad_cells
-        from auto_patch_v2.pipeline.group_pad_stage import without_pads as _without_pads
-        _gpads, cl = _pad_cells(cl), _without_pads(cl)
-    except ImportError:                           # a tree that predates it
-        _gpads = []
     if hand_role:
         # lane lkbna15 (#2112/#2134): named sources re-roled BEFORE the map
         # is built (``tools/role_arm.py``), extract-only
@@ -2882,7 +2892,7 @@ def replay_problem(pkl: Path, resume: str, drop: list[str],
         return {"prefix_twice": _twice(icao, airport, cl, law, inputs,
                                        PackRead(_objs, _orep, _ocache))}
     if late is None:
-        return {**_rest(cl), "gpads": _gpads}
+        return _rest(cl)
     # spec §55 (4) THE LAST STAGE — the build's own function
     # (``pipeline/late_stage.run_late_stage``): the BASE solve (--solved-out
     # of the same airport WITHOUT its last-stage cells) is the constant and
@@ -2905,7 +2915,7 @@ def replay_problem(pkl: Path, resume: str, drop: list[str],
     pm_l, sol, lrep = got
     held.update(pm=pm_l, cs=lrep["cs"], cl=lrep["cl"], stage1=None,
                 stage=_dc.replace(held["stage"], pm=pm_l),
-                late={"sol": sol, "rep": lrep}, gpads=_gpads)
+                late={"sol": sol, "rep": lrep})
     return held
 
 
@@ -3149,17 +3159,6 @@ def replay(pkl: Path, resume: str, drop: list[str], json_out: Path | None,
             _late["group_seat"], _late["base"]["pm"], pm)}
         print(f"[{icao}] group seats carried onto the last stages' map: "
               f"{rep.reach_seed['group_seat'].get('carried')}")
-    _gp_result = None
-    if prob.get("gpads"):
-        # G3b: the last of the last stages, the build's own function
-        from auto_patch_v2.classify import load_rules as _load_rules
-        from auto_patch_v2.pipeline.group_pad_stage import run_group_pads
-        pm, sol, cl, _gp_result = run_group_pads(
-            prob["gpads"], cl, pm, sol, airport, law,
-            (rep.reach_seed or {}).get("group_seat"), rules=_load_rules(),
-            out=lambda m: print(f"[{icao}] {m}"))
-        _gp_result["pads"] = list(pm.group_pads)
-        stage = _dc.replace(stage, pm=pm)
     # 27a (10): the ribbon yields where the solve released a join pin — the
     # build's own post-solve step, so an --emit arm publishes it too
     try:
@@ -3240,13 +3239,6 @@ def replay(pkl: Path, resume: str, drop: list[str], json_out: Path | None,
               "design": rep.as_dict(), "counts": {k: v for k, v in counts.items()
                                                if not k.startswith("joint_dropped")},
               "joint_dropped": {k[14:]: v for k, v in counts.items() if k.startswith("joint_dropped.")}}
-    if _gp_result is not None:
-        result["group_pads"] = _gp_result
-        if emit_dir is not None:
-            # the stage's own record beside the patch (``record_card`` reads it)
-            Path(emit_dir).mkdir(parents=True, exist_ok=True)
-            (Path(emit_dir) / f"{icao}.group_pads.json").write_text(
-                json.dumps(_gp_result, indent=1, default=str))
     if sol.status.value in ("optimal", "feasible"):
         z = np.asarray(sol.z, float)
         result["runways"] = runway_read(pm, law, airport, z)

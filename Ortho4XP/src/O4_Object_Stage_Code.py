@@ -240,7 +240,6 @@ CODE_MODULES: tuple[str, ...] = (
     "auto_patch_v2.airport.generated_tile",     # #2178: one tile's share of the recipe
     "auto_patch_v2.airport.ground_frame_riders",
     "auto_patch_v2.airport.ground_shell",
-    "auto_patch_v2.airport.group_touch",       # 12-10e: does a loose piece touch its group
     "auto_patch_v2.airport.group_write",       # beta12 G4: the rigid group writer
     "auto_patch_v2.airport.hanging_objects",
     "auto_patch_v2.airport.hung_rows",
@@ -273,6 +272,10 @@ CODE_MODULES: tuple[str, ...] = (
     "auto_patch_v2.airport.one_building",
     "auto_patch_v2.airport.one_zero",
     "auto_patch_v2.airport.open_frame_seat",
+    "auto_patch_v2.airport.outline_decks",
+    "auto_patch_v2.airport.outline_groups",
+    "auto_patch_v2.airport.outline_links",
+    "auto_patch_v2.airport.outline_nodes",
     "auto_patch_v2.airport.own_ground_coarsen",
     "auto_patch_v2.airport.pack",
     "auto_patch_v2.airport.pack_access",
@@ -367,7 +370,6 @@ CODE_MODULES: tuple[str, ...] = (
     "auto_patch_v2.airport.soft_join",
     "auto_patch_v2.airport.split_bar",
     "auto_patch_v2.airport.split_guard",
-    "auto_patch_v2.airport.stacked_contact",
     "auto_patch_v2.airport.stage_cache",
     "auto_patch_v2.airport.stand_floor",
     "auto_patch_v2.airport.sunk_frame",
@@ -415,6 +417,7 @@ CODE_MODULES: tuple[str, ...] = (
     "auto_patch_v2.geom.line_walk",
     "auto_patch_v2.geom.lowest_face",
     "auto_patch_v2.geom.memo_scope",
+    "auto_patch_v2.geom.outline_pads",
     "auto_patch_v2.geom.pad_evidence",
     "auto_patch_v2.geom.parts",
     "auto_patch_v2.geom.place_matrix",
@@ -443,6 +446,7 @@ CODE_MODULES: tuple[str, ...] = (
     "auto_patch_v2.law.flat_site_schema",
     "auto_patch_v2.law.model",
     "auto_patch_v2.law.model_types",
+    "auto_patch_v2.law.outline_groups_schema",
     "auto_patch_v2.law.rebake_schema",
     "auto_patch_v2.law.reference_code",
     "auto_patch_v2.law.role_cap_schema",

@@ -20,9 +20,14 @@ OWN level only with :data:`LEVEL_CELLS_MIN` cells within :data:`LEVEL_DZ`
 of the floor read (~50 m2: a floored level under that joins its neighbour, 12-04a (3)).
 An unwitnessed pad takes the level of the group's nearest witnessed pad;
 with none witnessed every pad of the group takes the plurality floor of all
-the group's cells over them.  Two pads of one group sharing a vertex are ONE
-level (the one with more evidence; listed ``no_riser``): a riser between
-them is B2's.  A registered level reads its ``y`` as
+the group's cells over them.  AN OUTLINE ADDITION (``geom/outline_pads``,
+spec ``group-pads-architecture-review-20261215`` G2) never reads a
+neighbour: unwitnessed, it stands at its group's ROOT level (the record's
+``root`` level on the ground line, ``root``) -- the rule the last-stage
+group pad has (``classify/group_pad_mint``), never the tread plurality of
+cells a storey up nor the level of a pad across the group.  Two pads of one
+group sharing a vertex are ONE level (the one with more evidence; listed
+``no_riser``): a riser between them is B2's.  A registered level reads its ``y`` as
 ``platform.landing_rows`` holds it: a lower level its block's ``y_k`` +
 ``y_lo``; an upper level or a ramp landing its block's ``y_k`` + ``y``."""
 from __future__ import annotations
@@ -35,7 +40,7 @@ import numpy as np
 
 from ..model.planar import level_pad_ref
 
-__all__ = ["LEVEL_DZ", "LEVEL_CELLS_MIN", "FEET_M", "owned_pads"]
+__all__ = ["LEVEL_DZ", "LEVEL_CELLS_MIN", "FEET_M", "VOTED", "owned_pads"]
 
 #: contact cells this close to a level stand on it (m)
 LEVEL_DZ = 0.25
@@ -51,7 +56,7 @@ OWN_CELLS_MIN = 4
 class _Pad:
     """One pad of a group: its key, faces ``(face id, ref)``, level ``yk``,
     contact cells over it and those within LEVEL_DZ of ``yk``, how the level
-    was read (``own`` | ``nearest`` | ``group`` | ``no_riser`` |
+    was read (``own`` | ``nearest`` | ``group`` | ``root`` | ``no_riser`` |
     ``registered``) and, for a registered level, its block's key."""
 
     key: str
@@ -63,6 +68,8 @@ class _Pad:
     block: "str | None" = None
     #: contact cells within FEET_M of ``yk``
     feet: int = 0
+    #: an outline addition (``geom/outline_pads``)
+    addition: bool = False
 
 
 #: THE PAD IS ITS BASE REF (``model.planar.level_pad_ref``): a surplus piece
@@ -71,23 +78,63 @@ class _Pad:
 _pad_key = level_pad_ref
 
 
+#: the pads the last :func:`owned_pads` voted (no stamp), for the report
+VOTED: dict[str, _t.Any] = {}
+
+
+def _stamp_of(stamp: _t.Mapping[str, int], ref: str) -> "int | None":
+    """The group stamped on the pad ``ref`` was cut from (its base ref, its
+    platform unit's)."""
+    from ..model.planar import pad_base_ref, unit_ref_of
+    g = stamp.get(pad_base_ref(ref))
+    return g if g is not None else stamp.get(pad_base_ref(unit_ref_of(ref)))
+
+
 def _provenance(planar, law, airport, groups: _t.Mapping[int, int],
-                skip: _t.Container[int]) -> dict[str, int]:
-    """``cluster_pad._base_ref -> gid``: the group holding most parts of the
-    clusters each pad was minted for."""
+                skip: _t.Container[int], refs: _t.Iterable[str] = ()
+                ) -> tuple[dict[str, int], frozenset[str]]:
+    """``(cluster_pad._base_ref -> gid, the outline additions' base refs)``:
+    the group STAMPED on each pad at its mint (``classify/pad_stamp``;
+    one-pad review 2026-12-15 rows 21, 38).  A pad of ``refs`` with no
+    stamp is VOTED: the group holding most parts of the clusters it was
+    minted for (``cluster_pad._face_map``), a pad minted only as outline
+    additions (``<cid>/+<k>``) an addition; the voted pads are counted in
+    :data:`VOTED` (target 0)."""
+    from .cluster_pad import _base_ref
+    stamp = dict(getattr(planar, "pad_groups", None) or {})
+    out: dict[str, int] = {}
+    unstamped: set[str] = set()
+    for r in refs:
+        g = _stamp_of(stamp, r)
+        if g is None:
+            unstamped.add(_base_ref(r))
+        elif g not in skip:
+            out[_base_ref(r)] = int(g)
+    adds = frozenset(getattr(planar, "pad_additions", None) or ())
+    VOTED.clear()
+    VOTED.update(stamped=len(out), voted=0, refs=[])
+    if stamp and not unstamped:
+        return out, adds
+    from ..geom.outline_pads import is_addition
     from .cluster_pad import _face_map
     _got, by_ref, _y = _face_map(planar, law, airport, 0.0)
+    if not stamp:
+        adds = frozenset(b for b, cids in by_ref.items()
+                         if cids and all(map(is_addition, cids)))
     pids_of = {str(c.id): tuple(getattr(c, "pids", ()) or ())
                for c in getattr(airport, "clusters", None) or ()}
-    out: dict[str, int] = {}
     for base, cids in by_ref.items():
+        if base in out or (stamp and base not in unstamped):
+            continue
         votes: Counter = Counter()
         for cid in cids:
             pids = pids_of.get(cid) or pids_of.get(cid.rsplit("/", 1)[0], ())
             votes.update(groups[p] for p in pids if p in groups and groups[p] not in skip)
         if votes:
             out[base] = min(votes.items(), key=lambda kv: (-kv[1], kv[0]))[0]
-    return out
+            VOTED["voted"] += 1
+            VOTED["refs"].append(base)
+    return out, adds
 
 
 def _cells_over(tree, keys: list, cells: _t.Mapping[int, list]
@@ -103,6 +150,12 @@ def _cells_over(tree, keys: list, cells: _t.Mapping[int, list]
     return {k: {g: np.concatenate(v) for g, v in by.items()} for k, by in out.items()}
 
 
+def _ground_line(y: float, storey: float) -> float:
+    """A record's level on the ground line (C1), as :func:`_level` reads one."""
+    from ..geom.underside_map import ground_line
+    return round(ground_line(float(y), storey), 3)
+
+
 def _level(hs: np.ndarray, storey: float = 0.0) -> tuple[float, int]:
     """``(y_k, evidence)``: the evidence counted at the floor read, then the
     ground line applied (C1)."""
@@ -111,13 +164,27 @@ def _level(hs: np.ndarray, storey: float = 0.0) -> tuple[float, int]:
 
 
 def _levels(own: dict[str, tuple], geom: _t.Mapping[str, _t.Any],
-            over: _t.Mapping[str, np.ndarray], storey: float = 0.0
+            over: _t.Mapping[str, np.ndarray], storey: float = 0.0,
+            adds: _t.Container[str] = (), root: "float | None" = None
             ) -> dict[str, tuple[float, int, str]]:
     """``key -> (y_k, evidence, how)`` over one group's pads (module doc,
-    ITS LEVEL); ``own``: key -> (y_k, evidence) read on its own cells."""
+    ITS LEVEL); ``own``: key -> (y_k, evidence) read on its own cells;
+    ``adds`` the outline additions: each stands at the level of the
+    group's root pad with the most evidence, else at the record's ``root``
+    (MEASURED LGAV g4576: the record's root reads 5.95 m, an upper floor;
+    its root pads stand at 0) -- witnessed or not: the floors its own cells
+    read under that level are its pit, cut as its slices at that level
+    (``planar/low_slices`` G3; MEASURED KATL g124446: read on its own
+    cells it stood at -5.07, its slices 5 m under the cut's)."""
     wit = {k: v for k, v in own.items() if v[1] >= LEVEL_CELLS_MIN}
+    pads = [v for k, v in wit.items() if k not in adds]
+    at = max(pads, key=lambda v: (v[1], -v[0]))[0] if pads else root
+    if at is not None:
+        wit = {k: v for k, v in wit.items() if k not in adds}
     out: dict[str, tuple[float, int, str]] = {k: (y, c, "own") for k, (y, c) in wit.items()}
-    rest = [k for k in geom if k not in wit]
+    if at is not None:
+        out.update({k: (at, own.get(k, (0.0, 0))[1], "root") for k in geom if k in adds})
+    rest = [k for k in geom if k not in out]
     if not rest:
         return out
     if wit:
@@ -175,8 +242,12 @@ def _registered(lands: _t.Mapping[str, dict], rec: dict, block_yk: "float | None
 
 
 def owned_pads(planar, law, airport, groups: _t.Mapping[int, int], skip: _t.Container[int],
-               cells: _t.Mapping[int, list]) -> dict[int, list[_Pad]]:
-    """``gid -> its pads`` with their levels (module doc)."""
+               cells: _t.Mapping[int, list],
+               roots: _t.Mapping[int, float] = _t.cast(_t.Mapping[int, float], {})
+               ) -> dict[int, list[_Pad]]:
+    """``gid -> its pads`` with their levels (module doc); ``roots``: each
+    group's root level (its record's), the level of its unwitnessed outline
+    additions."""
     from shapely.ops import unary_union
     from shapely.strtree import STRtree
 
@@ -189,8 +260,9 @@ def owned_pads(planar, law, airport, groups: _t.Mapping[int, int], skip: _t.Cont
         return {}
     keys = [str(_pad_key(p[1])) for p in polys]
     over = _cells_over(STRtree([p[3] for p in polys]), keys, cells)
-    prov = _provenance(planar, law, airport, groups, skip)
+    prov, adds = _provenance(planar, law, airport, groups, skip, [str(p[1]) for p in polys])
     lands = getattr(getattr(planar, "registries", None), "landings", None) or {}
+    piece_y = dict(getattr(planar, "pad_levels", None) or {})
     storey = storey_m(law)
     owner: dict[str, int] = {}
     for p, k in zip(polys, keys, strict=True):
@@ -227,10 +299,17 @@ def owned_pads(planar, law, airport, groups: _t.Mapping[int, int], skip: _t.Cont
         plain = [k for k in ks if k not in lands]
         mine = {k: over[k][g] for k in plain if g in over.get(k, {})}
         own = {k: _level(hs, storey) for k, hs in mine.items()}
-        lv = _no_riser(_levels(own, {k: unary_union(shapes[k]) for k in plain}, mine, storey),
+        root = roots.get(g)
+        lv = _no_riser(_levels(own, {k: unary_union(shapes[k]) for k in plain}, mine, storey,
+                               adds, None if root is None else _ground_line(root, storey)),
                        {k: verts[k] for k in plain})
+        # a level piece stands at its level (``classify/level_pieces``), never
+        # at the root its outline neighbours join it to
+        lv.update({k: (round(float(piece_y[k]), 3), lv.get(k, (0.0, 0))[1], "level")
+                   for k in plain if k in piece_y})
         pads = [_Pad(k, tuple(faces[k]), y, len(mine.get(k, ())), c, how, None,
-                    int(np.sum(np.abs(mine[k] - y) <= FEET_M)) if k in mine else 0)
+                    int(np.sum(np.abs(mine[k] - y) <= FEET_M)) if k in mine else 0,
+                    k in adds)
                 for k, (y, c, how) in sorted(lv.items())]
         for k in sorted(set(ks) - set(plain)):
             blk = str(_pad_key(lands[k].get("block")) or "")

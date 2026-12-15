@@ -771,8 +771,6 @@ level_many_min_m2         = 250.0  # ... more than four lower heights in one gro
 level_narrow_m            = 3.0    # ... a floor piece's parts narrower than this are no level (RULINGS 2026-12-05e (1))
 level_cells_min           = 50     # ... a group's root is its OWN read from this many seat cells (constraints/group_pads LEVEL_CELLS_MIN)
 contact_close_m           = 3.0    # THE PAD FOOTPRINT (owner RULINGS 2026-12-08q (1)-(3), 12-08p (A); PROVISIONAL until a built read, 12-07d principle 19): a group's root pad is the outline of where it comes down to its root (wall bottoms, column feet, a floor on the ground), closed across this (a door in a wall, the bay between two feet), the holes its own plan covers filled, never past its plan (airport/group_record._contact_footprint); an eave, a balcony or a canopy past its feet is no part of it
-held_host_roles           = ["groundside_pavement", "parking_lot"]  # G3b PADS ON HELD GROUNDSIDE GROUND (owner 2026-12-09T00:58Z, RULINGS 2026-12-08o (3) "where the pad touches pavement or graded surface it obeys the pavement and grade laws"): a group's root pad standing on a solved face of one of these roles (a car park, groundside pavement; never a road carriageway, a band, the strip or the airside) is laid INSIDE it, the host welding to the pad's edge across a collar of the host's own role within the host's grade cap (pipeline/group_pad_weld); every other held ground stays unpadded (held_ground)
-held_weld_still_m         = 0.05   # ... AND A WELD MOVES NO OTHER GROUP'S GROUND PAST THE PAVEMENT VISIBILITY BAR (owner 2026-10-15 "pavement 0.05 m"; RULINGS 2026-12-07d bar template): a host's faces are triangulated off their rings alone, so the hole a collar cuts re-planes every old host triangle it crosses -- long ones in a large lot or gap -- and moves ground well off the collar (lane lb12g3c: 0.13 m under a group 11 m away); a hosted pad whose collar or re-drawn host moves the surface under ANOTHER group's contact or post by more than this is not laid (weld_neighbour)
 split_level_wall_cover    = 0.5    # A SPLIT-LEVEL BUILDING (owner 2026-11-05: "closed at the upper level, at least one open or untextured wall on the lower level(s) that would be inside terrain; it gets a pad at the lower level so the upper level sits at the graded upper height"; airport/split_level.py, planar/split_level_pit.py): a wall side is CLOSED at a height where its wall faces cover at least this share of its length; a side open for low_level_min_step_m or more above the building's lowest closed floor, facing ground that stands at least half that step above the closed side's, is the OPEN side; the building is a pit cut to its lower floor, its floor following the open side's rim.  MEASURED SBSP Hangar1 (-23.6209, -46.6560): the side facing the apron is open from y 0 to 15.7, the other sides closed from y 0.  0 disarms
 split_level_probe_m       = 3.0    # ... read on the wall faces within this of the side's line (the footprint's rotated rectangle)
 split_level_back_cut_m    = 5.0    # ... THE BACK IS CUT DOWN (owner sim read 2026-11-05T23:55Z, SBSP/KLAX #1909: "the apron should extend up to the building face on the airside, while the outside retaining wall and building floors should be exposed by cutting the terrain down around the back"): the pit reaches this far outside every TALL side (walls down to the lower floor), its floor at the lower floor there; the open (airside) side stays the rim, held flush at the upper floor.  0 = the old pit (the footprint alone)
@@ -1827,6 +1825,30 @@ floor_min_area_m2  = 100.0  # C1: a smaller plate part is not built
 plate_max_off_m    = 3.0    # C1: a plate whose median level stands further from the DEM is not built (read only on credible lidar, #2116 R2 G2)
 pad_cover_min      = 0.5    # #2116 R2 G1: a footprint this share inside a governed group's follower plan mints no pad
 plate_gap_max_m    = 30.0   # #2116 R2 C1b: an open strip this wide or less between two ground-floor parts of one follower is a plate part
+
+[outline_groups]                    # owner RULINGS 2026-12-13a/b (spec docs/specs/outline-groups-spec-20261213.md §3.5): objects whose plan outlines overlap or touch are ONE rigid group; one key per number of the owner-reviewed prototype (frames/planoutline), the owner's map corrections land here
+outline_cell_m          = 0.25    # plan grid; shapes in cells that touch, corners included, are one group (prototype plan_groups.py CELL)
+vertical_face_area_m2   = 1e-4    # a face with less plan area is drawn as its plan line
+sheet_top_max_m         = 0.5     # a ground sheet's top stands no higher (authored y)
+sheet_thin_max_m        = 0.3     # a ground sheet is no thicker
+sheet_aspect_cap_m      = 1.0     # cap on the thickness [placement] isolated_sheet_max_aspect x length allows
+fence_min_len_m         = 30.0    # a mixed file's line component is a fence from this length
+fence_min_h_m           = 0.3     # a lower line is a kerb or a marking
+fence_base_max_m        = 1.5     # a line starting this high stands on a deck (a railing)
+link_grid_m             = 1.0     # the link test's grid (prototype links.py F = 4 cells)
+link_half_width_m       = 6.0     # a link is under 12 m wide (13a first pass)
+link_min_gap_m          = 30.0    # a link is over 30 m long (13a first pass)
+link_group_min_m2       = 800.0   # smaller groups are not tested for links
+link_core_min_m2        = 1000.0  # a building's core is at least this large ...
+link_core_min_radius_m  = 10.0    # ... with an inner radius of at least this
+link_touch_m            = 2.0     # a thin region reaches a building within this (5 x 5 dilation)
+link_ring_m             = 5.0     # a building's need is read on this ring inside its edge
+link_level_grid_m       = 5.0     # the grid of the pack's own level
+link_level_piece_max_m2 = 2500.0  # larger pieces (plan box) do not vote for the pack's level
+railing_links           = false   # 13a first pass: a railing on a deck moves with the group it stands in and links nothing; true = a body, as the prototype drew it
+light_contents          = true    # spec §2.4: a light-only object inside ONE group's outline moves with that group
+frame                   = "flat"  # spec §3.4 (owner question 1, lane L2): "flat" = the pack's own relative heights inside a group; "drawn" = each family on our ground under its own anchor
+pad_outline             = true    # EXPERIMENT KNOB (spec group-pads-respec-20261214 R7; RULINGS 2026-12-13b, 14a, 14b), removed once adjudicated: a group's outline beyond every root pad is extra pad pieces of its cluster, kept [design] pad_frontage_m + [building_pad] frontage_near_miss_m off the airside (geom/outline_pads); false = the root pads alone
 
 [deck_gen]                          # spec docs/specs/2123.md Part A (#2123; owner RULINGS 2026-11-16y): a taxiway over a road the pack draws only as pavement gets a GENERATED deck
 max_cover_m       = 100.0   # A1 (3) / Q2: a road covered longer than this is a tunnel (its covered length, not the deck's)

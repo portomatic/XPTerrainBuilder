@@ -103,7 +103,8 @@ from ..model.airport import Airport
 from ..model.end_area import end_area_lengths
 from ..model.frame import XY
 from ..model import clocks as _clocks
-from ..model.planar import is_late_ref, is_osm_ribbon_ref   # 30e (6): the ribbon ref; §52, §53
+from ..model.planar import (  # 30e (6): the ribbon ref; §52, §53
+    is_late_ref, is_osm_ribbon_ref, pad_base_ref)
 from .airside_edge import airside_edge_flip
 from .apt_shoulder import mint_apt_shoulders, taxiway_entrances
 from .blast_pad import blast_pad_end
@@ -123,6 +124,8 @@ from .open_default import (DEFAULT_ROAD_KEY, apron_witness, narrow_road, open_pa
 from .pad_touch import (EVIDENCE_KEY, HELD_KEY, STRIP_KEY, WELD_KEY, dem_step_m, gridded,
                         is_held_step, is_touching, part_evidence,
                         touch_distances)
+from ..model.outline_pad import OUTLINE_PAD_KEY
+from .outline_cells import is_addition_cell, kept_off, yield_to_gap_aprons
 from .rules import Rules, load_rules
 from .taxi_letter import letter_faces_by_neighbour, strongest_letter
 from .throat import split_throats
@@ -981,8 +984,18 @@ def _classify(airport: Airport, law: Law, rules: Rules, cache,
 
     laps.section("pads")
     # ── pads ───────────────────────────────────────────────────────
-    for ref, poly in ev.pads:
-        add("building", ref, poly, "building", evidence=upper.get(ref))
+    from .pad_stamp import LEVEL_KEY, STAMP_KEY
+    for ref, poly in kept_off(ev.pads, ev.outline_refs, cells, law, stats,
+                              getattr(airport, "runways", ())):
+        _ev = dict(upper.get(ref) or {})
+        if pad_base_ref(ref) in ev.outline_refs:
+            _ev[OUTLINE_PAD_KEY] = 1.0
+        if pad_base_ref(ref) in ev.pad_groups:
+            # one-pad review rows 21/38: the pad's group, stamped at its mint
+            _ev[STAMP_KEY] = int(ev.pad_groups[pad_base_ref(ref)])
+        if pad_base_ref(ref) in ev.pad_levels:
+            _ev[LEVEL_KEY] = float(ev.pad_levels[pad_base_ref(ref)][1])
+        add("building", ref, poly, "building", evidence=_ev or upper.get(ref))
     stats["pads_dropped"] = ev.dropped_pads
     # owner RULINGS 2026-09-10ag: the pads a SKIRT made unnecessary
     stats["pads_skirted"] = len(ev.skirted_pads)
@@ -1002,7 +1015,8 @@ def _classify(airport: Airport, law: Law, rules: Rules, cache,
     from .frontage_wall import frontage_walls
     walls = frontage_walls(airport, law, cells)
     stats["frontage_walls"] = len(walls)
-    cells, n_cut = _cut_back_groundside(cells, law, rules, airport, walls=walls)
+    cells, n_cut = _cut_back_groundside(cells, law, rules, airport, walls=walls,
+                                        unheld={c.ref for c in cells if is_addition_cell(c)})
     stats["mixed_pad_cutbacks"] = n_cut
     stats["pad_rim_welds"] = sum(1 for c in cells if c.evidence.get(WELD_KEY))
     # §52 (RULINGS 2026-10-04d (3)): the facade strips and lots — after §27
@@ -1021,6 +1035,9 @@ def _classify(airport: Airport, law: Law, rules: Rules, cache,
     laps.section("gap pieces")
     from .gap_mint import mint_gap_pieces
     stats.update(mint_gap_pieces(airport, ev, cells, law, rules, add, notes))
+    # 14a: an apron the gap mint made wins an outline addition (outline_cells)
+    from .gap_mint import standoff_m
+    cells = yield_to_gap_aprons(cells, law, standoff_m(law), rules.cells.min_area_m2, stats)
     # THE ROAD REACH (RULINGS 2026-10-22g): after the gap pieces, so it re-cuts
     # no gap-apron part (stage-1 airside) and no piece the envelope minted;
     # then every road THROUGH a gap piece, the piece cut (RULINGS 2026-12-12a)
@@ -1123,13 +1140,13 @@ def _classify(airport: Airport, law: Law, rules: Rules, cache,
     laps.section("sunk pads")
     from .pad_sunk import hold_sunk_cells
     cells, stats["pads_sunk_held"] = hold_sunk_cells(cells, airport, law, rules.cells.min_area_m2)
-    # G3b (spec beta12-g3-review-20261208 §4 R1): THE GROUPS' OWN PADS, after
-    # every cell above -- LAST-STAGE cells no pass here reads; no base map
-    # carries them (``pipeline/stage_one_map.gap_free``), they are cut and
-    # laid at their group's seat after the car lots (``pipeline/group_pad_stage``)
-    for _ref, _poly in ev.group_pads:
-        add("building", _ref, _poly, "building")
-    stats["group_pads"] = len(ev.group_pads)
+    # RULINGS 2026-12-15b (2): no road or lot stands on a pad, by construction
+    from .outline_cells import roads_in_pads
+    _rp = roads_in_pads(cells)
+    stats["roads_in_pads"], stats["roads_in_pads_m2"] = _rp[0], _rp[1]
+    if _rp[0]:
+        notes.append(f"roads in pads: {_rp[0]} cell(s), {_rp[1]:,.1f} m2: "
+                     + "; ".join(f"{r} {a:g}" for r, a in _rp[2]))
     laps.section("cut lines")
     cut: list[CutLine] = []
     for ln, c in taxi_parts:
@@ -1352,7 +1369,8 @@ def _cut_back_groundside(cells: list[Cell], law: Law, rules: Rules,
                          airport: Airport | None = None,
                          only: _t.Iterable[int] | None = None,
                          hold: bool = True,
-                         walls: _t.Mapping[str, _t.Any] | None = None
+                         walls: _t.Mapping[str, _t.Any] | None = None,
+                         unheld: _t.Collection[str] = frozenset()
                          ) -> tuple[list[Cell], int]:
     """THE PAD'S GROUNDSIDE EDGE (owner RULINGS 2026-10-09j, spec §63;
     before it the pad set-back of 2026-09-01g/i and 2026-09-04u).  Each
@@ -1385,6 +1403,10 @@ def _cut_back_groundside(cells: list[Cell], law: Law, rules: Rules,
     two-floor unit -- a cell touching such a pad within ``pad_frontage_m``
     of its face is HELD (knifed) whatever ``hold`` says: its frontage
     stands at the groundside floor, the step to the pad is a wall.
+
+    ``unheld``: pad refs never hillside-held (a group outline addition, spec
+    group-pads-respec B2: a road welds to the pad edge unconditionally,
+    12-12j, and carries any descent outside it).
 
     Returns the cells and the number the KNIFE cut (the held terraces)."""
     back = law.tables.structures.building_pad.groundside_cutback_m
@@ -1451,7 +1473,7 @@ def _cut_back_groundside(cells: list[Cell], law: Law, rules: Rules,
             if STOREY_Y_KEY not in c.evidence and c.evidence.get(ARM_PAD_KEY) != ref and (
                     (wall is not None and g.distance(wall) <= float(
                         law.tables.emit.design.pad_frontage_m))
-                    or (hold and is_held_step(
+                    or (hold and ref not in unheld and is_held_step(
                         law, dem_step_m(g, pads[ref], knives[ref], airside, dem, law)))):
                 held.append(ref)
                 cutters.append(knives[ref])    # HELD: the terrace's knife

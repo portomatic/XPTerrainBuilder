@@ -304,17 +304,21 @@ def _framed_water(got: list, qs: list, feet: dict, frame: tuple, kw: tuple,
                   seat_map) -> "_wl.WaterLayers | None":
     """THE WATER LAYERS of one cluster in ONE height frame (architecture
     review I1; ``airport/group_frame``): its triangles ``got`` (parts ``qs``)
-    as the reference family stands them (``zero`` its ``P``); a cluster of
-    several anchor families has every other family's triangles, feet and
-    bases moved by ``P_u - zero`` first and carries its own underside map
-    read in that frame (``seat``) and per cell the family of its touch."""
-    p_of, u_of, area = frame
+    as the reference family stands them (``zero`` its ``P``); a cluster
+    whose rows stand off that frame (several anchor families, or rows off
+    the group's one datum) has their triangles, feet and bases moved by
+    their flat-frame lift first (``group_frame.flat_lifts``, owner RULINGS
+    2026-12-13d) and carries its own underside map read in that frame
+    (``seat``) and per cell the family of its touch."""
+    p_of, u_of, area, zeros = frame
     band, cid, layers, footed = kw
     zero = _gf.reference(qs, area, p_of, u_of)
     zero = 0.0 if zero is None else zero
     fams = {u_of.get(q, -1) for q in qs}
-    shift = [p_of.get(q, zero) - zero for q in qs]
-    if len(fams) == 1 or not any(abs(s) > 1e-6 for s in shift):
+    # the flat frame on the group's one datum (owner RULINGS 2026-12-13d (1))
+    lift = _gf.flat_lifts(qs, area, p_of, u_of, zeros)
+    shift = [lift.get(q, 0.0) for q in qs]
+    if not any(abs(s) > 1e-6 for s in shift):
         tris = np.concatenate([g[0] for g in got])
         floor_ok = np.concatenate([g[1] for g in got])
         base_y = np.concatenate([np.full(len(g[0]), g[0][:, :, 2].min()) for g in got])
@@ -366,6 +370,7 @@ def _derive(airport, law, cache) -> dict:
     out: dict = {}
     water: dict = {}
     p_of, u_of = _gf.pid_p(airport)
+    zeros = _gf.member_zeros(part.units)
     area = {q: float(getattr(p, "area_m2", 0.0) or 0.0) for q, p in parts.items()}
     for key, cid, pids in unit_population(airport):
         pair = [(q, g) for q in sorted(pids) if (g := placer.placed(*by_pid[q])) is not None]
@@ -380,7 +385,7 @@ def _derive(airport, law, cache) -> dict:
         # FOOTLESS: no underside map (today's carriers seat it, spec §1); its
         # water line is read all the same (spec one-seat-s2c W1) -- in ONE
         # frame (architecture review I1, ``airport/group_frame``)
-        w = _framed_water(got, qs, feet, (p_of, u_of, area), (band, cid, layers, footed),
+        w = _framed_water(got, qs, feet, (p_of, u_of, area, zeros), (band, cid, layers, footed),
                           lambda lay, k=key, c=cid: _um.underside(lay, k, c, near, storey))
         if w is not None:
             water[key] = w

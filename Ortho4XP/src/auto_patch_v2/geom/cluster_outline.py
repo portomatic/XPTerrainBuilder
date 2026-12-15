@@ -21,6 +21,7 @@ import typing as _t
 from shapely.geometry import LineString, MultiPolygon, Point, Polygon
 from shapely.ops import unary_union
 from shapely.strtree import STRtree
+from .outline_pads import outline_additions
 from .sunk_cluster import closed_outline, is_sunk, sunk_ground
 from .rotated_rect import rotated_rectangle
 
@@ -384,6 +385,7 @@ def cluster_outlines(clusters: _t.Sequence[_t.Any],
                      refused=None,
                      slope=None,
                      routes=None,
+                     outline=None,
                      ) -> "tuple[list[tuple[str, _t.Any, Polygon]], dict[str, int]]":
     """``([(pad id, cluster, its pad polygon), ...], counts)`` in the
     planar frame's metres — one entry per PIECE, and each PIECE IS ITS
@@ -549,6 +551,13 @@ def cluster_outlines(clusters: _t.Sequence[_t.Any],
     NEITHER new rule and is counted ``unmeasured``: an unmeasured
     population must never be read as a refused one, the same discipline
     ``plan_clusters`` keeps for a plan with no solid heights.
+
+    THE GROUP OUTLINE'S ADDITIONS (spec ``group-pads-respec-20261214`` R2-R6;
+    owner RULINGS 2026-12-13b, 14a): with ``outline`` (an
+    ``outline_pads.OutlineArm``) each cluster's group outline beyond every
+    root above is appended AFTER all roots, as ``<id>/+<k>`` pieces of the
+    same cluster (``geom/outline_pads``).  The roots and ``counts["pads"]``
+    are exactly as with ``outline=None`` (R1).
 
     ``touch_m <= 0`` disarms the close (rule 2); ``bridge_m <= 0``
     disarms (2a); ``airside=None``
@@ -742,6 +751,10 @@ def cluster_outlines(clusters: _t.Sequence[_t.Any],
             out.append((cid if len(pieces) == 1 else f"{cid}/{k}", c, piece))
             taken.append(piece)
     counts["pads"] = len(out)
+    if outline is not None:
+        out.extend(outline_additions(clusters, order, taken, to_xy, outline,
+                                     shades, counts,
+                                     owners=[str(getattr(c, "id", "")) for _i, c, _g in out]))
     return out, counts
 
 

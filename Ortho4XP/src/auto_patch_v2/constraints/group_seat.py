@@ -18,8 +18,10 @@ parts adapt per part and stay out of its maps and its seat (12-04k (1)); a
 group is read through its underside maps (``GroupRecord.under_keys``).
 
 THE PADS (``constraints/group_pads``): a pad is the group's whose cluster it
-was minted for, at the level of the group's contact cells over it; two pads
-of one group sharing a vertex are one level.
+was minted for, at the level of the group's contact cells over it (an
+unwitnessed outline addition at the record's root level, G2 of spec
+``group-pads-architecture-review-20261215``); two pads of one group sharing
+a vertex are one level.
 
 THE SEAT, in the owner's order (review ``beta12-r2-review-20261207`` §4,
 replacing core §3.2):
@@ -30,6 +32,15 @@ replacing core §3.2):
    airside face nearest each door cell (a HELD block's face reads its
    datum ``D``, the pavement solve's weld, 09-30f).  Its held pads are
    reported (``multi``; a storey off: ``held_off``, R4 G2c ties them).
+   ONE HEIGHT (owner RULINGS 2026-12-13d (1)): where the group owns rows
+   written whole at the zero their pack cut was read from (an object
+   floor's seat, ``airport/object_floor.seat_records``), that zero ``F``
+   places the group, so ``y`` is the airside-facing wall level (the door
+   line or one of its ``others``) that puts ``z0`` within the visibility
+   bar of ``F``, when one does (:func:`_floor_door`; KATL's terminal E: two
+   wall levels 4.3 m apart, the modal one stood the group 4.3 m under its
+   own floor rows).  Where none does the door line stands and the group
+   is listed (``floor_off``).
 2. ``held`` -- no door line: ``z0 = D - y_k`` of the held pad with the most
    contact cells; every other held witness is reported (``multi``), and
    two more than one storey apart and further than the airside pavement
@@ -82,6 +93,7 @@ import numpy as np
 from ..geom import exact as _exact
 from ..law import Law
 from ..model.constraints import Linear, Source
+from ..model.group_record import root_levels
 from ..model.planar import PlanarMap
 from .group_pads import FEET_M, LEVEL_DZ
 
@@ -110,6 +122,9 @@ _SOURCES = ("airside", "held", "groundside", "ground", "isolated")
 REPORT_KEY = "group_seat"
 #: two pins on one vertex further apart than this leave it unpinned (m)
 SAME_M = 0.01
+#: a wall level confirms the group's floor zero within the visibility bar
+#: on ground and objects (owner RULINGS 2026-09-12y, 12-07d)
+_FLOOR_DOOR_M = 0.5
 GEN = "group_seat"
 #: a HARD head at the pad's own tier (``[design] hard_rulings``, the relax
 #: order's pad row): the head ``group_level``'s pins carry
@@ -140,6 +155,8 @@ class GroupSeat:
     #: the rule ``constraints/group_publish`` reads its zero by at
     #: publication (``contacts`` | ``isolated``; ``""``: seated here)
     read: str = ""
+    #: the face ids of its outline additions (:func:`_addition_ties`)
+    adds: tuple[int, ...] = ()
 
 
 def _cells(m: _t.Any) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -321,6 +338,44 @@ def _door_seat(surf: _Surface, rec: _t.Any, held_d: _t.Mapping[int, float]
     return a - float(door.y), "airside", len(got), [p for _z, _h, p in got]
 
 
+def _floor_zeros(planar: PlanarMap, recs: _t.Sequence[_t.Any]) -> dict[int, float]:
+    """``gid -> F``: the zero the pack cut of an object floor was read from,
+    ``E - offset``, of every group owning a row written whole at it (module
+    doc, rule 1; a row cut between groups is its largest group's), the
+    value most of its rows give."""
+    from collections import Counter
+
+    from ..airport import object_floor as _of
+    from ..airport import terrain_shaped as _ts
+    floors = tuple(getattr(planar, "object_floors", ()) or ())
+    if not floors:
+        return {}
+    at = {str(r["id"]): float(r["elevation"]) for r in _of.seat_records(floors)
+          if r.get("seat") in (_ts.OBJECT_FLOOR_SEAT, _of.FRAME_SEAT)}
+    best: dict[str, tuple[int, int, float]] = {}
+    for rec in recs:
+        for m in rec.members:
+            row = str(m.row)
+            if row in at and len(m.pids) > best.get(row, (-1,))[0]:
+                best[row] = (len(m.pids), int(rec.gid), at[row] - float(m.offset_m))
+    votes: dict[int, Counter] = {}
+    for _n, gid, f in best.values():
+        votes.setdefault(gid, Counter())[round(f, 3)] += 1
+    return {g: max(c.items(), key=lambda kv: (kv[1], kv[0]))[0] for g, c in votes.items()}
+
+
+def _floor_door(door: tuple, rec: _t.Any, f: float) -> "tuple | None":
+    """:func:`_door_seat`'s seat re-read on the airside-facing wall level
+    (the door line or one of its ``others`` of :data:`MULTI_MIN` cells) that
+    stands ``z0`` within :data:`_FLOOR_DOOR_M` of the floor zero ``f``
+    (module doc, rule 1), or ``None`` when none does."""
+    line = rec.door_line
+    a = door[0] + float(line.y)
+    ys = [float(line.y)] + [float(y) for y, k in (line.others or ()) if int(k) >= MULTI_MIN]
+    y = min(ys, key=lambda v: abs(a - v - f))
+    return None if abs(a - y - f) > _FLOOR_DOOR_M else (a - y, *door[1:])
+
+
 def _seat_of(surf: _Surface, st: list, cs: list, door: "tuple | None", held: list,
              paved: bool = False) -> "tuple | None":
     """``(z0, rule, other witnesses, stations)`` of one group by the
@@ -448,7 +503,9 @@ def seat_groups(planar: PlanarMap, law: Law, airport: _t.Any,
     from the GROUP RECORDS (``Airport.group_records``; their ``under_keys``
     and ``adapted_pids`` as ``airport/group_record.with_planar`` set them).
     ``out_rep`` takes the counters: ``classes``, ``unseated`` (with their
-    place), ``conflicts``, ``held_off`` (a held pad a storey off the door
+    place), ``conflicts``, ``floor_door`` / ``floor_off`` (rule 1's floor
+    zero: door levels it moved / groups it confirms no level of),
+    ``held_off`` (a held pad a storey off the door
     line's zero), ``no_riser``.  Rules 0 and 4-6 and ``isolated`` come out
     with their ``read`` (module doc)."""
     from ..law.tables import storey_m
@@ -462,13 +519,15 @@ def seat_groups(planar: PlanarMap, law: Law, airport: _t.Any,
     conflicts = rep.setdefault("conflicts", [])
     unseated = rep.setdefault("unseated", [])
     held_off = rep.setdefault("held_off", [])
+    floor_off = rep.setdefault("floor_off", [])
     if not recs:
         return []
     seat = [r for r in recs if not r.excepted]
     iso = [r for r in recs if r.cls == "isolated"]
     skip = frozenset(r.gid for r in recs if r.excepted)
     cells, stations, groups = _record_maps(airport, seat)
-    pads = owned_pads(planar, law, airport, groups, skip, cells) if cells else {}
+    pads = owned_pads(planar, law, airport, groups, skip, cells, root_levels(seat)) \
+        if cells else {}
     held_d = _held(planar, law, levels)
     surf = _Surface(planar, law, airport, levels)
     storey = storey_m(law)
@@ -477,6 +536,11 @@ def seat_groups(planar: PlanarMap, law: Law, airport: _t.Any,
     to_xy, to_ll = airport.frame.transformers()
     out: list[GroupSeat] = []
     rep["no_riser"] = sum(1 for ps in pads.values() for p in ps if p.how == "no_riser")
+    from .group_pads import VOTED
+    # one-pad review rows 21/38: pads owned by their stamp, and the voted rest
+    rep["pads_stamped"], rep["pads_voted"] = VOTED.get("stamped", 0), VOTED.get("voted", 0)
+    floor = _floor_zeros(planar, seat)
+    rep["floor_door"] = 0
     for rec in seat:
         gid = int(rec.gid)
         pids = tuple(sorted(int(p) for p in rec.pids if p not in set(rec.adapted_pids)))
@@ -486,6 +550,14 @@ def seat_groups(planar: PlanarMap, law: Law, airport: _t.Any,
         held = [(next(held_d[f] for f, _r in p.faces if f in held_d) - p.yk, p.cells)
                 for p in hp]
         door = _door_seat(surf, rec, held_d)
+        if door is not None and gid in floor:
+            on = _floor_door(door, rec, floor[gid])
+            if on is None:
+                floor_off.append({"gid": gid, "z0": round(door[0], 3), "floor": floor[gid],
+                                  "at": _place(rec, [], to_ll)})
+            else:
+                rep["floor_door"] += int(abs(on[0] - door[0]) > 1e-9)
+                door = on
         if door is None:
             bad = _conflict(gid, _witnesses(None, [
                 (z, c, set().union(*(face_vertex_set(planar, planar.faces[f])
@@ -533,7 +605,8 @@ def seat_groups(planar: PlanarMap, law: Law, airport: _t.Any,
                          and not (p.how == "registered" and p.block in hk)
                          for f, r in p.faces)),
             tuple((int(c), round(float(z), 3)) for c, z in multi), int(nst),
-            _feet(own), kept))
+            _feet(own), kept,
+            adds=tuple(sorted(f for p in own if p.addition for f, _r in p.faces))))
     for rec in iso:
         # §3: its class seat, read at publication over its lowest feet
         out.append(_later(rec, tuple(sorted(int(p) for p in rec.pids
@@ -600,7 +673,8 @@ def _pins(planar: PlanarMap, seats: _t.Sequence[GroupSeat], const: _t.Container[
           soft: _t.Mapping[int, str] = _t.cast(_t.Mapping[int, str], {}),
           runout: _t.Container[str] = (),
           welds: _t.Mapping[int, list] = _t.cast(_t.Mapping[int, list], {}),
-          held_v: _t.Container[int] = ()) -> tuple[dict, int, list[float], dict]:
+          held_v: _t.Container[int] = (),
+          floors: _t.Container[str] = ()) -> tuple[dict, int, list[float], dict]:
     """``(vertex -> (its seat, y_k, ref), riser vertices, |constant - z0 -
     y_k|, gid -> [(face, why)] left unpinned)``.  A face is left to stage 2
     whole when it welds a stage-2 airside or a structure vertex (``soft``,
@@ -611,7 +685,11 @@ def _pins(planar: PlanarMap, seats: _t.Sequence[GroupSeat], const: _t.Container[
     one group's are one level, ``group_pads``) is a RISER no pad here can
     stand on: both faces are left to today's rows (``"riser"``; B2 mints
     the riser strip) -- the count is of those vertices; so is a face meeting
-    a level today's rows hold (:func:`_meets_today`)."""
+    a level today's rows hold (:func:`_meets_today`).  A LEVEL PIECE
+    (``floors``: ``classify/level_pieces``, by base ref) is the floor the
+    structure beside it stands back from (#1903): a structure vertex never
+    leaves it to stage 2, it stands at its level."""
+    from ..model.planar import pad_base_ref
     from ..model.planar import face_vertex_set
     dev: list[float] = []
     back: dict[int, list[tuple[int, str]]] = {}
@@ -625,8 +703,10 @@ def _pins(planar: PlanarMap, seats: _t.Sequence[GroupSeat], const: _t.Container[
             vs = face_vertex_set(planar, planar.faces[fid])
             apron, off = _apron_held(s, yk, vs, const, levels, welds)
             dev.extend(off)
+            lvl = pad_base_ref(ref) in floors
             why = ("runout" if ref in runout else
-                   next((soft[v] for v in vs if v in soft), "apron" if apron else
+                   next((soft[v] for v in vs if v in soft
+                         and not (lvl and soft[v] == "structure")), "apron" if apron else
                         "riser" if _meets_today(s, vs, kept, held_v) else None))
             if why:
                 back.setdefault(s.gid, []).append((fid, why))
@@ -647,6 +727,62 @@ def _pins(planar: PlanarMap, seats: _t.Sequence[GroupSeat], const: _t.Container[
         for v in vs:
             out.setdefault(v, (s, yk, ref))
     return out, len(risers), dev, back
+
+
+#: why a face is left to stage 2 that an outline addition rides its own
+#: group's pad through (:func:`_addition_ties`)
+_TIE_WHY = frozenset({"plateau", "riser", "apron"})
+
+
+def _addition_ties(planar: PlanarMap, seats: _t.Sequence[GroupSeat], back: _t.Mapping,
+                   pinned: _t.Container[int], const: _t.Container[int],
+                   keep_out: _t.Container[int]
+                   ) -> dict[int, tuple[GroupSeat, int, float, str]]:
+    """``vertex -> (seat, datum vertex, rise, ref)``: AN ADDITION RIDES ITS GROUP'S
+    PAD (spec ``group-pads-architecture-review-20261215`` G2).  An outline
+    addition never fronts the airside, so it is left to stage 2 only through
+    the pad of its own group it shares a rim with (a held root a door-line
+    seat does not pin: ``riser``; a root an apron plateau places: ``plateau``,
+    ``apron``) -- one level with it (``group_pads``: a shared vertex is one
+    level).  Left free it drifts off that level (MEASURED KATL g4226: the
+    root 0.17 m, its additions 0.45-0.55 m off ``z0``, sharing no vertex
+    with it).  Each such addition's vertices are tied rigid (``rise`` =
+    the two pads' ``y_k`` apart) to ONE datum vertex: one it shares with
+    its group's other pads (a stage-1 constant first, then a pinned one),
+    else the nearest vertex of its group's roots (an addition's where the
+    group has no root face); never a vertex an airside face carries unless
+    a constant, and no tied vertex is a constant, a pinned or an airside
+    one -- as a seat stage 2 places is (:func:`pin_pads`)."""
+    from ..model.planar import face_vertex_set
+    out: dict[int, tuple[GroupSeat, int, float, str]] = {}
+    for s in seats:
+        why = dict(back.get(s.gid, ()))
+        tie = [f for f in s.adds if why.get(f) in _TIE_WHY]
+        if not tie:
+            continue
+        ref = {f: r for f, r, _y in s.faces}
+        yk = {f: y for f, _r, y in s.faces}
+        roots = [f for f in yk if f not in s.adds] or [f for f in yk if f not in tie]
+        at: dict[int, float] = {}
+        for f in roots:
+            for v in face_vertex_set(planar, planar.faces[f]):
+                if v in const or v not in keep_out:
+                    at.setdefault(v, yk[f])
+        if not at:
+            continue
+        for f in tie:
+            vs = face_vertex_set(planar, planar.faces[f])
+            shared = sorted(vs & set(at))
+            if shared:
+                d = min(shared, key=lambda v: (v not in const, v not in pinned, v))
+            else:
+                c = np.mean([planar.vertices[v].xy for v in vs], axis=0)
+                d = min(at, key=lambda v: (float(np.hypot(*(np.asarray(planar.vertices[v].xy)
+                                                             - c))), v))
+            for v in vs:
+                if v != d and v not in const and v not in keep_out and v not in pinned:
+                    out.setdefault(v, (s, d, round(yk[f] - at[d], 3), ref.get(f, "")))
+    return out
 
 
 def _meets_today(s: GroupSeat, vs: _t.Collection[int], kept: _t.Container[int],
@@ -737,10 +873,12 @@ def pin_pads(planar: PlanarMap, law: Law, seats: _t.Sequence[GroupSeat], cs: _t.
                for v in face_vertex_set(planar, planar.faces[f])}
               if getattr(planar.registries, "held", None) else set())
     at, riser, dev, back = _pins(planar, seats, const, keep_out, levels, soft, runout,
-                                 _welds(cs, const), held_v)
+                                 _welds(cs, const), held_v,
+                                 frozenset(getattr(planar, "pad_levels", None) or ()))
     from .sheet_pins import sheet_pins
     sheet = sheet_pins(planar, law, seats, keep_out | const | set(at))
     at.update(sheet)
+    ties = _addition_ties(planar, seats, back, at, const, keep_out)
     pins = {v: s.z0 + yk for v, (s, yk, _r) in at.items() if s.source not in FREE}
     heads = _pad_heads(law)
 
@@ -767,9 +905,13 @@ def pin_pads(planar: PlanarMap, law: Law, seats: _t.Sequence[GroupSeat], cs: _t.
         d, yd = datums.setdefault(s.gid, (v, yk))
         if d != v:
             rows.extend(_two_sided(((v, 1.0), (d, -1.0)), yk - yd, src))
+    for v, (s, d, rise, ref) in sorted(ties.items()):
+        rows.extend(_two_sided(((v, 1.0), (d, -1.0)), rise,
+                               Source(GEN, RULING, (f"group_seat:g{s.gid}", ref))))
     kept["linears"] = (*kept["linears"], *rows)
     return _dc.replace(cs, **kept), {
-        "pinned": len(pins), "rigid": len(at) - len(pins), "riser_vertices": riser,
+        "pinned": len(pins), "rigid": len(at) - len(pins), "addition_ties": len(ties),
+        "riser_vertices": riser,
         "dead_rows": dead, "constant_off": sum(1 for d in dev if d > SAME_M),
         "sheet_pins": len(sheet),
         "unpinned": {k: sum(1 for b in back.values() for _f, w in b if w == k)
@@ -819,7 +961,7 @@ def log_line(icao: str, rep: _t.Mapping[str, _t.Any]) -> str:
     """The say-lines of the rewrite's report: the counts, then one line per
     seat conflict (R6: both zeros, the gap, their cells, where) and per
     unseated group (bar 0: its place)."""
-    keep = {k: (len(v) if k in ("unseated", "conflicts", "held_off") else v)
+    keep = {k: (len(v) if k in ("unseated", "conflicts", "held_off", "floor_off") else v)
             for k, v in rep.items()
             if k != "seats"}
     out = [f"[{icao}] group seats (RULINGS 2026-12-04a/b, 12-07a (4)): {keep}"]
@@ -828,6 +970,8 @@ def log_line(icao: str, rep: _t.Mapping[str, _t.Any]) -> str:
                for u in rep.get("unseated", ()))
     out.extend(f"[{icao}]   held pad off the door line: g{h['gid']} z0 {h['z0']} held "
                f"{h['held']} at {h['at']}" for h in rep.get("held_off", ()))
+    out.extend(f"[{icao}]   floor zero off every wall level: g{h['gid']} z0 {h['z0']} floor "
+               f"{h['floor']} at {h['at']}" for h in rep.get("floor_off", ()))
     return "\n".join(out)
 
 
@@ -835,6 +979,7 @@ def _record(s: GroupSeat) -> dict:
     return {"gid": s.gid, "z0": s.z0, "source": s.source, "stations": s.stations,
             "feet": list(s.feet), "pids": list(s.pids),
             "faces": [list(f) for f in s.faces], "multi": [list(m) for m in s.multi],
+            **({"adds": list(s.adds)} if s.adds else {}),
             **({"read": s.read} if s.read else {})}
 
 
@@ -867,29 +1012,7 @@ def published(records: _t.Iterable[_t.Mapping[str, _t.Any]], surf: _t.Any = None
         out, got = resolve(out, by, SolvedReader(planar, law, surf, airport), law)
         if counts is not None:
             counts.update(got)
-    return tuple({k: v for k, v in r.items() if k != "read"}
-                 for r in _with_group_pads(out, getattr(planar, "group_pads", ()) or ()))
-
-
-def _with_group_pads(rows: _t.Sequence[dict], pads: _t.Sequence[_t.Mapping]) -> list[dict]:
-    """``rows`` with each G3b pad (``PlanarMap.group_pads``, spec
-    ``beta12-g3-review-20261208`` §4 R3/R4) on its group's seat: the ``z0``
-    the pad was laid at (publication never reads the seat again on the
-    pads) and the pad in ``faces`` ([face, ref, y])."""
-    if not pads:
-        return list(rows)
-    by: dict[int, list] = {}
-    for p in pads:
-        by.setdefault(int(p["gid"]), []).append(p)
-    out = []
-    for r in rows:
-        got = by.get(int(r["gid"]))
-        if got:
-            r = {**r, "z0": got[0]["z0"],
-                 "faces": [*(r.get("faces") or ()),
-                           *([int(p["face"]), str(p["ref"]), float(p["y"])] for p in got)]}
-        out.append(r)
-    return out
+    return tuple({k: v for k, v in r.items() if k != "read"} for r in out)
 
 
 def record_seat(seat: "_t.Mapping[str, _t.Any] | None",

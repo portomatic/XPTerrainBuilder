@@ -8,8 +8,10 @@ hermetic twins (hand-built parts and records, no file, no network).
   one, or carrying a written rider at its point, is written too (owner
   RULINGS 2026-12-03b: the roof kept its TILTED authored row while its
   walls were written level at the group's zero, and tipped off them);
-* ``stacked_contact`` -- a free line in stacked contact (a roof on its top)
-  joins that piece's footprint group, and links nothing else."""
+* a fence beside two buildings stays free and links nothing (the stacked
+  contact that joined a free line to a roof on its top is deleted with the
+  outline groups, RULINGS 2026-12-13a; a deck over its walls is one outline:
+  ``test_outline_groups.py``)."""
 from __future__ import annotations
 
 import itertools
@@ -171,7 +173,7 @@ def test_a_group_kept_whole_stays_kept():
     assert kept_in_written_groups([], [a, b], _root) == frozenset()
 
 
-# ── stacked_contact ──────────────────────────────────────────────────────
+# ── a fence links nothing ──────────────────────────────────────────────────────
 
 def _rect(x0, y0, x1, y1, *, h, base=0.0, line=False):
     m_lat, m_lon = m_per_deg_exact(LAT0)
@@ -190,23 +192,8 @@ def _units(*parts):
     return [Unit("unit:0", (LAT0, LON0), 0.0, ms)]
 
 
-def test_walls_read_as_a_line_join_the_roof_standing_on_them():
-    walls = _rect(0, 0, 10, 0.3, h=4.0, line=True)
-    roof = _rect(0, -5, 10, 5, h=0.4, base=4.0)
-    g = FV.view(_units(walls, roof), LAW).group_of()
-    assert g[walls.pid] == g[roof.pid] != FV.FREE
-
-
 def test_a_fence_beside_a_building_stays_free_and_links_nothing():
     a, b = _rect(0, 0, 10, 10, h=3.0), _rect(15, 0, 25, 10, h=3.0)
     fence = _rect(9.9, 4.9, 15.1, 5.0, h=1.5, line=True)
     g = FV.view(_units(a, b, fence), LAW).group_of()
     assert g[fence.pid] == FV.FREE and g[a.pid] != g[b.pid]
-
-
-def test_a_stacked_line_joins_one_group_and_bridges_none():
-    a, b = _rect(0, 0, 10, 10, h=3.0), _rect(15, 0, 25, 10, h=3.0)
-    rail = _rect(9.9, 4.9, 15.1, 5.0, h=3.0, line=True)   # top level with both roofs
-    lid = _rect(0, 0, 10, 10, h=0.2, base=3.0)             # stands on a's top
-    g = FV.view(_units(a, b, rail, lid), LAW).group_of()
-    assert g[rail.pid] != FV.FREE and g[a.pid] != g[b.pid]
