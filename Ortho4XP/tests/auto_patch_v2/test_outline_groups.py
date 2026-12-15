@@ -322,3 +322,25 @@ def test_a_span_keeps_its_supports(tmp_path):
     v, _ = _groups(ap, units, cache)
     g = v.group_of()
     assert _same(v, 2, 3) and g[2] != g[0] and g[2] != g[1] and g[0] != g[1]
+
+
+def _cells(out, gid):
+    r0, c0, m = out.mask(gid)
+    r, c = np.nonzero(m)
+    return set(zip((r + r0).tolist(), (c + c0).tolist(), strict=True))
+
+
+def test_4_each_split_piece_keeps_its_mask(tmp_path):
+    # spec pack-pads-beyond-gate-20261215 S1: masks_of kept labels > 0 and
+    # the split numbers its pieces from -1, so every piece lost its outline
+    ap, units, _w, cache = _linked(tmp_path, 60.0, 5.0)
+    v, _verdicts = _groups(ap, units, cache, split=True)
+    g = v.group_of()
+    out = v.outline
+    assert g[0] in out.masks and g[2] in out.masks
+    parent = next(iter(out.unsplit[2]))
+    whole = _cells(_dc.replace(out, masks=out.unsplit[2]), parent)
+    a, b = _cells(out, g[0]), _cells(out, g[2])
+    assert a and b and not (a & b)
+    assert (a | b) < whole                   # the parent less the cut cells
+    assert out.area[g[0]] > 0 and out.area[g[2]] > 0

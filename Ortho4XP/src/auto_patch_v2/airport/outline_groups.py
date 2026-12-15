@@ -689,7 +689,7 @@ def split_links(airport: _t.Any, view: FootprintView, law: _t.Any
     area = dict(out.area)
     links: list = []
     cut_parts: list[tuple[int, list[int], tuple]] = []
-    nxt = -1
+    nxt = FREE - 1                      # -1 is FREE: a piece labelled it lost its group
     for gid, (lm, lk) in sorted(found.items()):
         links += [(gid, q) for q in lk]
         if lm is None:
@@ -710,8 +710,8 @@ def split_links(airport: _t.Any, view: FootprintView, law: _t.Any
         tot = float(lm.astype(bool).sum())
         for s, tg in tmp.items():
             r, c = np.nonzero(lm == s)
-            sm = masks_of(r + r0, c + c0, np.full(len(r), tg))
-            masks.update(sm)
+            # masks_of keeps labels > 0: the piece is read as 1, keyed tg
+            masks[tg] = masks_of(r + r0, c + c0, np.ones(len(r), np.int64))[1]
             area[tg] = area.get(gid, 0.0) * len(r) / tot if tot else 0.0
         area.pop(gid, None)
         for q in lk:
