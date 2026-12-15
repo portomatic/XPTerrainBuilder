@@ -42,8 +42,11 @@ def test_wholly_inside_is_kept():
 
 def test_mint_loop_uses_the_area_gate():
     import inspect
-    src = inspect.getsource(ev._pads)
-    assert "_inside_gate(piece, gate, gate_near_m," in src
+    # the gate's one verdict on a root is ``_door`` (spec
+    # pack-pads-beyond-gate-20261215 R2), read by the mint loop
+    src = inspect.getsource(ev._door)
+    assert "_inside_gate(piece, gate, near_m," in src
+    assert "door(piece) if gated" in inspect.getsource(ev._pads)
     assert "gate.contains(piece.representative_point())" not in src
 
 
