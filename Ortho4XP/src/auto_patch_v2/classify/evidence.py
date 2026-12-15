@@ -1034,17 +1034,14 @@ def _pads(airport: Airport, rules: Rules, min_area: float, boundary,
     minted = 0
     # #336: a rules stub without the key keeps the pre-#336 gate
     gate_near_m = float(getattr(rules.buildings, "pad_gate_near_m", 0.0))
+    # a piece straddling the gate keeps its part in the airport where that
+    # part is a cluster pad (``classify/pad_gate_clip``; OMDB's terminal)
+    from .pad_gate_clip import airport_part
+    clip_m2 = (float(law.tables.structures.placement.cluster_pad_min_m2)
+               if law is not None else 0.0)
     paved = pavement_union if boundary is not None else None
 
-    def _packs(piece) -> bool:
-        # owner RULINGS 2026-12-15c: EVERY GROUP IN THE AIRPORT PACK GETS ITS
-        # PADS REGARDLESS OF THE AIRPORT BOUNDARY -- a piece the pack's own
-        # clusters hold (more than half of it) is never gated; the gate
-        # stays for the fallback footprints alone (the OSM buildings)
-        return cu is not None and piece.intersects(cu) and \
-            piece.intersection(cu).area > 0.5 * piece.area
-
-    def _name(polys: list, gated: bool = True) -> None:
+    def _name(polys: list) -> None:
         # each part ONE ref, its surplus pieces ``ref#k`` (above)
         nonlocal minted, dropped
         for part in sorted(polys,
@@ -1057,12 +1054,14 @@ def _pads(airport: Airport, rules: Rules, min_area: float, boundary,
                 if piece.area < min_area:
                     dropped += 1
                     continue
-                if gated and not _packs(piece) and \
-                        not _inside_gate(piece, gate, gate_near_m, paved):
+                kept = [piece] if _inside_gate(piece, gate, gate_near_m, paved) \
+                    else airport_part(piece, gate, paved, clip_m2)
+                if not kept:
                     dropped += 1
                     continue
-                out.append((ref if k == 0 else f"{ref}#{k}", piece))
-                k += 1
+                for q in kept:
+                    out.append((ref if k == 0 else f"{ref}#{k}", q))
+                    k += 1
             if k:
                 minted += 1
     _name(parts)
@@ -1071,7 +1070,7 @@ def _pads(airport: Airport, rules: Rules, min_area: float, boundary,
     # (the fallback footprints and jetways included) and no mapped cutting
     roots_n = len(out)
     adds = _outline_parts(additions, parts, airport, law)
-    _name(adds, gated=False)      # a pack group's own outline (12-15c)
+    _name(adds)
     # one-pad review 2026-12-15 §3: an accepted lower level no pad holds is
     # a piece of its group's pad, named with the additions
     from ..model.planar import pad_base_ref
@@ -1080,7 +1079,7 @@ def _pads(airport: Airport, rules: Rules, min_area: float, boundary,
     PAD_LEVELS.clear()
     for q, gid, y in _lp:            # each its own ref: the seat stands it at y
         n = len(out)
-        _name([q], gated=False)
+        _name([q])
         PAD_LEVELS.update({pad_base_ref(r): (gid, y) for r, _q in out[n:]})
     CLUSTER_PADS["level_pieces"] = [len(_lp), round(sum(q.area for q, _g, _y in _lp), 1),
                                     len(out) - _n0]

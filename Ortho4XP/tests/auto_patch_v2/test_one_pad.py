@@ -147,15 +147,3 @@ def test_b_each_pad_is_stamped_with_its_group(monkeypatch):
                              ("building1#1", box(45, 10, 60, 20)),
                              ("building2", box(100, 100, 120, 120))])
     assert got == {"building1": 70}
-
-
-def test_a_pack_group_has_its_pad_beyond_the_airport_boundary():
-    """Owner RULINGS 2026-12-15c: a cluster pad (a pack group) wholly outside
-    the airport gate keeps its pad; an OSM fallback footprint there is still
-    gated."""
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from test_hecabodies_footprint import _pads_of
-    from test_v2padcluster import _Cl, _sq
-    far = _Cl("unit:0#0", [_sq(900.0, 900.0, 1000.0, 1000.0)], area=10000.0)
-    pads = _pads_of([far], [((2000.0, 0.0), (2060.0, 0.0), (2060.0, 60.0), (2000.0, 60.0))])
-    assert [round(g.area) for _r, g in pads] == [10000], pads

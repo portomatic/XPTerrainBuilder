@@ -817,6 +817,7 @@ PATCH_CODE_MODULES: tuple[str, ...] = (
     "auto_patch_v2.classify.pad_stamp",
     "auto_patch_v2.classify.level_pieces",
     "auto_patch_v2.classify.pad_cut_corridor",
+    "auto_patch_v2.classify.pad_gate_clip",
     "auto_patch_v2.classify.pad_road_exit",
     "auto_patch_v2.classify.pad_sunk",
     "auto_patch_v2.classify.pad_touch",
