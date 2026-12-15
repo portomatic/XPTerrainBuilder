@@ -103,7 +103,8 @@ from ..model.airport import Airport
 from ..model.end_area import end_area_lengths
 from ..model.frame import XY
 from ..model import clocks as _clocks
-from ..model.planar import is_late_ref, is_osm_ribbon_ref, pad_base_ref  # 30e (6): the ribbon ref; §52, §53
+from ..model.planar import (  # 30e (6): the ribbon ref; §52, §53
+    is_late_ref, is_osm_ribbon_ref, pad_base_ref)
 from .airside_edge import airside_edge_flip
 from .apt_shoulder import mint_apt_shoulders, taxiway_entrances
 from .blast_pad import blast_pad_end

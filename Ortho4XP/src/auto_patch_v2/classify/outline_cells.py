@@ -32,10 +32,6 @@ def is_addition_cell(c: _t.Any) -> bool:
     return c.role == "building" and bool((c.evidence or {}).get(OUTLINE_PAD_KEY))
 
 
-def _min_m2(law: Law) -> float:
-    return float(law.tables.structures.building_pad.level_min_m2)
-
-
 def kept_off(pads: _t.Sequence[tuple], refs: _t.Collection[str], cells: _t.Sequence[_t.Any],
              law: Law, stats: dict, runways: _t.Sequence = ()) -> list:
     """``pads`` (the evidence's ``(ref, polygon)``) with each addition
@@ -53,7 +49,8 @@ def kept_off(pads: _t.Sequence[tuple], refs: _t.Collection[str], cells: _t.Seque
            if c.side == "airside" and is_value_role(law, c.role) and c.role != "building"]
     air += nonempty_polygon_parts(ribbon_extent(cells, law, Polygon(), runways))
     got, stats["outline_pads_dropped_off_air"] = keep_off_cells(
-        pads, refs, air, keep_off_m(law), _min_m2(law))
+        pads, refs, air, keep_off_m(law),
+        float(law.tables.structures.building_pad.level_min_m2))
     return got
 
 
@@ -91,7 +88,8 @@ def yield_to_gap_aprons(cells: list, law: Law, stand_m: float, min_m2: float,
     aprons = [Polygon(c.ring, c.holes) for c in cells
               if c.role == "apron" and (c.evidence or {}).get("gap_apron")]
     cells, stats["outline_pads_dropped_off_gap_apron"] = _recut(
-        cells, is_addition_cell, aprons, keep_off_m(law), _min_m2(law))
+        cells, is_addition_cell, aprons, keep_off_m(law),
+        float(law.tables.structures.building_pad.level_min_m2))
     adds = [Polygon(c.ring, c.holes) for c in cells if is_addition_cell(c)]
     cells, stats["gap_pieces_dropped_in_outline"] = _recut(
         cells, lambda c: c.role != "apron" and bool((c.evidence or {}).get("gap_piece")),
