@@ -1089,6 +1089,12 @@ def _pads(airport: Airport, rules: Rules, min_area: float, boundary,
     # sloping-ground pad a skirt makes unnecessary (09-10ag reads relief)
     levels = frozenset(r for r, _q in out[_n0:])
     _OUTLINE_POLYS[:] = [q for _r, q in out[roots_n:]]
+    # R4/R5 (spec pack-pads-beyond-gate-20261215): pad area on the pack's
+    # ground, roots (reported) and bodies (0 by construction)
+    _fs = getattr(airport, "floor_shade", None)
+    CLUSTER_PADS["on_floor_shade_m2"] = [round(sum(
+        q.intersection(_fs).area for _r, q in part if q.intersects(_fs)), 1)
+        if _fs is not None else 0.0 for part in (out[:roots_n], out[roots_n:])]
     # THE BARE-GROUND BODY PAD IS WITHDRAWN (owner RULINGS 2026-09-11q;
     # spec §11b (1)).  Round 5 minted a pad here from each bare-ground
     # body's own plan footprint (LEMD pads 123 -> 503) and MEASURED it
