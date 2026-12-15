@@ -10,11 +10,13 @@ THE CLASSES (one per solid component of a file, ``[outline_groups]``):
   ``fence_min_h_m`` and under ``[rebake] line_object_max_h``, its base under
   ``fence_base_max_m``.  No outline; links nothing (13a (4)).
 * RAILING: the same line standing at or over ``fence_base_max_m`` (on a
-  deck).  The same line HANGING that far or more under its zero is no fence
-  (a fence stands on its ground): a sunk station's platform, it is a SHEET
-  and rides its file's group (owner 2026-12-15T13:15Z: the station's pad
-  takes its platforms).  No outline; it joins the group it stands in (13a, first pass);
+  deck).  No outline; it joins the group it stands in (13a, first pass);
   ``railing_links`` true reads it as a BODY, as the prototype drew it.
+* HANGING: the same line hanging ``fence_base_max_m`` or more under its
+  zero -- no fence (a fence stands on its ground): a sunk station's
+  platform.  No outline, links nothing; it rides its FILE's group, else the
+  group it stands in (owner 2026-12-15T13:15Z: the station's pad takes its
+  platforms).
 * SHEET: no thicker than ``[placement] isolated_sheet_max_aspect`` x its
   length (capped at ``sheet_aspect_cap_m``) or than ``sheet_thin_max_m``,
   its top at or under ``sheet_top_max_m``.  No outline (13a (2)).
@@ -39,10 +41,10 @@ import typing as _t
 
 import numpy as np
 
-__all__ = ["BODY", "SHEET", "FENCE", "RAILING", "nodes"]
+__all__ = ["BODY", "SHEET", "FENCE", "RAILING", "HANGING", "nodes"]
 
 #: component classes (module doc)
-BODY, SHEET, FENCE, RAILING = 0, 1, 2, 3
+BODY, SHEET, FENCE, RAILING, HANGING = 0, 1, 2, 3, 4
 
 
 @_dc.dataclass(frozen=True)
@@ -149,7 +151,7 @@ def _classes(g: _t.Any, comps: _t.Sequence[_t.Any], r: _Rules) -> np.ndarray:
                 out[i] = FENCE
                 continue
             if c.min_y <= -r.fence_base_m:
-                out[i] = SHEET          # hangs under its ground: rides its file's group
+                out[i] = HANGING
                 continue
             if not r.railing_links:
                 out[i] = RAILING
@@ -190,7 +192,7 @@ def _file_shape(path: str, cache: _t.Any, r: _Rules, memo: dict) -> "_FileShape 
         kind = _classes(g, comps, r)
         tris, pick = [], np.zeros((len(comps), 2))
         for i, c in enumerate(comps):
-            if kind[i] in (BODY, RAILING):
+            if kind[i] in (BODY, RAILING, HANGING):
                 t, pick[i] = _plan(g, c, r.face_m2)
                 tris.append(t)
             else:

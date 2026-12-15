@@ -10,7 +10,7 @@ import types
 import numpy as np
 import pytest
 from auto_patch_v2.airport import outline_groups as og
-from auto_patch_v2.airport.footprint_view import FREE
+from auto_patch_v2.airport.footprint_view import FREE, SHEET
 from auto_patch_v2.airport.obj8 import ResourceCache
 from auto_patch_v2.law import Law
 from auto_patch_v2.model.airport import DsfObject
@@ -376,3 +376,15 @@ def test_a_line_hanging_under_its_ground_rides_its_group(tmp_path):
     v, _ = _groups(ap, units, cache)
     g = v.group_of()
     assert g[1] != FREE and g[0] == g[1]
+
+
+def test_a_line_hanging_beyond_its_files_body_rides_its_files_group(tmp_path):
+    # owner 2026-12-15T13:15Z: the station's pad takes its platforms -- a
+    # platform slab hanging 8 m under the zero OUTSIDE the hall's cells is in
+    # the hall's group, never a group of its own
+    far = (0.0, 30.0, -8.0, -7.5, -25.05, -24.95)
+    ap, units, _w, cache = _scene(tmp_path, [("hall", [BLD, far], (), (0, 0))])
+    v, _ = _groups(ap, units, cache)
+    g = v.group_of()
+    assert g[1] != FREE and g[0] == g[1]
+    assert v.kind[1] != SHEET                  # a line, read as thin: it keeps its floor

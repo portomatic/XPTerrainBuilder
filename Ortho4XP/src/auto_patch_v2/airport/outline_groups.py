@@ -19,7 +19,9 @@ their seams.  Then, per part:
 
 * a body part is in its body's group;
 * a FENCE part links nothing and is in no group (:data:`FREE`, 13a (4));
-* a RAILING part is in the group it stands in (13a, first pass);
+* a RAILING part is in the group it stands in (13a, first pass); a
+  HANGING part (a sunk platform) in its file's group, else the one it
+  stands in;
 * a SHEET part rides the group of its file's bodies when they are all in
   one; else, as a sheet-only file's part, today's contents rule
   (``footprint_view._contents``, ``[placement] contents_min_fraction``);
@@ -511,7 +513,7 @@ def labels(airport: _t.Any, units: _t.Sequence[_t.Any], objects: _t.Sequence[_t.
         if fs is None or not fs.same or not 0 <= int(p.comp) < len(fs.kind):
             continue
         kind[i] = fs.kind[int(p.comp)]
-        if kind[i] == _on.RAILING:
+        if kind[i] in (_on.RAILING, _on.HANGING):
             pts = _railing_points(nd, k, int(p.comp))
             qs.append(pts)
             qown.append(np.full(len(pts), i))
@@ -555,16 +557,20 @@ def labels(airport: _t.Any, units: _t.Sequence[_t.Any], objects: _t.Sequence[_t.
                 r, c = grid.cells(nd.pick[j:j + 1, 0], nd.pick[j:j + 1, 1], grid.step)
                 cells[i] = (int(r[0]), int(c[0]))
             continue
-        if kd == _on.RAILING:
+        mine = row_labs.get(nd.rows.row[k], set()) if k is not None else set()
+        if kd == _on.HANGING and len(mine) == 1:
+            lab[i] = next(iter(mine))           # its file's group first
+            contents[i] = True
+            continue
+        if kd in (_on.RAILING, _on.HANGING):
             got = rail.get(i, [])
             if got:
                 lab[i] = int(np.bincount(got).argmax())
                 contents[i] = True
             continue
         if kd == _on.SHEET:
-            got = row_labs.get(nd.rows.row[k], set()) if k is not None else set()
-            if len(got) == 1:
-                lab[i] = next(iter(got))
+            if len(mine) == 1:
+                lab[i] = next(iter(mine))
                 contents[i] = True
             else:
                 lone[i] = True
@@ -595,7 +601,7 @@ def labels(airport: _t.Any, units: _t.Sequence[_t.Any], objects: _t.Sequence[_t.
     flaw = free_law()
     kd = np.full(n, THIN, dtype=np.int8)
     solid = np.fromiter((flaw.solid(p) for p in parts), dtype=bool, count=n)
-    kd[(kind != _on.RAILING) & (kind != _on.SHEET) & solid] = SOLID
+    kd[(kind != _on.RAILING) & (kind != _on.HANGING) & (kind != _on.SHEET) & solid] = SOLID
     kd[kind == _on.SHEET] = SHEET
     kd[fence] = LINE
     gid_of_lab = {int(lb): int(gids[i]) for lb, i in first_of.items() if lb > 0}
