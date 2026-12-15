@@ -344,3 +344,5 @@ def test_4_each_split_piece_keeps_its_mask(tmp_path):
     assert a and b and not (a & b)
     assert (a | b) < whole                   # the parent less the cut cells
     assert out.area[g[0]] > 0 and out.area[g[2]] > 0
+    # the cut link is a group of its own with no outline: no pad on it
+    assert g[1] not in (g[0], g[2]) and g[1] not in out.masks

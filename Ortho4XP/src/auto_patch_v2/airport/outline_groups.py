@@ -708,10 +708,15 @@ def split_links(airport: _t.Any, view: FootprintView, law: _t.Any
         gids[at] = [tmp[s] for s in sub.tolist()]
         del masks[gid]
         tot = float(lm.astype(bool).sum())
+        # a cut link keeps no outline (owner 2026-12-15T13:40Z: each group
+        # keeps its station; the road or rail follows the terrain between):
+        # its CUT verdict stands, it takes no mask and so no pad
+        cut = {q.label for q in lk if q.label}
         for s, tg in tmp.items():
             r, c = np.nonzero(lm == s)
-            # masks_of keeps labels > 0: the piece is read as 1, keyed tg
-            masks[tg] = masks_of(r + r0, c + c0, np.ones(len(r), np.int64))[1]
+            if s not in cut:
+                # masks_of keeps labels > 0: the piece is read as 1, keyed tg
+                masks[tg] = masks_of(r + r0, c + c0, np.ones(len(r), np.int64))[1]
             area[tg] = area.get(gid, 0.0) * len(r) / tot if tot else 0.0
         area.pop(gid, None)
         for q in lk:

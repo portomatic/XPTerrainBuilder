@@ -46,7 +46,12 @@ replacing core §3.2):
    two more than one storey apart and further than the airside pavement
    can join at its grade are a SEAT CONFLICT (12-04e): the group is not
    seated, pinned or published, and the build says so.
-3. ``groundside`` / ``ground`` WITH PADS -- STAGE 2 places the group
+3. ``airside`` by CONTACT -- no door line and no held pad, the group's
+   largest contact touching the airside (12-04b (2)): ``z0`` the median of
+   stage 1's level there less the contact's ``y``; its pads take it (a pad
+   never re-seats its group: the same seat a pad-less group reads on the
+   solved surface at publication).
+3b. ``groundside`` / ``ground`` WITH PADS -- STAGE 2 places the group
    (:data:`FREE`), rigid; ``z0`` is read back off the solved pad (its
    estimate here: the largest groundside contact, else the median ``DEM -
    y`` of its contacts).  A pad-carrying group with no pavement contact is
@@ -391,6 +396,14 @@ def _seat_of(surf: _Surface, st: list, cs: list, door: "tuple | None", held: lis
         return held[0][0], "held", [(c, z) for z, c in held[1:]], held[0][1]
     e, n, h = (np.concatenate(a) for a in zip(*st, strict=True))
     if len(e):
+        # 12-04b (2): the largest part touching the airside seats the group
+        # (stage 1's level under it), so its pads take the seat and never
+        # re-seat it (owner 2026-12-15T13:33Z; a pad-less group reads the
+        # same surface at publication)
+        hit, x, y = surf.touching(e, n, surf.air)
+        got = _contact_seat(e, n, h, hit, x, y, surf.airside_z)
+        if got is not None:
+            return got[0], "airside", [(c, z) for c, z in got[2]], got[1]
         hit, x, y = surf.touching(e, n, surf.gs)
         got = _contact_seat(e, n, h, hit, x, y, surf.ground)
         if got is not None:
