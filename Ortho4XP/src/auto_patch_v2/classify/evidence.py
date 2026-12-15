@@ -1041,12 +1041,33 @@ def _pads(airport: Airport, rules: Rules, min_area: float, boundary,
     gate_near_m = float(getattr(rules.buildings, "pad_gate_near_m", 0.0))
     # a piece straddling the gate keeps its part in the airport where that
     # part is a cluster pad (``classify/pad_gate_clip``; OMDB's terminal)
-    from .pad_gate_clip import airport_part
+    from .pad_gate_clip import airport_part, body_beyond, building_outlines
     clip_m2 = (float(law.tables.structures.placement.cluster_pad_min_m2)
                if law is not None else 0.0)
     paved = pavement_union if boundary is not None else None
+    # owner RULINGS 2026-12-15c: EVERY GROUP IN THE AIRPORT PACK GETS ITS
+    # PADS REGARDLESS OF THE AIRPORT BOUNDARY -- in 15b's order: airside is
+    # solved first and HELD, a pad seats on it, never the reverse.  A door
+    # piece (a root) is what stage 1 solves with the airside, so only the
+    # airport's own part of a pack piece is one (the gate, unchanged); the
+    # rest of the piece is the group's BODY (the outline additions' class:
+    # stage 2's ground, kept off the airside), named with the additions.
+    # The body is the part of the piece a BUILDING group's outline holds
+    # (``model/outline_pad.group_outlines``, the classes that take a pad):
+    # a cluster piece also carries the tunnels and connectors it welded, and
+    # those are no group's pad.  MEASURED OMDB (lane lonepad2): the whole
+    # pack piece as a root moved 1,652 solve-owned airside vertices, worst
+    # 23.41 m; as a body unclipped, its 5 km tunnel run took no seat and a
+    # road welded to it carried a taxiway strip 7.97 m.  A fallback
+    # footprint (no pack cluster holds it) keeps the gate.
+    beyond: list[Polygon] = []
+    held_by = building_outlines(airport)
 
-    def _name(polys: list) -> None:
+    def _packs(piece) -> bool:
+        return held_by is not None and cu is not None and piece.intersects(cu) and \
+            piece.intersection(cu).area > 0.5 * piece.area
+
+    def _name(polys: list, body: bool = False) -> None:
         # each part ONE ref, its surplus pieces ``ref#k`` (above)
         nonlocal minted, dropped
         for part in sorted(polys,
@@ -1059,8 +1080,12 @@ def _pads(airport: Airport, rules: Rules, min_area: float, boundary,
                 if piece.area < min_area:
                     dropped += 1
                     continue
-                kept = [piece] if _inside_gate(piece, gate, gate_near_m, paved) \
-                    else airport_part(piece, gate, paved, clip_m2)
+                if body or _inside_gate(piece, gate, gate_near_m, paved):
+                    kept = [piece]
+                else:
+                    kept = airport_part(piece, gate, paved, clip_m2)
+                    if _packs(piece):
+                        beyond.extend(body_beyond(piece, kept, held_by, min_area))
                 if not kept:
                     dropped += 1
                     continue
@@ -1075,7 +1100,7 @@ def _pads(airport: Airport, rules: Rules, min_area: float, boundary,
     # (the fallback footprints and jetways included) and no mapped cutting
     roots_n = len(out)
     adds = _outline_parts(additions, parts, airport, law)
-    _name(adds)
+    _name(beyond + adds, body=True)
     # one-pad review 2026-12-15 §3: an accepted lower level no pad holds is
     # a piece of its group's pad, named with the additions
     from ..model.planar import pad_base_ref
@@ -1084,7 +1109,7 @@ def _pads(airport: Airport, rules: Rules, min_area: float, boundary,
     PAD_LEVELS.clear()
     for q, gid, y in _lp:            # each its own ref: the seat stands it at y
         n = len(out)
-        _name([q])
+        _name([q], body=True)
         PAD_LEVELS.update({pad_base_ref(r): (gid, y) for r, _q in out[n:]})
     CLUSTER_PADS["level_pieces"] = [len(_lp), round(sum(q.area for q, _g, _y in _lp), 1),
                                     len(out) - _n0]
