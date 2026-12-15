@@ -17,7 +17,16 @@ On one group's mask on the ``[outline_groups] link_grid_m`` grid:
   a need is unreadable, or the needs differ by at most one storey
   (``law.tables.storey_m``); joining is transitive.  Otherwise the group
   SPLITS AT THE LINK: each building set is a group, the cut link a group of
-  its own, every other thin region goes with its nearest building.
+  its own, every other thin region goes with its nearest building;
+* a SUNK link -- its own need, read the same way over its cells, more than
+  a storey: the pack's level there hangs under our ground -- is a trench,
+  not a people mover.  The shell standing in for it is dropped before the
+  terrain is shaped (owner RULINGS 2026-12-12m (1)), so it cuts nothing: the
+  buildings it touches stay one group (a station with the terminal it is
+  linked to, 12-12m (2); owner 2026-12-15T13:15Z "a single outline that
+  includes the station and the terminal it's linked to") and its cells
+  leave the outline.  An elevated link stands over our ground and still
+  cuts (13a).
 
 The prototype the owner reviewed (``frames/planoutline/links.py``) gave
 two cut links of one group ONE label; here each is its own group (13a:
@@ -111,6 +120,14 @@ def _needs(ol: np.ndarray, ids: _t.Sequence[int], r: _LinkRules, oy: int, ox: in
     return out
 
 
+def _sunk(rl: np.ndarray, regs: _t.Sequence[int], r: _LinkRules, oy: int, ox: int,
+          level: np.ndarray, ground: _t.Callable) -> set[int]:
+    """The SUNK links among ``regs`` (module doc): their own need over a
+    storey."""
+    need = _needs(rl, regs, r, oy, ox, level, ground)
+    return {reg for reg in regs if need[reg] is not None and need[reg] > r.storey_m}
+
+
 def split(mask: np.ndarray, oy: int, ox: int, level: np.ndarray,
           ground: _t.Callable[[np.ndarray, np.ndarray], np.ndarray],
           r: _LinkRules) -> "tuple[np.ndarray | None, list[_Link]]":
@@ -145,6 +162,7 @@ def split(mask: np.ndarray, oy: int, ox: int, level: np.ndarray,
     for a, b in set(zip(rl[q].tolist(), grown[q].tolist(), strict=True)):
         touch.setdefault(a, set()).add(b)
     need = _needs(ol, ids, r, oy, ox, level, ground)
+    sunk = _sunk(rl, [reg for reg, t in touch.items() if len(t) >= 2], r, oy, ox, level, ground)
     par = {i: i for i in ids}
 
     def f(i: int) -> int:
@@ -165,9 +183,9 @@ def split(mask: np.ndarray, oy: int, ox: int, level: np.ndarray,
             for y in range(x + 1, len(t)):
                 gap = float(far[t[x]][ol == t[y]].min())
                 thin.append((gap, reg, t[x], t[y]))
-    for gap, _reg, i, j in thin:
+    for gap, reg, i, j in thin:
         dz = None if need[i] is None or need[j] is None else need[i] - need[j]
-        if gap <= r.min_gap or dz is None or abs(dz) <= r.storey_m:
+        if gap <= r.min_gap or dz is None or abs(dz) <= r.storey_m or reg in sunk:
             par[f(i)] = f(j)
     roots = sorted({f(i) for i in ids})
     cut = sorted({reg for gap, reg, i, j in thin if gap > r.min_gap and f(i) != f(j)})
@@ -181,17 +199,18 @@ def split(mask: np.ndarray, oy: int, ox: int, level: np.ndarray,
                           gap * r.grid_m, f(i) != f(j),
                           (float(ys.mean() + oy), float(xs.mean() + ox)),
                           cut_label.get(reg, 0) if f(i) != f(j) else 0))
-    if len(roots) < 2:
+    if len(roots) < 2 and not sunk:
         return None, links
     lm = np.zeros(mk.shape, np.int32)
     for i in ids:
         lm[ol == i] = 1 + roots.index(f(i))
     cutm = np.isin(rl, cut) if cut else np.zeros(mk.shape, bool)
-    free = mk & ~keep & ~cutm
+    gone = np.isin(rl, sorted(sunk)) if sunk else np.zeros(mk.shape, bool)
+    free = mk & ~keep & ~cutm & ~gone
     near_i = ndi.distance_transform_edt(lm == 0, return_distances=False, return_indices=True)
     near = lm[near_i[0], near_i[1]]
     lm[free] = near[free]
     for reg, lab in cut_label.items():
         lm[rl == reg] = lab
-    lm[~mk] = 0
+    lm[~mk | gone] = 0
     return lm[pad:pad + mask.shape[0], pad:pad + mask.shape[1]], links

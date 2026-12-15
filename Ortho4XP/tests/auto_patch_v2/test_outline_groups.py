@@ -346,3 +346,33 @@ def test_4_each_split_piece_keeps_its_mask(tmp_path):
     assert out.area[g[0]] > 0 and out.area[g[2]] > 0
     # the cut link is a group of its own with no outline: no pad on it
     assert g[1] not in (g[0], g[2]) and g[1] not in out.masks
+
+
+def test_a_sunk_link_is_a_trench_and_keeps_its_buildings_one_group(tmp_path):
+    # owner RULINGS 2026-12-12m (1)/(2), 2026-12-15T13:15Z: a link whose
+    # level hangs a storey under our ground is a trench shell, dropped
+    # before the terrain is shaped: it cuts nothing (the station stays with
+    # its terminal) and its cells leave the outline
+    a = (0.0, 40.0, 0.0, 10.0, -40.0, 0.0)
+    link = (40.0, 100.0, -10.0, -1.0, -25.0, -15.0)
+    b = (100.0, 140.0, 0.0, 10.0, -40.0, 0.0)
+    ap, units, _w, cache = _scene(tmp_path, [("a", [a], (), (0, 0)), ("link", [link], (), (0, 0)),
+                                             ("b", [b], (), (0, 0))],
+                                  lambda x, y: np.where(x > 70.0, 5.0, 0.0))
+    v, verdicts = _groups(ap, units, cache, split=True)
+    g = v.group_of()
+    assert _same(v, 0, 2) and g[1] == g[0] and not verdicts
+    out = v.outline
+    whole = _cells(_dc.replace(out, masks=out.unsplit[2]), next(iter(out.unsplit[2])))
+    assert _cells(out, g[0]) < whole           # the trench's cells left the outline
+
+
+def test_a_line_hanging_under_its_ground_is_a_structure_part(tmp_path):
+    # a fence stands on its ground; a long thin slab hanging 8 m under its
+    # zero (a sunk station's platform) is a body of its group
+    slab = (10.0, 50.0, -8.0, -7.5, -5.05, -4.95)
+    ap, units, _w, cache = _scene(tmp_path, [("a", [BLD], (), (0, 0)),
+                                             ("slab", [slab], (), (0, 0))])
+    v, _ = _groups(ap, units, cache)
+    g = v.group_of()
+    assert g[1] != FREE and g[0] == g[1]
