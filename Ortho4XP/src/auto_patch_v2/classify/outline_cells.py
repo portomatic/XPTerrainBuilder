@@ -24,13 +24,16 @@ page past its road, an apron no aircraft reaches), the ground every pad
 reader leaves out (``shade``: decks, sunken ramps, mouths, walls).  A cell
 inside an excepted group's outline is listed ``excepted``; one that would
 make the leftovers a group's addition absorbs outweigh :data:`HOST_SHARE` of
-the addition itself is listed ``over_host``; a cell over the least pad area
-(``[building_pad] min_area_m2``) is a road or lot in its own right, never a
-leftover, and is listed ``through`` -- it keeps its own grade in the one
-groundside network (owner 2026-12-12; the LGAV lot ruling 2026-12-15:
-pads on the buildings, then the lot graded; MEASURED LGAV g4576: its
-outline held 64 road cells, 63,383 m2 of the station's forecourt roads,
-absorbed flat they held LGAV's stage 1 past 15 min against 31 s) (the census reads a pad as its
+the addition itself is listed ``over_host``.  A ROAD OR A LOT KEEPS ITS
+GRADE: a road cell is listed ``road`` and a lot cell ``lot``, never
+absorbed -- each is graded in the one groundside network (owner
+2026-12-12; the LGAV lot ruling 2026-12-15: pads on the buildings, then
+the lot graded); a pavement piece over the least pad area
+(``[building_pad] min_area_m2``) is ground of its own, listed
+``through``.  MEASURED LGAV g4576 (an outline 2 km across): 64 road cells,
+63,383 m2 absorbed flat held LGAV's stage 1 past 15 min against 31 s; the
+36 under 250 m2 alone, spread over the same 2 km, still held it past 15
+min, in the one-sided QP's pin-yield rounds. (the census reads a pad as its
 cluster's by the share of its area the cluster minted,
 ``constraints/cluster_pad._face_map``: absorbed past it, the addition would
 lose its group).
@@ -55,7 +58,10 @@ __all__ = ["kept_off", "yield_to_gap_aprons", "is_addition_cell", "absorb_leftov
 #: gap piece is one of them)
 LEFTOVER_ROLES = ("service_road", "service_junction", "parking_lot", "groundside_pavement")
 #: the classes a leftover inside a padded outline is LISTED by (module doc)
-LISTED = ("band", "between", "apron", "shade", "excepted", "over_host", "through")
+LISTED = ("band", "between", "apron", "shade", "excepted", "over_host", "through", "road",
+          "lot")
+#: the leftover roles that keep their grade, listed by these classes
+_KEEPS = {"service_road": "road", "service_junction": "road", "parking_lot": "lot"}
 #: the most an addition's absorbed leftovers may weigh against the addition
 #: (under the census's half share, ``cluster_pad._OWN_FACE_SHARE``)
 HOST_SHARE = 0.8
@@ -244,8 +250,8 @@ def absorb_leftovers(cells: list, airport: _t.Any, law: Law, stats: dict,
             [q for q, g in (pads[int(i)] for i in ptree.query(inside, predicate="dwithin",
                                                                distance=apart)) if g != j],
             apart, _near(stree, shades, inside, 0.0) if stree is not None else [])
-        if why is None and P.area > big:
-            why = "through"
+        if why is None:
+            why = _KEEPS.get(c.role, "through" if P.area > big else None)
         if why is None and j in host and room[host[j]] < P.area:
             why = "over_host"
         if why is not None:

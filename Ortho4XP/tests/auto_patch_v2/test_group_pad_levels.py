@@ -177,7 +177,8 @@ def test_t6_a_gap_cell_inside_an_outline_is_absorbed_and_an_apron_piece_listed(
                    evidence={"road_beyond_page": "pav9"}),
              _cell(3, "parking_lot", "lot1", box(200, 0, 240, 40)),
              _cell(4, "primary_parallel", "twy", box(400, 0, 420, 100), side="airside"),
-             _cell(5, "service_road", "small_roads:-1", box(55, 20, 100, 50))]
+             _cell(5, "service_road", "small_roads:-1", box(55, 20, 100, 30)),
+             _cell(6, "groundside_pavement", "pav3", box(55, 32, 100, 55))]
     stats: dict = {}
     out = oc.absorb_leftovers(cells, SimpleNamespace(), law, stats)
     by = {c.ref: c for c in out}
@@ -187,9 +188,10 @@ def test_t6_a_gap_cell_inside_an_outline_is_absorbed_and_an_apron_piece_listed(
     assert by["lot1"].role == "parking_lot"                     # outside: untouched
     assert stats["outline_leftovers"]["absorbed"] == [1, 225.0]
     assert stats["outline_leftovers"]["apron"] == [1, 1800.0]
-    # a road over the least pad area keeps its own grade: listed
-    assert stats["outline_leftovers"]["through"] == [1, 1350.0]
-    assert by["small_roads:-1"].role == "service_road"
+    # a road keeps its grade, as does pavement over the least pad area: listed
+    assert stats["outline_leftovers"]["road"] == [1, 450.0]
+    assert stats["outline_leftovers"]["through"] == [1, 1035.0]
+    assert by["small_roads:-1"].role == "service_road" and by["pav3"].role != "building"
     # a leftover in the airside keep-off band is listed, never absorbed
     cells[4] = _cell(4, "primary_parallel", "twy", box(100.5, 0, 120, 100), side="airside")
     cells[1] = _cell(1, "groundside_pavement", "gap:4", box(97, 0, 100, 40))
