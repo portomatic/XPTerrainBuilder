@@ -24,6 +24,9 @@ median ``ground - y`` over its root contact cells), per level:
   the level -- the root's facade is no witness for a floor above it),
   ``connector`` (a long connector's end lands on the footprint at a height
   within ``agree_m`` of ``z0* + y``, read from the other group's ``z0*``);
+  ``author`` (the pack author's own ground, a terrain model, agrees with
+  the level in the pack's frame: ``airport/author_ground``; one-pad
+  review 2026-12-15 §3 witness (1));
   ``pavement`` (a groundside road or lot meeting the outline) is a planar
   fact the seat reads at G2 -- never claimed here;
 * otherwise not accepted (``unwitnessed``): no pad for it, the group stays
@@ -59,12 +62,14 @@ def _rim(cells: np.ndarray, g: _t.Any) -> np.ndarray:
 
 def judge(level: _t.Any, z0: "float | None", c: _t.Any, g: _t.Any, dem: np.ndarray,
           airside: np.ndarray, ends: _t.Sequence[tuple[float, float, float]],
-          storey: float) -> tuple[str, bool, str, "float | None"]:
+          storey: float, author: "_t.Callable[[np.ndarray, float], bool] | None" = None
+          ) -> tuple[str, bool, str, "float | None"]:
     """``(witness, accepted, why, move)`` of one non-root level
     (``underside_levels._WaterLevel``; module doc).  ``dem`` the DEM per
     group cell (``nan`` unread), ``airside`` a bool per group cell, ``ends``
     ``(e, n, z)`` of every connector end the caller placed with its other
-    group's pre-solve zero."""
+    group's pre-solve zero; ``author(cells, y)``: does the author's ground
+    witness a level at ``y`` over those cells (``None``: no terrain model)."""
     cells = np.asarray(level.cells, dtype=np.int64)
     if z0 is None or not len(cells):
         return "none", False, "unread", None
@@ -85,4 +90,6 @@ def judge(level: _t.Any, z0: "float | None", c: _t.Any, g: _t.Any, dem: np.ndarr
         on = g.covers(cells, e, n)
         if any(abs(float(ends[k][2]) - want) <= AGREE_M for k in np.nonzero(on)[0]):
             return "connector", True, "connector", move
+    if author is not None and author(cells, float(level.y)):
+        return "author", True, "author", move
     return "none", False, "unwitnessed", move

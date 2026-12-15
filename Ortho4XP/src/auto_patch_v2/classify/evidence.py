@@ -130,6 +130,9 @@ class Evidence:
     #: ``group-pads-respec-20261214`` R2-R6, ``geom/outline_pads``): pads of
     #: record, never hillside-held by a road (B2)
     outline_refs: frozenset = frozenset()
+    #: THE GROUP STAMP (one-pad review 2026-12-15 rows 21, 38;
+    #: ``classify/pad_stamp``): pad base ref -> its group's record gid
+    pad_groups: dict = _dc.field(default_factory=dict)
 
 
 # ── names (the author's own word for a page) ────────────────────────────
@@ -410,7 +413,7 @@ def build_evidence(airport: Airport, rules: Rules,
                     road_chains, parking, skirted, letter_counts, base_pads,
                     jetway_ground=jetway_ground, wall_clip=wall_clip,
                     refused_ground=refused_ground,
-                    outline_refs=outline_refs(pads))
+                    outline_refs=outline_refs(pads), pad_groups=_stamps(airport, pads))
 
 
 def parking_polys(airport: Airport) -> list[tuple[str, Polygon]]:
@@ -1062,6 +1065,15 @@ def _pads(airport: Airport, rules: Rules, min_area: float, boundary,
     roots_n = len(out)
     adds = _outline_parts(additions, parts, airport, law)
     _name(adds)
+    # one-pad review 2026-12-15 §3: an accepted lower level no pad holds is
+    # a piece of its group's pad, named with the additions
+    from .level_pieces import level_pieces
+    _lp, _n0 = level_pieces(airport, law, [q for _r, q in out]), len(out)
+    _name(_lp)
+    CLUSTER_PADS["level_pieces"] = [len(_lp), round(sum(q.area for q in _lp), 1), len(out) - _n0]
+    # a level piece is the group's own floor at its level, never the
+    # sloping-ground pad a skirt makes unnecessary (09-10ag reads relief)
+    levels = frozenset(r for r, _q in out[_n0:])
     _OUTLINE_POLYS[:] = [q for _r, q in out[roots_n:]]
     # THE BARE-GROUND BODY PAD IS WITHDRAWN (owner RULINGS 2026-09-11q;
     # spec §11b (1)).  Round 5 minted a pad here from each bare-ground
@@ -1077,7 +1089,7 @@ def _pads(airport: Airport, rules: Rules, min_area: float, boundary,
     # this derivation mints pads from the OSM alone again.  A body
     # standing INSIDE an OSM pad still gets that pad's relief offsets
     # (``constraints/pad_relief.py``, §11a (2)) — unchanged.
-    return _drop_skirted(airport, law, cache, out, dropped)
+    return _drop_skirted(airport, law, cache, out, dropped, levels)
 
 
 def _outline_parts(additions: list, roots: list, airport: Airport, law) -> list:
@@ -1105,6 +1117,12 @@ def _roots_only(pads: list[tuple[str, Polygon]]) -> list[tuple[str, Polygon]]:
     additions."""
     adds = outline_refs(pads)
     return [(r, q) for r, q in pads if r not in adds] if adds else pads
+
+
+def _stamps(airport: Airport, pads: list) -> dict:
+    """Each pad's group (``classify/pad_stamp``)."""
+    from .pad_stamp import pad_groups
+    return pad_groups(airport, pads)
 
 
 def outline_refs(pads: _t.Iterable[tuple[str, Polygon]]) -> frozenset:
@@ -1321,7 +1339,8 @@ def _with_jetways(parts: list, airport: Airport, law, cache, runway_union,
 
 
 def _drop_skirted(airport: Airport, law, cache, pads: list[tuple[str, Polygon]],
-                  dropped: int) -> tuple[list[tuple[str, Polygon]], int, list[str]]:
+                  dropped: int, keep: _t.Container[str] = ()
+                  ) -> tuple[list[tuple[str, Polygon]], int, list[str]]:
     """Owner RULINGS 2026-09-10ag: a pad whose area is covered by SKIRTED
     placements (``airport/skirt.py``) and whose DEM relief stays inside
     the shallowest of their skirt depths is NEVER MINTED — the building
@@ -1331,7 +1350,8 @@ def _drop_skirted(airport: Airport, law, cache, pads: list[tuple[str, Polygon]],
     cover: the pad stands exactly as 09c / 10y / 10ah leave it.
 
     Returns ``(pads kept, ``dropped`` unchanged, the drop lines)``; the
-    refs are renumbered so ``buildingN`` stays contiguous."""
+    refs are renumbered so ``buildingN`` stays contiguous.  A pad of
+    ``keep`` (a group's level piece) is never dropped here."""
     from ..airport import skirt as _skirt
     if law is None or not pads or not law.tables.structures.skirt.drops_pad:
         return pads, dropped, []
@@ -1366,7 +1386,8 @@ def _drop_skirted(airport: Airport, law, cache, pads: list[tuple[str, Polygon]],
         area = unary_union(parts).area if parts else 0.0
         relief = _skirt.ring_relief_m(airport.dem.z, poly.exterior.coords) \
             if s is not None else math.inf
-        if s is None or poly.area <= 0.0 or area < cover * poly.area or relief > s:
+        if s is None or poly.area <= 0.0 or area < cover * poly.area or relief > s \
+                or ref in keep:
             kept.append((ref, poly))              # the refs never renumber:
             continue                              # two arms join on them
         lines.append(f"{ref} dropped (skirted): {poly.area:.0f} m2, "

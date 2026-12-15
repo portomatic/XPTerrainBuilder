@@ -984,11 +984,16 @@ def _classify(airport: Airport, law: Law, rules: Rules, cache,
 
     laps.section("pads")
     # ── pads ───────────────────────────────────────────────────────
+    from .pad_stamp import STAMP_KEY
     for ref, poly in kept_off(ev.pads, ev.outline_refs, cells, law, stats,
                               getattr(airport, "runways", ())):
-        add("building", ref, poly, "building", evidence=(
-            dict(upper.get(ref) or {}, **{OUTLINE_PAD_KEY: 1.0})
-            if pad_base_ref(ref) in ev.outline_refs else upper.get(ref)))
+        _ev = dict(upper.get(ref) or {})
+        if pad_base_ref(ref) in ev.outline_refs:
+            _ev[OUTLINE_PAD_KEY] = 1.0
+        if pad_base_ref(ref) in ev.pad_groups:
+            # one-pad review rows 21/38: the pad's group, stamped at its mint
+            _ev[STAMP_KEY] = int(ev.pad_groups[pad_base_ref(ref)])
+        add("building", ref, poly, "building", evidence=_ev or upper.get(ref))
     stats["pads_dropped"] = ev.dropped_pads
     # owner RULINGS 2026-09-10ag: the pads a SKIRT made unnecessary
     stats["pads_skirted"] = len(ev.skirted_pads)
@@ -1133,6 +1138,13 @@ def _classify(airport: Airport, law: Law, rules: Rules, cache,
     laps.section("sunk pads")
     from .pad_sunk import hold_sunk_cells
     cells, stats["pads_sunk_held"] = hold_sunk_cells(cells, airport, law, rules.cells.min_area_m2)
+    # RULINGS 2026-12-15b (2): no road or lot stands on a pad, by construction
+    from .outline_cells import roads_in_pads
+    _rp = roads_in_pads(cells)
+    stats["roads_in_pads"], stats["roads_in_pads_m2"] = _rp[0], _rp[1]
+    if _rp[0]:
+        notes.append(f"roads in pads: {_rp[0]} cell(s), {_rp[1]:,.1f} m2: "
+                     + "; ".join(f"{r} {a:g}" for r, a in _rp[2]))
     laps.section("cut lines")
     cut: list[CutLine] = []
     for ln, c in taxi_parts:

@@ -28,7 +28,12 @@ from ..law import Law
 from ..law.tables import is_value_role
 from ..model.outline_pad import OUTLINE_PAD_KEY, cut_off, keep_off_cells, keep_off_m
 
-__all__ = ["kept_off", "yield_to_gap_aprons", "is_addition_cell", "addition_refs"]
+__all__ = ["kept_off", "yield_to_gap_aprons", "is_addition_cell", "addition_refs",
+           "ROAD_LOT_ROLES", "roads_in_pads"]
+
+#: the roles a road or a lot is minted as (RULINGS 2026-12-15b (2): only
+#: outside pads)
+ROAD_LOT_ROLES = ("service_road", "service_junction", "parking_lot")
 
 def is_addition_cell(c: _t.Any) -> bool:
     """A pad cell laid from an outline addition."""
@@ -104,3 +109,28 @@ def yield_to_gap_aprons(cells: list, law: Law, stand_m: float, min_m2: float,
         cells, lambda c: c.role != "apron" and bool((c.evidence or {}).get("gap_piece")),
         adds, stand_m, min_m2)
     return cells
+
+
+def roads_in_pads(cells: _t.Sequence[_t.Any], tol_m2: float = 1.0) -> tuple[int, float, list]:
+    """RULINGS 2026-12-15b (2) BY CONSTRUCTION: ``(count, m2, sites)`` of
+    the road and lot cells (:data:`ROAD_LOT_ROLES`) overlapping a pad cell
+    (role ``building``) by more than ``tol_m2`` -- the classification's
+    own check that no road or lot was minted on a pad (expected 0)."""
+    from shapely.strtree import STRtree
+    pads = [Polygon(c.ring, c.holes) for c in cells if c.role == "building"]
+    if not pads:
+        return 0, 0.0, []
+    pads = [p if p.is_valid else p.buffer(0.0) for p in pads]
+    tree = STRtree(pads)
+    n, m2, sites = 0, 0.0, []
+    for c in cells:
+        if c.role not in ROAD_LOT_ROLES:
+            continue
+        P = Polygon(c.ring, c.holes)
+        P = P if P.is_valid else P.buffer(0.0)
+        a = sum(P.intersection(pads[int(j)]).area for j in tree.query(P, predicate="intersects"))
+        if a > tol_m2:
+            n += 1
+            m2 += a
+            sites.append((str(c.ref), round(a, 1)))
+    return n, round(m2, 1), sorted(sites, key=lambda r: -r[1])[:12]

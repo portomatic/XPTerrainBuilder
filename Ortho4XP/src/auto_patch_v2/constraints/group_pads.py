@@ -40,7 +40,7 @@ import numpy as np
 
 from ..model.planar import level_pad_ref
 
-__all__ = ["LEVEL_DZ", "LEVEL_CELLS_MIN", "FEET_M", "owned_pads"]
+__all__ = ["LEVEL_DZ", "LEVEL_CELLS_MIN", "FEET_M", "VOTED", "owned_pads"]
 
 #: contact cells this close to a level stand on it (m)
 LEVEL_DZ = 0.25
@@ -78,25 +78,62 @@ class _Pad:
 _pad_key = level_pad_ref
 
 
+#: the pads the last :func:`owned_pads` voted (no stamp), for the report
+VOTED: dict[str, _t.Any] = {}
+
+
+def _stamp_of(stamp: _t.Mapping[str, int], ref: str) -> "int | None":
+    """The group stamped on the pad ``ref`` was cut from (its base ref, its
+    platform unit's)."""
+    from ..model.planar import pad_base_ref, unit_ref_of
+    g = stamp.get(pad_base_ref(ref))
+    return g if g is not None else stamp.get(pad_base_ref(unit_ref_of(ref)))
+
+
 def _provenance(planar, law, airport, groups: _t.Mapping[int, int],
-                skip: _t.Container[int]) -> tuple[dict[str, int], frozenset[str]]:
+                skip: _t.Container[int], refs: _t.Iterable[str] = ()
+                ) -> tuple[dict[str, int], frozenset[str]]:
     """``(cluster_pad._base_ref -> gid, the outline additions' base refs)``:
-    the group holding most parts of the clusters each pad was minted for;
-    a pad minted only as outline additions (``<cid>/+<k>``) is one."""
+    the group STAMPED on each pad at its mint (``classify/pad_stamp``;
+    one-pad review 2026-12-15 rows 21, 38).  A pad of ``refs`` with no
+    stamp is VOTED: the group holding most parts of the clusters it was
+    minted for (``cluster_pad._face_map``), a pad minted only as outline
+    additions (``<cid>/+<k>``) an addition; the voted pads are counted in
+    :data:`VOTED` (target 0)."""
+    from .cluster_pad import _base_ref
+    stamp = dict(getattr(planar, "pad_groups", None) or {})
+    out: dict[str, int] = {}
+    unstamped: set[str] = set()
+    for r in refs:
+        g = _stamp_of(stamp, r)
+        if g is None:
+            unstamped.add(_base_ref(r))
+        elif g not in skip:
+            out[_base_ref(r)] = int(g)
+    adds = frozenset(getattr(planar, "pad_additions", None) or ())
+    VOTED.clear()
+    VOTED.update(stamped=len(out), voted=0, refs=[])
+    if stamp and not unstamped:
+        return out, adds
     from ..geom.outline_pads import is_addition
     from .cluster_pad import _face_map
     _got, by_ref, _y = _face_map(planar, law, airport, 0.0)
-    adds = frozenset(b for b, cids in by_ref.items() if cids and all(map(is_addition, cids)))
+    if not stamp:
+        adds = frozenset(b for b, cids in by_ref.items()
+                         if cids and all(map(is_addition, cids)))
     pids_of = {str(c.id): tuple(getattr(c, "pids", ()) or ())
                for c in getattr(airport, "clusters", None) or ()}
-    out: dict[str, int] = {}
     for base, cids in by_ref.items():
+        if base in out or (stamp and base not in unstamped):
+            continue
         votes: Counter = Counter()
         for cid in cids:
             pids = pids_of.get(cid) or pids_of.get(cid.rsplit("/", 1)[0], ())
             votes.update(groups[p] for p in pids if p in groups and groups[p] not in skip)
         if votes:
             out[base] = min(votes.items(), key=lambda kv: (-kv[1], kv[0]))[0]
+            VOTED["voted"] += 1
+            VOTED["refs"].append(base)
     return out, adds
 
 
@@ -223,7 +260,7 @@ def owned_pads(planar, law, airport, groups: _t.Mapping[int, int], skip: _t.Cont
         return {}
     keys = [str(_pad_key(p[1])) for p in polys]
     over = _cells_over(STRtree([p[3] for p in polys]), keys, cells)
-    prov, adds = _provenance(planar, law, airport, groups, skip)
+    prov, adds = _provenance(planar, law, airport, groups, skip, [str(p[1]) for p in polys])
     lands = getattr(getattr(planar, "registries", None), "landings", None) or {}
     storey = storey_m(law)
     owner: dict[str, int] = {}

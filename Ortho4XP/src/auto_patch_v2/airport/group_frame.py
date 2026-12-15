@@ -53,7 +53,8 @@ from __future__ import annotations
 import collections
 import typing as _t
 
-__all__ = ["pid_p", "reference", "references", "self_placed", "member_zeros", "flat_lifts"]
+__all__ = ["pid_p", "reference", "references", "self_placed", "member_zeros", "flat_lifts",
+           "reference_lift"]
 
 
 def _dem_at(airport: _t.Any, lat: float, lon: float) -> "float | None":
@@ -153,9 +154,7 @@ def flat_lifts(pids: _t.Iterable[int], area: _t.Mapping[int, float],
     if r is None:
         return {}
     ru = u_of[r]
-    ref = max((q for q in pids if u_of.get(q) == ru), key=lambda q: (area.get(q, 0.0), -q))
-    agl_ref, zy_ref, fl_ref = zeros.get(ref, (0.0, 0.0, False))
-    datum = zy_ref if fl_ref else 0.0
+    agl_ref, datum = _reference_zero(pids, area, u_of, zeros, r)
     low = p_of[r] - datum                         # the reference's low ground + its lift
     step_of: dict[int, float] = {}
     out: dict[int, float] = {}
@@ -176,6 +175,30 @@ def flat_lifts(pids: _t.Iterable[int], area: _t.Mapping[int, float],
                     steps[u] = (step_of[u], round(abs(abs(want) - abs(want - datum)), 3))
         out[q] = agl - agl_ref + zy - datum + step_of[u]
     return out
+
+
+def _reference_zero(pids: _t.Sequence[int], area: _t.Mapping[int, float],
+                    u_of: _t.Mapping[int, int], zeros: _t.Mapping[int, tuple[float, float, bool]],
+                    r: int) -> tuple[float, float]:
+    """``(agl_ref, datum)`` of the reference family of ``r`` (its largest
+    part's authored lift and floor zero): the flat frame's zero over the
+    pack's ground is their sum."""
+    ru = u_of[r]
+    ref = max((q for q in pids if u_of.get(q) == ru), key=lambda q: (area.get(q, 0.0), -q))
+    agl_ref, zy_ref, fl_ref = zeros.get(ref, (0.0, 0.0, False))
+    return float(agl_ref), float(zy_ref if fl_ref else 0.0)
+
+
+def reference_lift(pids: _t.Iterable[int], area: _t.Mapping[int, float],
+                   u_of: _t.Mapping[int, int],
+                   zeros: _t.Mapping[int, tuple[float, float, bool]]) -> float:
+    """THE FLAT FRAME'S ZERO OVER THE PACK'S GROUND (module doc): a height
+    ``y`` in the group's frame stands ``y + reference_lift`` over the
+    ground the pack author laid (``airport/author_ground``); ``0.0`` with
+    no part placed."""
+    pids = [int(q) for q in pids]
+    r = _reference_part(pids, area, u_of)
+    return 0.0 if r is None else sum(_reference_zero(pids, area, u_of, zeros, r))
 
 
 def references(groups: _t.Mapping[int, int], area: _t.Mapping[int, float],

@@ -498,7 +498,8 @@ def build(airport: _t.Any, law: _t.Any, *, framed: bool = True
     groups = dict(seat.groups)
     members_of, _agl, feet = _members_of(part, groups)
     cls = _classes(airport, seat, members_of)
-    from .group_frame import flat_lifts, member_zeros, pid_p, references
+    from .author_ground import AuthorGround
+    from .group_frame import flat_lifts, member_zeros, pid_p, reference_lift, references
     p_of, u_of = pid_p(airport)
     area = {int(p.pid): float(p.area_m2) for u in part.units for m in u.members for p in m.parts}
     refs = references(groups, area, p_of, u_of)
@@ -508,6 +509,10 @@ def build(airport: _t.Any, law: _t.Any, *, framed: bool = True
     steps: dict = {}
     lifts = {gid: flat_lifts(qs, area, p_of, u_of, zeros, steps)
              for gid, qs in _pids_by_group(groups).items()}
+    # the pack author's own ground (one-pad review 2026-12-15 §3 witness (1))
+    author = AuthorGround(airport) if framed else None
+    over_pack = ({gid: reference_lift(qs, area, u_of, zeros)
+                  for gid, qs in _pids_by_group(groups).items()} if author else {})
     stats["steps"] = steps
 
     def lift(gid: int, q: int) -> float:
@@ -647,7 +652,8 @@ def build(airport: _t.Any, law: _t.Any, *, framed: bool = True
         if gid in reads:
             rec = _with_levels(rec, reads[gid], land.get(gid, ()), storey, split,
                                float(kw["band_m"]), to_ll, judge, float(kw["level_min_m2"]),
-                               float(kw["close_m"]))
+                               float(kw["close_m"]),
+                               author=_author_of(author, reads[gid][0], over_pack.get(gid, 0.0)))
         def lf(q: int, g: int = gid) -> float:
             return lift(g, q)
         seed, air = att.get(gid) == "seed", on_air(rec.contacts)
@@ -771,13 +777,25 @@ def _families(members_of: _t.Mapping[int, list], reads: _t.Mapping[int, tuple],
     return out
 
 
+def _author_of(author: _t.Any, c: _t.Any, over: float) -> "_t.Callable | None":
+    """``(cells, y) -> bool``: the author's ground (``airport/author_ground``)
+    witnesses a level ``y`` of the group's frame over ``c``'s ``cells``;
+    ``over`` the frame's zero over the pack's ground.  ``None`` without a
+    terrain model."""
+    if not author:
+        return None
+    from .level_witness import AGREE_M
+    return lambda cells, y: author.agrees(c.e[cells], c.n[cells], y + over, AGREE_M)
+
+
 def _with_levels(rec: GroupRecord, got: tuple, ends: _t.Sequence, storey: float, split: float,
                  band: float, to_ll: _t.Callable, judge: _t.Callable, min_m2: float = 0.0,
-                 close_m: float = 0.0) -> GroupRecord:
+                 close_m: float = 0.0, author: "_t.Callable | None" = None) -> GroupRecord:
     """``rec`` with its levels, perimeter, door line, zero and samples; the
     levels' rings drop pieces under ``min_m2`` (:func:`_outline`); the
     root's rings are its pad footprint (:func:`_contact_footprint`, closed
-    across ``close_m``)."""
+    across ``close_m``); ``author`` the author's-ground witness
+    (:func:`_author_of`)."""
     c, g, rd, how, stretches, door, dem, air, z0, modal, meets = got
     airside = np.zeros(len(c.h), dtype=bool)
     airside[air] = True
@@ -785,7 +803,7 @@ def _with_levels(rec: GroupRecord, got: tuple, ends: _t.Sequence, storey: float,
     levels = []
     for lv in rd.levels:
         taken[lv.cells] = True
-        wit, ok, why, move = judge(lv, z0, c, g, dem, airside, ends, storey)
+        wit, ok, why, move = judge(lv, z0, c, g, dem, airside, ends, storey, author)
         levels.append(_level(lv.kind, lv.y, lv.area_m2, lv.pieces, lv.cells, c, g, to_ll,
                              lift=lv.lift, standing=lv.standing, inside=lv.inside,
                              witness=wit, accepted=ok, why=why, move=move, min_m2=min_m2))

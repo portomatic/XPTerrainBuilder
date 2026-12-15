@@ -938,6 +938,14 @@ class PlanarMap:
     #: ``classify/pad_sunk``): pad ref -> its own ground (the median DEM
     #: over its area), the level ``constraints/pad_sunk_level`` holds it at
     sunk_pads: _t.Mapping[str, float] = _dc.field(default_factory=dict)
+    #: THE GROUP STAMP (one-pad review 2026-12-15 rows 21, 38;
+    #: ``classify/pad_stamp``): pad base ref -> its group's record gid, as
+    #: minted; read by ``constraints/group_pads`` (a pad without one is
+    #: voted, counted)
+    pad_groups: _t.Mapping[str, int] = _dc.field(default_factory=dict)
+    #: the pad base refs minted as a group's outline addition or level
+    #: piece (``classify/outline_cells.addition_refs``)
+    pad_additions: frozenset = frozenset()
     #: THE RAMP-FOOT RUN-OUTS (issue #669; owner RULINGS 2026-10-14c (5);
     #: ``classify/ramp_runout``): run-out ref -> ``(x0, y0, dx, dy, z0)`` —
     #: where the strip leaves the graded ground at an object ramp's foot,

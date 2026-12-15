@@ -32,7 +32,7 @@ EXCEPTED = CLASSES[1:]
 #: how a member row stands in its group (§2.1 ``members``)
 RELATIONS = ("rigid", "rides", "connects", "bends", "inside")
 #: what may witness a level (§3.4; ``none``: the model alone)
-WITNESSES = ("none", "terrain", "pavement", "airside", "connector")
+WITNESSES = ("none", "terrain", "pavement", "airside", "connector", "author")
 
 LL = tuple[float, float]
 

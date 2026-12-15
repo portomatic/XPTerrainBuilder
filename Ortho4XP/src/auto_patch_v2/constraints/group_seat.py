@@ -536,6 +536,9 @@ def seat_groups(planar: PlanarMap, law: Law, airport: _t.Any,
     to_xy, to_ll = airport.frame.transformers()
     out: list[GroupSeat] = []
     rep["no_riser"] = sum(1 for ps in pads.values() for p in ps if p.how == "no_riser")
+    from .group_pads import VOTED
+    # one-pad review rows 21/38: pads owned by their stamp, and the voted rest
+    rep["pads_stamped"], rep["pads_voted"] = VOTED.get("stamped", 0), VOTED.get("voted", 0)
     floor = _floor_zeros(planar, seat)
     rep["floor_door"] = 0
     for rec in seat:
