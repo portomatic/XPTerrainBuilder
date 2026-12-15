@@ -4637,3 +4637,9 @@ for _stages, _names in (
 ):
     for _stage in _stages.split():
         CODE_MODULES[_stage] = tuple(sorted({*CODE_MODULES[_stage]} - {"auto_patch_v2." + _n for _n in _names.split()}))
+# lonepad5 (RULINGS 2026-12-15e (1)): ``classify/pad_span_cut`` reads a span
+# off the group's underside map -- keyed wherever that one is
+for _stage, _mods_of in list(CODE_MODULES.items()):
+    if "auto_patch_v2.classify.pad_span_cut" in _mods_of:
+        CODE_MODULES[_stage] = tuple(sorted({*_mods_of, *_mods(
+            "airport.underside_levels geom.underside_map")}))
