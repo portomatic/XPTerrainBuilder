@@ -1012,6 +1012,10 @@ def _pads(airport: Airport, rules: Rules, min_area: float, boundary,
     # one derivation site, so every pad consumer inherits it
     from .pad_cut_corridor import trim_cut_corridors
     parts = trim_cut_corridors(parts, airport, law)
+    # A PAD STOPS AT A SPAN'S ABUTMENTS (owner RULINGS 2026-12-15e): a
+    # mapped road / rail bridge another road or rail passes under is no pad
+    from .pad_span_cut import trim_spans
+    parts = trim_spans(parts, airport, law)
     # RULINGS 2026-09-14ax: THE PAD CLIP IS THE ARRANGEMENT'S, NOT THIS
     # SITE'S.  Round 1 clipped every pad here by ``runway_union |
     # pavement_union`` and MEASURED the reason it cannot live here: at
@@ -1153,6 +1157,11 @@ def _outline_parts(additions: list, roots: list, airport: Airport, law) -> list:
     out = trim_cut_corridors(out, airport, law)
     CUT_TRIMMED.update(was, outline_parts=CUT_TRIMMED.get("parts", 0),
                        outline_area_m2=CUT_TRIMMED.get("area_m2", 0.0))
+    from .pad_span_cut import SPAN_TRIMMED, trim_spans
+    was = dict(SPAN_TRIMMED)
+    out = trim_spans(out, airport, law)
+    SPAN_TRIMMED.update(was, outline_parts=SPAN_TRIMMED.get("parts", 0),
+                        outline_area_m2=SPAN_TRIMMED.get("area_m2", 0.0))
     return out
 
 
