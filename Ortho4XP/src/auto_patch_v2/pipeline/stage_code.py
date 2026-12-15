@@ -481,6 +481,8 @@ CODE_MODULES: dict[str, tuple[str, ...]] = {
         "auto_patch_v2.model.outline_pad",
         "auto_patch_v2.geom.outline_pads",
         "auto_patch_v2.classify.outline_cells",
+        "auto_patch_v2.classify.pad_stamp",
+        "auto_patch_v2.classify.level_pieces",
     ),
     "planar": (
         "auto_patch_v2",
@@ -1018,6 +1020,8 @@ CODE_MODULES: dict[str, tuple[str, ...]] = {
         "auto_patch_v2.model.outline_pad",
         "auto_patch_v2.geom.outline_pads",
         "auto_patch_v2.classify.outline_cells",
+        "auto_patch_v2.classify.pad_stamp",
+        "auto_patch_v2.classify.level_pieces",
     ),
     "flat_site": (
         "auto_patch_v2",
@@ -2072,6 +2076,8 @@ CODE_MODULES: dict[str, tuple[str, ...]] = {
         "auto_patch_v2.model.outline_pad",
         "auto_patch_v2.geom.outline_pads",
         "auto_patch_v2.classify.outline_cells",
+        "auto_patch_v2.classify.pad_stamp",
+        "auto_patch_v2.classify.level_pieces",
     ),
 }
 
@@ -2867,6 +2873,7 @@ CODE_MODULES["constraints.assembly"] = _mods("""
         constraints.mouth_back geom.plates model.mouth_back
         model.outline_pad geom.outline_pads
         classify.outline_cells
+        classify.pad_stamp classify.level_pieces
     """)
 CODE_MODULES["jetway_strip"] = _mods("""
     airport.cut_portal_seat
@@ -3218,6 +3225,7 @@ CODE_MODULES["solve"] = _mods("""
         constraints.mouth_back geom.plates model.mouth_back airport.hung_face planar.mouth_strip
         model.outline_pad geom.outline_pads
         classify.outline_cells
+        classify.pad_stamp classify.level_pieces
     """)
 CODE_MODULES["late_cut"] = CODE_MODULES["late_solve"] = _mods("""
     constraints.helipad model.helipad
@@ -3481,6 +3489,7 @@ CODE_MODULES["late_cut"] = CODE_MODULES["late_solve"] = _mods("""
         constraints.mouth_back geom.plates model.mouth_back airport.hung_face planar.mouth_strip
         model.outline_pad geom.outline_pads
         classify.outline_cells
+        classify.pad_stamp classify.level_pieces
     """)
 CODE_MODULES["emit"] = _mods("""
     model.helipad
@@ -3698,6 +3707,7 @@ CODE_MODULES["emit"] = _mods("""
         constraints.mouth_back geom.plates model.mouth_back
         model.outline_pad geom.outline_pads
         classify.outline_cells
+        classify.pad_stamp classify.level_pieces
     """)
 CODE_MODULES["verify"] = _mods("""
     model.helipad
@@ -3874,6 +3884,7 @@ CODE_MODULES["verify"] = _mods("""
         constraints.mouth_back geom.plates model.mouth_back
         model.outline_pad geom.outline_pads
         classify.outline_cells
+        classify.pad_stamp classify.level_pieces
     """)
 
 #: #2188: the held terrace's level reads the pads' own derivations
@@ -3930,6 +3941,8 @@ ENTRY_MODULES["late_cut"] = ("auto_patch_v2.pipeline.late_stage",
                              "auto_patch_v2.pipeline.late_records",
                              "auto_patch_v2.classify.gap_mint",
                              "auto_patch_v2.classify.outline_cells",
+                             "auto_patch_v2.classify.pad_stamp",
+                             "auto_patch_v2.classify.level_pieces",
                              "auto_patch_v2.classify.gap_stands")
 ENTRY_MODULES["late_solve"] = ("auto_patch_v2.pipeline.late_stage",
                                "auto_patch_v2.constraints.face_index",
