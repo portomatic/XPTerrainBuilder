@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from shapely.geometry import Polygon, box
+from shapely.geometry import box
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
@@ -151,17 +151,3 @@ def test_b_each_pad_is_stamped_with_its_group(monkeypatch):
     got = PS.pad_groups(ap, [("building2", box(100, 100, 120, 120))],
                         [((5,), box(95, 95, 125, 125)), ((1,), box(119, 100, 140, 120))])
     assert got == {"building2": 71}
-
-
-def test_a_road_or_lot_on_a_pad_is_cut_off_it():
-    """RULINGS 2026-12-15b (2): the pad was decided first -- a lot on it is
-    cut back to the ground outside, and the check then reads 0."""
-    from auto_patch_v2.classify.outline_cells import roads_in_pads, roads_off_pads
-    cells = [_cell(0, "building", "building1", box(0, 0, 50, 50)),
-             _cell(1, "parking_lot", "dsf:pol1", box(40, 0, 90, 50)),
-             _cell(2, "service_road", "road9", box(50, 0, 60, 50))]
-    got, dropped = roads_off_pads(cells, 10.0)
-    assert dropped == 0 and roads_in_pads(got)[:2] == (0, 0.0)
-    lot = [c for c in got if c.ref == "dsf:pol1"]
-    assert len(lot) == 1 and Polygon(lot[0].ring).area == pytest.approx(2000.0)
-    assert [c.id for c in got] == list(range(len(got)))

@@ -29,7 +29,7 @@ from ..law.tables import is_value_role
 from ..model.outline_pad import OUTLINE_PAD_KEY, cut_off, keep_off_cells, keep_off_m
 
 __all__ = ["kept_off", "yield_to_gap_aprons", "is_addition_cell", "addition_refs",
-           "ROAD_LOT_ROLES", "roads_in_pads", "roads_off_pads"]
+           "ROAD_LOT_ROLES", "roads_in_pads"]
 
 #: the roles a road or a lot is minted as (RULINGS 2026-12-15b (2): only
 #: outside pads)
@@ -111,24 +111,7 @@ def yield_to_gap_aprons(cells: list, law: Law, stand_m: float, min_m2: float,
     return cells
 
 
-def roads_off_pads(cells: list, min_m2: float, tol_m2: float = 1.0) -> tuple[list, int]:
-    """RULINGS 2026-12-15b (2) BY CONSTRUCTION: every road and lot cell
-    standing on a pad by more than ``tol_m2`` (:func:`roads_in_pads`) cut
-    off it -- the pad was decided first; a piece under ``min_m2`` goes, a
-    second piece is ``ref#j``.  MEASURED (one-pad lane): OMDB 7 pack
-    pavement lots (``dsf:pol``) 115.8 m2 and KATL 1.6 m2 on pads, which no
-    road mint's own cut reaches.  Returns ``(cells, cells dropped whole)``."""
-    on = {r for r, _a in roads_in_pads(cells, tol_m2, every=True)[2]}
-    if not on:
-        return cells, 0
-    pads = [Polygon(c.ring, c.holes) for c in cells if c.role == "building"]
-    pads = [p if p.is_valid else p.buffer(0.0) for p in pads]
-    return _recut(cells, lambda c: c.role in ROAD_LOT_ROLES and str(c.ref) in on, pads,
-                  0.0, min_m2)
-
-
-def roads_in_pads(cells: _t.Sequence[_t.Any], tol_m2: float = 1.0, every: bool = False
-                  ) -> tuple[int, float, list]:
+def roads_in_pads(cells: _t.Sequence[_t.Any], tol_m2: float = 1.0) -> tuple[int, float, list]:
     """RULINGS 2026-12-15b (2) BY CONSTRUCTION: ``(count, m2, sites)`` of
     the road and lot cells (:data:`ROAD_LOT_ROLES`) overlapping a pad cell
     (role ``building``) by more than ``tol_m2`` -- the classification's
@@ -150,4 +133,4 @@ def roads_in_pads(cells: _t.Sequence[_t.Any], tol_m2: float = 1.0, every: bool =
             n += 1
             m2 += a
             sites.append((str(c.ref), round(a, 1)))
-    return n, round(m2, 1), sorted(sites, key=lambda r: -r[1])[:None if every else 12]
+    return n, round(m2, 1), sorted(sites, key=lambda r: -r[1])[:12]
