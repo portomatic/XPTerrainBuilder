@@ -24,6 +24,14 @@ its lower floors are its pit).  Each level is ONE piece set: its rings
 unioned, less every pad already named and every level minted before it,
 pieces under ``[building_pad] level_min_m2`` dropped.
 
+Only a WITNESSED level (``Level.witness`` not ``none``: a level beyond one
+storey the ground, the airside, a connector or the author's own ground
+carries, ``airport/level_witness``) is minted: a level within a storey,
+accepted on the model alone, stays the slicer's (``planar/low_slices``
+cuts it inside its pad and beyond it).  MEASURED LGAV: the within-storey
+levels minted as pieces at the trench mouth (g4576 -3.39 m) carried the
+runway strip beside the motorway 3.30 m off the control.
+
 Armed with the outline additions (``[outline_groups] pad_outline``).
 
 Nothing here names a pack, an object or an airport."""
@@ -68,7 +76,7 @@ def level_pieces(airport: _t.Any, law: _t.Any, held: _t.Sequence[Polygon]
         if rec.cls != "building":
             continue
         for lv in rec.levels:
-            if lv.kind != "lower" or not lv.accepted:
+            if lv.kind != "lower" or not lv.accepted or lv.witness == "none":
                 continue
             g = _level_polygon(lv.rings, to_xy)
             if g is None:

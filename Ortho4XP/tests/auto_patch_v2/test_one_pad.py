@@ -73,9 +73,9 @@ def test_c_the_authors_ground_must_lie_under_the_level():
     assert not AG.AuthorGround(SimpleNamespace()).agrees(*far, -5.0, 0.5)
 
 
-def _rec(rings, accepted=True, kind="lower", cls="building"):
+def _rec(rings, accepted=True, kind="lower", cls="building", witness="author"):
     from auto_patch_v2.model.group_record import Level
-    lv = Level(kind, -7.3, 600.0, 1, rings, 0.0, 0.0, 0.0, "author", accepted, "author", 7.3,
+    lv = Level(kind, -7.3, 600.0, 1, rings, 0.0, 0.0, 0.0, witness, accepted, witness, 7.3,
                rings[0][0])
     return SimpleNamespace(gid=7, cls=cls, levels=(lv,))
 
@@ -104,7 +104,9 @@ def test_an_accepted_level_no_pad_holds_is_a_pad_piece(law):
     assert level_pieces(ap, law, [box(-1, -1, 41, 31)]) == []
     half = level_pieces(ap, law, [box(-1, -1, 20, 31)])
     assert len(half) == 1 and half[0][0].area == pytest.approx(600.0)
-    for rec in (_rec((ring,), accepted=False), _rec((ring,), cls="soft")):
+    # a refused level, a soft group, a level within a storey (the slicer's)
+    for rec in (_rec((ring,), accepted=False), _rec((ring,), cls="soft"),
+                _rec((ring,), witness="none")):
         ap.group_records = (rec,)
         assert level_pieces(ap, law, []) == []
 
