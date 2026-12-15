@@ -597,6 +597,9 @@ PAD_REFUSED: dict[str, object] = {}
 #: the level pieces the last :func:`_pads` named (``classify/level_pieces``):
 #: pad base ref -> ``(record gid, level y)``
 PAD_LEVELS: dict[str, tuple[int, float]] = {}
+#: the cluster mint's pieces of the last :func:`_cluster_pads`, as
+#: ``(cluster pids, polygon)``: the stamp's second reading
+_MINTED: list[tuple[tuple, Polygon]] = []
 #: lane ``lk1fix``: the footprints the LAST ``_pads`` pass refused because a
 #: 1202 route passes over them (``Evidence.refused_ground``)
 _ROUTE_OVER_GROUND: list[Polygon] = []
@@ -619,6 +622,8 @@ def _cluster_pads(airport: Airport, law, airside=None, slope: bool = True,
     the outline additions (``geom/outline_pads``) are appended to
     ``additions`` when given."""
     got = cluster_pad_pieces(airport, law, airside, slope)
+    # the mint's own pieces, for the group stamp (``classify/pad_stamp``)
+    _MINTED[:] = [(tuple(getattr(c, "pids", ()) or ()), g) for _i, c, g in got]
     if additions is not None:
         additions.extend(g for i, _c, g in got if is_addition(i))
     return [g for i, _c, g in got if not is_addition(i)]
@@ -1135,7 +1140,8 @@ def _stamps(airport: Airport, pads: list) -> dict:
     """Each pad's group (``classify/pad_stamp``); a level piece is its
     level's group's."""
     from .pad_stamp import pad_groups
-    return {**pad_groups(airport, pads), **{r: g for r, (g, _y) in PAD_LEVELS.items()}}
+    return {**pad_groups(airport, pads, _MINTED),
+            **{r: g for r, (g, _y) in PAD_LEVELS.items()}}
 
 
 def outline_refs(pads: _t.Iterable[tuple[str, Polygon]]) -> frozenset:

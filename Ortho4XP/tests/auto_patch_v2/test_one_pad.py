@@ -147,3 +147,7 @@ def test_b_each_pad_is_stamped_with_its_group(monkeypatch):
                              ("building1#1", box(45, 10, 60, 20)),
                              ("building2", box(100, 100, 120, 120))])
     assert got == {"building1": 70}
+    # a pad no outline holds takes the record of the mint's piece under it
+    got = PS.pad_groups(ap, [("building2", box(100, 100, 120, 120))],
+                        [((5,), box(95, 95, 125, 125)), ((1,), box(119, 100, 140, 120))])
+    assert got == {"building2": 71}
