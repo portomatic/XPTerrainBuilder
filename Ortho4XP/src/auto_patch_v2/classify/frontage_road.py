@@ -43,6 +43,7 @@ from __future__ import annotations
 import typing as _t
 
 from shapely.geometry import Polygon
+from shapely.geometry import box as _box
 from shapely.ops import unary_union
 from shapely.strtree import STRtree
 
@@ -127,6 +128,16 @@ def _kerbside(pad: Polygon, rib, depth: float, occupied: _Occupied, keep_off):
     a kerbside is junior to the pad and the road, and welded to an apron
     it would be held by the apron's level as well (MEASURED SBRJ,
     ``small_roads:-2931``: 0.75 m against ``apron`` within its face)."""
+    # every lens point lies within 2 x depth of the rib and of a pad point
+    # within 4 x depth of it, and the closing reaches depth past an edge, so
+    # the pad is read inside the rib's bounds grown 6 x depth: a body pad
+    # over a road system is never buffered whole per way (#2206's rule; the
+    # lens is the same)
+    x0, y0, x1, y1 = rib.bounds
+    r = 6.0 * depth + 1.0
+    pad = pad.intersection(_box(x0 - r, y0 - r, x1 + r, y1 + r))
+    if pad.is_empty:
+        return []
     box = pad.buffer(4.0 * depth, join_style=2)
     held = unary_union([box.difference(occupied.cut(box)), keep_off.intersection(box)])
     lens = lens_to_roads(pad, [rib], 2.0 * depth, held)
