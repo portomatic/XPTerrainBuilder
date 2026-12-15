@@ -262,6 +262,7 @@ def owned_pads(planar, law, airport, groups: _t.Mapping[int, int], skip: _t.Cont
     over = _cells_over(STRtree([p[3] for p in polys]), keys, cells)
     prov, adds = _provenance(planar, law, airport, groups, skip, [str(p[1]) for p in polys])
     lands = getattr(getattr(planar, "registries", None), "landings", None) or {}
+    piece_y = dict(getattr(planar, "pad_levels", None) or {})
     storey = storey_m(law)
     owner: dict[str, int] = {}
     for p, k in zip(polys, keys, strict=True):
@@ -302,6 +303,10 @@ def owned_pads(planar, law, airport, groups: _t.Mapping[int, int], skip: _t.Cont
         lv = _no_riser(_levels(own, {k: unary_union(shapes[k]) for k in plain}, mine, storey,
                                adds, None if root is None else _ground_line(root, storey)),
                        {k: verts[k] for k in plain})
+        # a level piece stands at its level (``classify/level_pieces``), never
+        # at the root its outline neighbours join it to
+        lv.update({k: (round(float(piece_y[k]), 3), lv.get(k, (0.0, 0))[1], "level")
+                   for k in plain if k in piece_y})
         pads = [_Pad(k, tuple(faces[k]), y, len(mine.get(k, ())), c, how, None,
                     int(np.sum(np.abs(mine[k] - y) <= FEET_M)) if k in mine else 0,
                     k in adds)

@@ -77,7 +77,7 @@ def _rec(rings, accepted=True, kind="lower", cls="building"):
     from auto_patch_v2.model.group_record import Level
     lv = Level(kind, -7.3, 600.0, 1, rings, 0.0, 0.0, 0.0, "author", accepted, "author", 7.3,
                rings[0][0])
-    return SimpleNamespace(cls=cls, levels=(lv,))
+    return SimpleNamespace(gid=7, cls=cls, levels=(lv,))
 
 
 @pytest.fixture(scope="module")
@@ -98,11 +98,12 @@ def test_an_accepted_level_no_pad_holds_is_a_pad_piece(law):
     ap = SimpleNamespace(frame=SimpleNamespace(entry=lambda: (lambda lo, la: (lo, la))),
                          group_records=(_rec((ring,)),))
     got = level_pieces(ap, law, [box(-100, -100, -50, -50)])
-    assert len(got) == 1 and got[0].area == pytest.approx(1200.0)
+    assert len(got) == 1 and got[0][0].area == pytest.approx(1200.0)
+    assert got[0][1:] == (7, -7.3)               # its group and level, for the seat
     # under a pad already: nothing new; half under it: the other half
     assert level_pieces(ap, law, [box(-1, -1, 41, 31)]) == []
     half = level_pieces(ap, law, [box(-1, -1, 20, 31)])
-    assert len(half) == 1 and half[0].area == pytest.approx(600.0)
+    assert len(half) == 1 and half[0][0].area == pytest.approx(600.0)
     for rec in (_rec((ring,), accepted=False), _rec((ring,), cls="soft")):
         ap.group_records = (rec,)
         assert level_pieces(ap, law, []) == []

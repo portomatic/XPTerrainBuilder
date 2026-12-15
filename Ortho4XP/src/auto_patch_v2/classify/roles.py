@@ -984,7 +984,7 @@ def _classify(airport: Airport, law: Law, rules: Rules, cache,
 
     laps.section("pads")
     # ── pads ───────────────────────────────────────────────────────
-    from .pad_stamp import STAMP_KEY
+    from .pad_stamp import LEVEL_KEY, STAMP_KEY
     for ref, poly in kept_off(ev.pads, ev.outline_refs, cells, law, stats,
                               getattr(airport, "runways", ())):
         _ev = dict(upper.get(ref) or {})
@@ -993,6 +993,8 @@ def _classify(airport: Airport, law: Law, rules: Rules, cache,
         if pad_base_ref(ref) in ev.pad_groups:
             # one-pad review rows 21/38: the pad's group, stamped at its mint
             _ev[STAMP_KEY] = int(ev.pad_groups[pad_base_ref(ref)])
+        if pad_base_ref(ref) in ev.pad_levels:
+            _ev[LEVEL_KEY] = float(ev.pad_levels[pad_base_ref(ref)][1])
         add("building", ref, poly, "building", evidence=_ev or upper.get(ref))
     stats["pads_dropped"] = ev.dropped_pads
     # owner RULINGS 2026-09-10ag: the pads a SKIRT made unnecessary

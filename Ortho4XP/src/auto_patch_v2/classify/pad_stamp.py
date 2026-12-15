@@ -20,10 +20,12 @@ from collections import Counter
 
 from shapely.geometry import Polygon
 
-__all__ = ["STAMP_KEY", "pad_groups"]
+__all__ = ["LEVEL_KEY", "STAMP_KEY", "pad_groups"]
 
 #: the pad cell's evidence key carrying its group (a record gid)
 STAMP_KEY = "group"
+#: a level piece's evidence key carrying its level (the record's ``y``)
+LEVEL_KEY = "group_level_y"
 
 
 def _record_of_view(airport: _t.Any) -> dict[int, int]:

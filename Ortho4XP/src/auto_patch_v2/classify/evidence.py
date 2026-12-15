@@ -133,6 +133,8 @@ class Evidence:
     #: THE GROUP STAMP (one-pad review 2026-12-15 rows 21, 38;
     #: ``classify/pad_stamp``): pad base ref -> its group's record gid
     pad_groups: dict = _dc.field(default_factory=dict)
+    #: the level pieces (``classify/level_pieces``): base ref -> (gid, y)
+    pad_levels: dict = _dc.field(default_factory=dict)
 
 
 # ── names (the author's own word for a page) ────────────────────────────
@@ -413,7 +415,8 @@ def build_evidence(airport: Airport, rules: Rules,
                     road_chains, parking, skirted, letter_counts, base_pads,
                     jetway_ground=jetway_ground, wall_clip=wall_clip,
                     refused_ground=refused_ground,
-                    outline_refs=outline_refs(pads), pad_groups=_stamps(airport, pads))
+                    outline_refs=outline_refs(pads),
+                    pad_groups=_stamps(airport, pads), pad_levels=dict(PAD_LEVELS))
 
 
 def parking_polys(airport: Airport) -> list[tuple[str, Polygon]]:
@@ -591,6 +594,9 @@ _OBJECT_BUILDING_UNVOUCHED_ROLE = "object_unvouched"
 #: gate refused this pass, for the build's say-line and the sidecar beside
 #: ``CLUSTER_PADS["refused"]`` (the cluster half's own rows).
 PAD_REFUSED: dict[str, object] = {}
+#: the level pieces the last :func:`_pads` named (``classify/level_pieces``):
+#: pad base ref -> ``(record gid, level y)``
+PAD_LEVELS: dict[str, tuple[int, float]] = {}
 #: lane ``lk1fix``: the footprints the LAST ``_pads`` pass refused because a
 #: 1202 route passes over them (``Evidence.refused_ground``)
 _ROUTE_OVER_GROUND: list[Polygon] = []
@@ -1067,10 +1073,16 @@ def _pads(airport: Airport, rules: Rules, min_area: float, boundary,
     _name(adds)
     # one-pad review 2026-12-15 §3: an accepted lower level no pad holds is
     # a piece of its group's pad, named with the additions
+    from ..model.planar import pad_base_ref
     from .level_pieces import level_pieces
     _lp, _n0 = level_pieces(airport, law, [q for _r, q in out]), len(out)
-    _name(_lp)
-    CLUSTER_PADS["level_pieces"] = [len(_lp), round(sum(q.area for q in _lp), 1), len(out) - _n0]
+    PAD_LEVELS.clear()
+    for q, gid, y in _lp:            # each its own ref: the seat stands it at y
+        n = len(out)
+        _name([q])
+        PAD_LEVELS.update({pad_base_ref(r): (gid, y) for r, _q in out[n:]})
+    CLUSTER_PADS["level_pieces"] = [len(_lp), round(sum(q.area for q, _g, _y in _lp), 1),
+                                    len(out) - _n0]
     # a level piece is the group's own floor at its level, never the
     # sloping-ground pad a skirt makes unnecessary (09-10ag reads relief)
     levels = frozenset(r for r, _q in out[_n0:])
@@ -1120,9 +1132,10 @@ def _roots_only(pads: list[tuple[str, Polygon]]) -> list[tuple[str, Polygon]]:
 
 
 def _stamps(airport: Airport, pads: list) -> dict:
-    """Each pad's group (``classify/pad_stamp``)."""
+    """Each pad's group (``classify/pad_stamp``); a level piece is its
+    level's group's."""
     from .pad_stamp import pad_groups
-    return pad_groups(airport, pads)
+    return {**pad_groups(airport, pads), **{r: g for r, (g, _y) in PAD_LEVELS.items()}}
 
 
 def outline_refs(pads: _t.Iterable[tuple[str, Polygon]]) -> frozenset:

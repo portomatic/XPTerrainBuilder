@@ -52,16 +52,18 @@ def _level_polygon(rings: _t.Sequence, to_xy: _t.Callable) -> "Polygon | None":
 
 
 def level_pieces(airport: _t.Any, law: _t.Any, held: _t.Sequence[Polygon]
-                 ) -> list[Polygon]:
+                 ) -> list[tuple[Polygon, int, float]]:
     """The accepted lower levels' footprints no pad of ``held`` holds
-    (module doc), as polygons; ``[]`` when the outline additions are off."""
+    (module doc), as ``(polygon, record gid, level y)``: the seat stands
+    each at its level (``constraints/group_pads``), never at the group's
+    root; ``[]`` when the outline additions are off."""
     from ..model.outline_pad import armed
     if law is None or not armed(law):
         return []
     to_xy = airport.frame.entry()
     min_m2 = float(law.tables.structures.building_pad.level_min_m2)
     taken = unary_union(list(held)) if held else None
-    out: list[Polygon] = []
+    out: list[tuple[Polygon, int, float]] = []
     for rec in getattr(airport, "group_records", None) or ():
         if rec.cls != "building":
             continue
@@ -76,6 +78,6 @@ def level_pieces(airport: _t.Any, law: _t.Any, held: _t.Sequence[Polygon]
             got = [q for q in nonempty_polygon_parts(g if g.is_valid else g.buffer(0.0))
                    if q.area >= min_m2]
             if got:
-                out.extend(got)
+                out.extend((q, int(rec.gid), float(lv.y)) for q in got)
                 taken = unary_union([taken, *got]) if taken is not None else unary_union(got)
     return out

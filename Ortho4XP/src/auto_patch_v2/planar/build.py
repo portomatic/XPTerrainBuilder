@@ -172,6 +172,14 @@ def _pad_groups(cells) -> dict[str, int]:
             if c.role == "building" and STAMP_KEY in (c.evidence or {})}
 
 
+def _pad_levels(cells) -> dict[str, float]:
+    """Each level piece's level (``classify/level_pieces``), by base ref."""
+    from ..classify.pad_stamp import LEVEL_KEY
+    from ..model.planar import pad_base_ref
+    return {pad_base_ref(c.ref): float(c.evidence[LEVEL_KEY]) for c in cells
+            if c.role == "building" and LEVEL_KEY in (c.evidence or {})}
+
+
 def _addition_refs(cells) -> frozenset:
     """The outline additions' and level pieces' base refs."""
     from ..classify.outline_cells import addition_refs
@@ -858,6 +866,7 @@ def build(airport: Airport, classification: Classification, law: Law,
                        c.ref for c in classification.cells if is_pad_road_cell(c)),
                    sunk_pads=sunk_levels(classification.cells),
                    pad_groups=_pad_groups(classification.cells),
+                   pad_levels=_pad_levels(classification.cells),
                    pad_additions=_addition_refs(classification.cells),
                    ramp_runouts=_runouts(classification),
                    jetway_ground=tuple(getattr(classification, "jetway_ground", ())),

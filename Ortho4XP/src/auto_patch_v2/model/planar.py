@@ -943,6 +943,9 @@ class PlanarMap:
     #: minted; read by ``constraints/group_pads`` (a pad without one is
     #: voted, counted)
     pad_groups: _t.Mapping[str, int] = _dc.field(default_factory=dict)
+    #: the level pieces' levels (``classify/level_pieces``): base ref -> the
+    #: record's level ``y``, the level the seat stands the piece at
+    pad_levels: _t.Mapping[str, float] = _dc.field(default_factory=dict)
     #: the pad base refs minted as a group's outline addition or level
     #: piece (``classify/outline_cells.addition_refs``)
     pad_additions: frozenset = frozenset()
