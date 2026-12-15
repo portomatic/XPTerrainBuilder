@@ -132,11 +132,16 @@ def _levels(own: dict[str, tuple], geom: _t.Mapping[str, _t.Any],
             ) -> dict[str, tuple[float, int, str]]:
     """``key -> (y_k, evidence, how)`` over one group's pads (module doc,
     ITS LEVEL); ``own``: key -> (y_k, evidence) read on its own cells;
-    ``adds`` the outline additions, unwitnessed at the group's ``root``."""
+    ``adds`` the outline additions: unwitnessed, each stands at the level
+    of the group's root pad with the most evidence, else at the record's
+    ``root`` (MEASURED LGAV g4576: the record's root reads 5.95 m, an upper
+    floor; its root pads stand at 0)."""
     wit = {k: v for k, v in own.items() if v[1] >= LEVEL_CELLS_MIN}
     out: dict[str, tuple[float, int, str]] = {k: (y, c, "own") for k, (y, c) in wit.items()}
-    if root is not None:
-        out.update({k: (root, own.get(k, (0.0, 0))[1], "root") for k in geom
+    pads = [v for k, v in wit.items() if k not in adds]
+    at = max(pads, key=lambda v: (v[1], -v[0]))[0] if pads else root
+    if at is not None:
+        out.update({k: (at, own.get(k, (0.0, 0))[1], "root") for k in geom
                     if k in adds and k not in wit})
     rest = [k for k in geom if k not in out]
     if not rest:

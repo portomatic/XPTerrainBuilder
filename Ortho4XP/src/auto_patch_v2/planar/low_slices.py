@@ -43,13 +43,14 @@ it faces.  The slice anchors to its own side of the object (12-04f (2)).
 AN OUTLINE ADDITION STANDS AT ITS GROUP'S ROOT (spec ``group-pads-
 architecture-review-20261215`` G3, the pit): an addition (``adds``,
 ``geom/outline_pads``) is cut at its owner's lower levels like a root, but
-its own level is the group record's witnessed root
-(``model/group_record.root_levels``), never the plurality of its own cells:
-those are the group's lower floors where the addition takes the footprint
-the root pad left (MEASURED KATL g124446: read on its own cells the
-addition stood at -4 m, its -11 m pit 7 m under it; the control cut the
-same pit 11 m under the root).  Every level more than the split under the
-root is its pit.
+its own level is its group's root pad's (the level this cut reads on the
+owner's root key with the most cells), else the group record's witnessed
+root (``model/group_record.root_levels``), never the plurality of its own
+cells: those are the group's lower floors where the addition takes the
+footprint the root pad left (MEASURED KATL g124446: read on its own cells
+the addition stood at -4 m, its -11 m pit 7 m under it; the control cut
+the same pit 11 m under the root).  Every level more than the split under
+that level is its pit.
 
 THE READER IS THE ONLY LEVEL SOURCE (12-04k (2)/(3), stage S2): the old
 lower-level sources are removed, so a level is read and cut wherever the
@@ -383,7 +384,8 @@ def slice_pads(out: list, air_polys: _t.Sequence, airport: _t.Any, law: _t.Any,
                      {g: s for g, s in shade_cells(airport, by_map).items() if g in plan})
     done: dict[str, list] = {}
     made, refused, log = [], [], []
-    for i, key in enumerate(keys):
+    pad_y: dict[int, tuple[int, float]] = {}       # gid -> (cells, root key's y0)
+    for i, key in sorted(enumerate(keys), key=lambda t: (t[1] in adds, t[0])):
         gid = owners[i]
         if gid is None:
             continue
@@ -392,13 +394,16 @@ def slice_pads(out: list, air_polys: _t.Sequence, airport: _t.Any, law: _t.Any,
         lows = [lv for lv in flat_levels(c.take(ix), slope_max=slope, split_m=split, log=log)
                 if lv.y <= -split + 1e-9]
         P = valid_area(unary_union([r.polygon for r in roots[key]]))
-        alone = rooty.get(gid) if key in adds else None     # G3: an addition
+        alone = None if key not in adds else \
+            pad_y[gid][1] if gid in pad_y else rooty.get(gid)    # G3: an addition
         lows = _under_root(lows, c, ix, P, split, storey, alone) if lows else []
         H, mine = P, []
         if lows:
             area0 = {id(lv): _cell_area(c.take(ix), lv.cells) for lv in lows}
             H, mine = cut.root(key, roots[key], P, lows, area0, refused)
         y0 = _root_level(c, ix, H, storey, alone)
+        if key not in adds and len(ix) > pad_y.get(gid, (-1, 0.0))[0]:
+            pad_y[gid] = (len(ix), y0)
         H, graded = sheets.cut(cut, i, key, roots[key], P, H, mine, gid, y0, refused)
         if not mine and not graded:
             continue

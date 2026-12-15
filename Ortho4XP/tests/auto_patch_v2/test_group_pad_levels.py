@@ -77,18 +77,19 @@ def test_t3_owned_pads_reads_the_addition_off_the_census(monkeypatch):
 
 
 def test_t4_two_disjoint_pieces_of_one_group_share_one_zero(monkeypatch):
-    # a witnessed root at -1.5 and two additions far apart: neither reads
-    # the root's level across the group (nearest), both its record's root
+    # a witnessed root pad at -1.5 and two additions far apart: both stand
+    # at the root PAD's level, never the record's root (LGAV g4576: an
+    # upper floor 5.95 m up) nor what lies nearest each
     e = np.linspace(1, 9, 60)
     faces = {1: ("building1", [1, 2, 3, 4], box(0, 0, 10, 10)),
              2: ("building5", [5, 6, 7, 8], box(100, 0, 110, 10)),
              3: ("building6", [9, 10, 11, 12], box(-100, 0, -90, 10))}
     got = _owned(monkeypatch, faces,
                  {"building1": ["c1"], "building5": ["c1/+0"], "building6": ["c1/+1"]},
-                 {1: [(e, e, np.full(60, -1.5))]}, {1: 0.0})
+                 {1: [(e, e, np.full(60, -1.5))]}, {1: 5.95})
     lv = {p.key: (p.yk, p.how) for p in got[1]}
-    assert lv == {"building1": (-1.5, "own"), "building5": (0.0, "root"),
-                  "building6": (0.0, "root")}
+    assert lv == {"building1": (-1.5, "own"), "building5": (-1.5, "root"),
+                  "building6": (-1.5, "root")}
 
 
 def test_t4_an_addition_sharing_a_vertex_with_its_root_is_one_level(monkeypatch):
