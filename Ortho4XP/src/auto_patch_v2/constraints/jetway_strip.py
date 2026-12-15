@@ -145,8 +145,11 @@ def rider_hosts(planar: PlanarMap, law: Law, airport: Airport | None,
     face_cid = {f: cid for cid, fids in faces.items() for f in fids}
     # a graded level's face is a bank, never a pad a rider stands at
     graded = _graded_faces(planar)
+    # a group outline ADDITION hosts no rider (spec group-pads-respec R3:
+    # it stands K off the airside; the jetway reaches the root)
+    from ..geom.outline_pads import is_addition
     polys = [(fid, ref, poly) for fid, ref, _g, poly in _pad_polys(planar, law)
-             if fid in face_cid and ref not in graded]
+             if fid in face_cid and ref not in graded and not is_addition(face_cid[fid])]
     if not polys or not candidates:
         return [], face_cid
     tree = STRtree([p for _f, _r, p in polys])
