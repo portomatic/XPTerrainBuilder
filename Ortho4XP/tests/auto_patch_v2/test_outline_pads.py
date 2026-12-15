@@ -378,3 +378,20 @@ def test_the_body_never_lies_on_a_structure_floors_ground():
     adds = _split(got)[1]
     assert adds and all(g.intersection(floor).area < 1e-6 for _i, g in adds)
     assert abs(n["outline_cover_m2"]["ground"] - 40.0 * 30.0) < 1.0
+
+
+def test_the_floor_shade_holds_each_floor_and_corridor_and_the_frame_rows():
+    # planar/floor_shade (R4): footprint + wall band, a corridor's plan too;
+    # frame ids are the floors' (placement, covers, seats)
+    from types import SimpleNamespace as NS
+
+    from auto_patch_v2.law import Law
+    from auto_patch_v2.planar.floor_shade import floor_shade
+    law = Law.load()
+    fl = NS(hidden=False, footprint=box(0, 0, 10, 10), object_id="o1", covers=("o2",),
+            seats=(("o3", "r", 0.0),), rim_banks=False, rim_tops=())
+    cor = NS(footprint=box(50, 0, 60, 10))
+    shade, ids = floor_shade(NS(dem=None), [fl], law, [cor])
+    assert ids == {"o1", "o2", "o3"}
+    assert shade.contains(box(0, 0, 10, 10)) and shade.contains(box(50, 0, 60, 10))
+    assert floor_shade(NS(dem=None), [], law) == (None, frozenset())
