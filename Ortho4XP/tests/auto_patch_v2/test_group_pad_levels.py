@@ -198,32 +198,36 @@ def test_t6_a_gap_cell_inside_an_outline_is_absorbed_and_an_apron_piece_listed(
     assert stats["outline_leftovers"]["over_host"][0] == 1
 
 
-def test_t5_an_addition_is_cut_with_its_groups_root(law):
-    # G3: the group's lower level over its root AND its addition is one
-    # level cut out of both, named on the root (its block), the addition
-    # keeping its own ref for the rest
+def test_t5_an_addition_stands_at_its_groups_root_over_its_pit(law, monkeypatch):
+    # G3: an addition is cut at its group's lower levels under the
+    # RECORD'S root (y 0), never at the plurality of its own cells (KATL
+    # g124446: -4, its -11 m pit read 7 m under it)
+    from types import SimpleNamespace as NS
+
     from test_low_slices import _airport, _seat
 
     from auto_patch_v2.model.registries import Registries
     from auto_patch_v2.planar.low_slices import slice_pads
     from auto_patch_v2.planar.overlay import Region
+    import auto_patch_v2.planar.sheet_cut as sc
+    monkeypatch.setattr(sc, "walled_gids", lambda *_a: frozenset())
     jj, _ii = np.meshgrid(np.arange(80), np.arange(60))
-    tread = np.where((jj + 0.5 > 30.0) & (jj + 0.5 < 40.0) | (jj + 0.5 > 60.0), -6.0, 0.0)
-    pads = [Region("building", "building7", box(0, 0, 40, 60), None, None, "groundside",
-                   "cell"),
-            Region("building", "building9", box(40, 0, 80, 60), None, None, "groundside",
+    tread = np.where(jj + 0.5 > 60.0, -10.0, np.where(jj + 0.5 > 20.0, -4.0, -1.5))
+    ap = _airport(tread)
+    pads = [Region("building", "building9", box(0, 0, 80, 60), None, None, "groundside",
                    "cell")]
-    reg = Registries()
-    out = slice_pads(pads, [], _airport(tread), law, 0.5, {}, reg=reg, seat=_seat(),
-                     adds={"building9"})
-    lows = {k: v for k, v in reg.landings.items() if v.get("source") == "underside"}
-    assert list(lows) == ["building7/p1"] and lows["building7/p1"]["y_lo"] == -6.0
-    from shapely.ops import unary_union
-    p1 = unary_union([r.polygon for r in out if r.ref == "building7/p1"])
-    assert p1.intersection(box(60, 0, 80, 60)).area > 900.0      # cut out of the addition
-    assert p1.intersection(box(30, 0, 40, 60)).area > 300.0      # and out of the root
-    assert "building9" in {r.ref for r in out}
 
+    def run(adds, levels):
+        ap.group_records = [NS(gid=5, root_y=0.0, levels=levels)]
+        reg = Registries()
+        slice_pads(list(pads), [], ap, law, 0.5, {}, reg=reg, seat=_seat(), adds=adds)
+        return sorted((v["y_lo"], round(v["area_m2"], -2)) for v in reg.landings.values()
+                      if v.get("source") == "underside")
+    root = [NS(kind="root", y=0.0, area_m2=600.0)]
+    assert run({"building9"}, root) == [(-10.0, 1100.0), (-4.0, 2400.0)]
+    # a root pad reads its own cells: its largest floor (-4) is its level,
+    # its one pit 6 m under it
+    assert run((), root) == [(-6.0, 1200.0)]
 
 def test_g2_an_addition_left_to_stage_2_rides_its_groups_pad():
     # the addition shares vertices 3, 4 with its group's held root (stage-1
@@ -231,15 +235,21 @@ def test_g2_an_addition_left_to_stage_2_rides_its_groups_pad():
     from auto_patch_v2.constraints import group_seat as gs
     pm = _PM({7: ("building1", [1, 2, 3, 4]), 8: ("building9", [3, 4, 5, 6]),
               9: ("building2", [10, 11, 12])})
-    seat = gs.GroupSeat(5, 100.0, "airside", (1,), ((8, "building9", 0.0),), adds=(8,))
+    pm.vertices = {v: SimpleNamespace(xy=(float(v), 0.0)) for v in range(1, 13)}
+    seat = gs.GroupSeat(5, 100.0, "airside", (1,), ((7, "building1", 0.0),
+                                                     (8, "building9", 0.0)), adds=(8,))
     ties = gs._addition_ties(pm, [seat], {5: [(8, "riser")]}, set(), {1, 2, 3, 4}, set())
-    assert {v: d for v, (_s, d, _r) in ties.items()} == {5: 3, 6: 3}
+    assert {v: (d, r) for v, (_s, d, r, _f) in ties.items()} == {5: (3, 0.0), 6: (3, 0.0)}
     # a face pinned or left for a reason the addition does not ride by is not tied
     assert gs._addition_ties(pm, [seat], {5: [(8, "structure")]}, set(), {3, 4}, set()) == {}
-    # an addition sharing nothing with its group rides nothing
-    lone = gs.GroupSeat(5, 100.0, "airside", (1,), ((9, "building2", 0.0),), adds=(9,))
-    assert gs._addition_ties(pm, [lone], {5: [(9, "riser")]}, set(), {3, 4}, set()) == {}
-
+    # an addition sharing nothing with its group rides its root's nearest
+    # vertex, at the two pads' y apart (KATL g4226)
+    far = gs.GroupSeat(5, 100.0, "airside", (1,), ((7, "building1", 0.0),
+                                                    (9, "building2", 1.5)), adds=(9,))
+    ties = gs._addition_ties(pm, [far], {5: [(7, "plateau"), (9, "plateau")]}, set(), set(),
+                             {1})
+    assert {v: (d, r) for v, (_s, d, r, _f) in ties.items()} == {10: (4, 1.5), 11: (4, 1.5),
+                                                                 12: (4, 1.5)}
 
 def test_g2_a_nominal_root_gives_an_addition_no_level():
     # a root no cell witnesses (area 0: the group read by its contacts

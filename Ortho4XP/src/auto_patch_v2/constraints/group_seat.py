@@ -726,38 +726,52 @@ _TIE_WHY = frozenset({"plateau", "riser", "apron"})
 
 def _addition_ties(planar: PlanarMap, seats: _t.Sequence[GroupSeat], back: _t.Mapping,
                    pinned: _t.Container[int], const: _t.Container[int],
-                   keep_out: _t.Container[int]) -> dict[int, tuple[GroupSeat, int, str]]:
-    """``vertex -> (seat, datum vertex, ref)``: AN ADDITION RIDES ITS GROUP'S
+                   keep_out: _t.Container[int]
+                   ) -> dict[int, tuple[GroupSeat, int, float, str]]:
+    """``vertex -> (seat, datum vertex, rise, ref)``: AN ADDITION RIDES ITS GROUP'S
     PAD (spec ``group-pads-architecture-review-20261215`` G2).  An outline
     addition never fronts the airside, so it is left to stage 2 only through
     the pad of its own group it shares a rim with (a held root a door-line
     seat does not pin: ``riser``; a root an apron plateau places: ``plateau``,
     ``apron``) -- one level with it (``group_pads``: a shared vertex is one
     level).  Left free it drifts off that level (MEASURED KATL g4226: the
-    root 0.17 m, its additions 0.45-0.55 m off ``z0``).  Each such
-    addition's vertices are tied rigid to ONE vertex it shares with its
-    group's other pads (a stage-1 constant first, then a pinned one), as a
-    seat stage 2 places is (:func:`pin_pads`); never a vertex an airside
-    face carries, a constant or a pinned one."""
+    root 0.17 m, its additions 0.45-0.55 m off ``z0``, sharing no vertex
+    with it).  Each such addition's vertices are tied rigid (``rise`` =
+    the two pads' ``y_k`` apart) to ONE datum vertex: one it shares with
+    its group's other pads (a stage-1 constant first, then a pinned one),
+    else the nearest vertex of its group's roots (an addition's where the
+    group has no root face); never a vertex an airside face carries unless
+    a constant, and no tied vertex is a constant, a pinned or an airside
+    one -- as a seat stage 2 places is (:func:`pin_pads`)."""
     from ..model.planar import face_vertex_set
-    out: dict[int, tuple[GroupSeat, int, str]] = {}
+    out: dict[int, tuple[GroupSeat, int, float, str]] = {}
     for s in seats:
         why = dict(back.get(s.gid, ()))
         tie = [f for f in s.adds if why.get(f) in _TIE_WHY]
         if not tie:
             continue
         ref = {f: r for f, r, _y in s.faces}
-        others = [f for f, _r, _y in s.faces if f not in tie]
-        mine = set().union(*(face_vertex_set(planar, planar.faces[f]) for f in others))
+        yk = {f: y for f, _r, y in s.faces}
+        roots = [f for f in yk if f not in s.adds] or [f for f in yk if f not in tie]
+        at: dict[int, float] = {}
+        for f in roots:
+            for v in face_vertex_set(planar, planar.faces[f]):
+                if v in const or v not in keep_out:
+                    at.setdefault(v, yk[f])
+        if not at:
+            continue
         for f in tie:
             vs = face_vertex_set(planar, planar.faces[f])
-            shared = sorted(vs & (mine | {v for v in vs if v in const}))
-            if not shared:
-                continue
-            d = min(shared, key=lambda v: (v not in const, v not in pinned, v))
+            shared = sorted(vs & set(at))
+            if shared:
+                d = min(shared, key=lambda v: (v not in const, v not in pinned, v))
+            else:
+                c = np.mean([planar.vertices[v].xy for v in vs], axis=0)
+                d = min(at, key=lambda v: (float(np.hypot(*(np.asarray(planar.vertices[v].xy)
+                                                             - c))), v))
             for v in vs:
                 if v != d and v not in const and v not in keep_out and v not in pinned:
-                    out.setdefault(v, (s, d, ref.get(f, "")))
+                    out.setdefault(v, (s, d, round(yk[f] - at[d], 3), ref.get(f, "")))
     return out
 
 
@@ -880,8 +894,8 @@ def pin_pads(planar: PlanarMap, law: Law, seats: _t.Sequence[GroupSeat], cs: _t.
         d, yd = datums.setdefault(s.gid, (v, yk))
         if d != v:
             rows.extend(_two_sided(((v, 1.0), (d, -1.0)), yk - yd, src))
-    for v, (s, d, ref) in sorted(ties.items()):
-        rows.extend(_two_sided(((v, 1.0), (d, -1.0)), 0.0,
+    for v, (s, d, rise, ref) in sorted(ties.items()):
+        rows.extend(_two_sided(((v, 1.0), (d, -1.0)), rise,
                                Source(GEN, RULING, (f"group_seat:g{s.gid}", ref))))
     kept["linears"] = (*kept["linears"], *rows)
     return _dc.replace(cs, **kept), {
@@ -954,6 +968,7 @@ def _record(s: GroupSeat) -> dict:
     return {"gid": s.gid, "z0": s.z0, "source": s.source, "stations": s.stations,
             "feet": list(s.feet), "pids": list(s.pids),
             "faces": [list(f) for f in s.faces], "multi": [list(m) for m in s.multi],
+            **({"adds": list(s.adds)} if s.adds else {}),
             **({"read": s.read} if s.read else {})}
 
 
