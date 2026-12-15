@@ -6,9 +6,12 @@ patch.
     venv/bin/python tools/harness/roadsin.py OUTLINES PATCH.osm [PATCH2.osm ...] [--json OUT]
 
 ``OUTLINES`` is either a JSON of the groups' outlines
-(``{"lat0", "lon0", "groups": {id: [[exterior, hole, ...], ...]}}``, rings of
-``(lat, lon)``) or a patch ``.osm`` whose PAD ways (role ``building``) stand
-in for them.  For each patch every road face (``service_road`` /
+(``{"lat0", "lon0", "groups": {id: [[exterior, hole, ...], ...]}, "cls": {id:
+class}}``, rings of ``(lat, lon)``) -- ``tools/outline_census.py STAGE.pkl
+--outlines OUT.json`` writes it per VIEW group with its record class (spec
+``group-pads-architecture-review-20261215`` G6; a dump off the clusters
+missed every group a deck cut parted) -- or a patch ``.osm`` whose PAD ways
+(role ``building``) stand in for them.  For each patch every road face (``service_road`` /
 ``service_junction``) and lot face (``parking_lot`` / ``groundside_pavement``)
 standing more than half inside the outlines is counted, with its area inside
 and the outline it lies in.  Promoted from lane lpads' scratch on its second
@@ -41,7 +44,8 @@ def _frame(lat0: float, lon0: float):
 
 
 def outlines(path: str) -> tuple[list[Polygon], list[str], object]:
-    """``(polygons, their ids, the (lat, lon) -> metres frame)``."""
+    """``(polygons, their ids, the (lat, lon) -> metres frame)``; an id is
+    ``<group>`` or ``<group>:<class>`` where the JSON names classes."""
     from check_grade import _parse_osm
     polys, ids = [], []
     if path.endswith(".osm"):
@@ -58,12 +62,13 @@ def outlines(path: str) -> tuple[list[Polygon], list[str], object]:
     with open(path, encoding="utf-8") as fh:
         o = json.load(fh)
     xy = _frame(o["lat0"], o["lon0"])
+    cls = o.get("cls") or {}
     for gid, ps in o["groups"].items():
         for p in ps:
             g = Polygon([xy(*q) for q in p[0]], [[xy(*q) for q in h] for h in p[1:]]).buffer(0)
             if not g.is_empty:
                 polys.append(g)
-                ids.append(str(gid))
+                ids.append(f"{gid}:{cls[gid]}" if gid in cls else str(gid))
     return polys, ids, xy
 
 
@@ -105,6 +110,13 @@ def main(argv=None) -> int:
             ks = [r for r in rows if r["kind"] == kind]
             print(f"{p}: {kind} faces inside outlines {len(ks)} "
                   f"({sum(r['m2'] for r in ks):,.0f} m2)")
+            by: dict[str, list] = {}
+            for r in ks:
+                by.setdefault(r["group"].split(":", 1)[1] if ":" in r["group"] else "-",
+                              []).append(r["m2"])
+            if len(by) > 1 or "-" not in by:
+                print("   by class: " + ", ".join(f"{c} {len(v)} ({sum(v):,.0f} m2)"
+                                                  for c, v in sorted(by.items())))
         for r in [r for r in rows if r["kind"] == "road"][:12]:
             print(f"   road {r['ref']} {r['m2']} m2 in {r['group']} @{r['at'][0]},{r['at'][1]}")
     if a.json:

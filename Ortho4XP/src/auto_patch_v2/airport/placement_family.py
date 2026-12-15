@@ -305,12 +305,6 @@ class PlanCluster:
     #: in a plan written before §16g (7) (1)'s field, and the pad
     #: derivation then falls back to the footprint cache and SAYS SO.
     rings: tuple[tuple[tuple[float, float], ...], ...] = ()
-    #: THE GROUP'S OUTLINE drawn from above (owner RULINGS 2026-12-13a/b;
-    #: ``outline_groups.Outline.rings_ll``): polygons of ``(lat, lon)``
-    #: rings, the first of each its exterior -- the outline of the ONE
-    #: flat pad of this group (lane L3).  Empty for a cut connector or deck
-    #: and in a cluster derived before the outline groups.
-    outline: tuple = ()
     #: how many member bodies the cluster holds (``floors`` is aligned
     #: with them), and how many of those carry a ground-contact component
     bodies: int = 0
@@ -578,11 +572,16 @@ def plan_clusters(plan: _t.Any, contact_eps_m: float, min_m2: float = 0.0,
     """§16g (9) ONE POPULATION, read off a ``RebakePlan`` (or the load
     partition) -- the planar-time half of the law (design spec §30 (4)).
 
-    ONE CLUSTER PER GROUP (owner RULINGS 2026-12-13b, spec
-    ``outline-groups-spec-20261213`` D7; before it 12-02a stage 4): a
-    cluster is one group (``footprint_view.plan_groups``, the outline
-    groups) -- every body of it, across placement units, and nothing else
-    -- and carries the group's OUTLINE (:attr:`PlanCluster.outline`).  A
+    A CLUSTER IS ONE GROUP UNLESS A CUT PARTS IT (owner RULINGS
+    2026-12-13b, spec ``outline-groups-spec-20261213`` D7; before it 12-02a
+    stage 4): a cluster is one group (``footprint_view.plan_groups``, the
+    outline groups) -- every body of it, across placement units, and
+    nothing else -- EXCEPT a group holding a cut connector or a deck (below):
+    ``cut_groups`` re-links its other bodies into components under NEW ids,
+    so one group is then many clusters (LGAV's terminal group: 952).  The
+    group's OUTLINE is therefore never read off a cluster's key: the pad
+    mint reads it per view group (``model/outline_pad.outline_arm``, spec
+    ``group-pads-architecture-review-20261215`` G1).  A
     plan read before the outline groups may still pass ``floor_split_m``
     (``floor_split.split_floors``, the 607 floor split); the build passes 0:
     a group's further levels come only from its underside map.  The touch chain and the
@@ -661,7 +660,6 @@ def plan_clusters(plan: _t.Any, contact_eps_m: float, min_m2: float = 0.0,
         from .floor_split import split_floors
         groups = split_floors(groups, shims, getattr(plan, "contacts", ()) or (),
                               contact_eps_m, floor_split_m, counts)
-    drawn = getattr(getattr(plan, "footprint", None), "outline", None)
     if counts is not None:
         if gone - decks:
             counts["cluster_connectors_cut_out"] = len(gone - decks)
@@ -681,8 +679,6 @@ def plan_clusters(plan: _t.Any, contact_eps_m: float, min_m2: float = 0.0,
         c = _cluster_of(u, k, grp, shims, evidence_law, unit_of)
         if c is None:
             continue
-        if drawn is not None and k[0] == "g":
-            c = _dc.replace(c, outline=drawn.rings_ll(k[1]))
         out.append(c)
         job = _profile_job_of(u, [i for i in grp if unit_of[i] == ui], shims, profile_law)
         if job is not None:

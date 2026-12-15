@@ -21,8 +21,8 @@ sys.path.insert(0, os.path.dirname(__file__))
 
 from auto_patch_v2.model import outline_pad as ARM  # noqa: E402
 from auto_patch_v2.geom import cluster_outline as CO  # noqa: E402
-from auto_patch_v2.geom.outline_pads import (OutlineArm, is_addition,  # noqa: E402
-                                             outline_polygon)
+from auto_patch_v2.geom.outline_pads import (COVER, GroupOutline, OutlineArm,  # noqa: E402
+                                             is_addition, outline_polygon)
 
 from test_v2padcluster import _Cl, _sq  # noqa: E402
 
@@ -37,6 +37,17 @@ def _drawn(cid, rings, outline, area=20000.0, walled=None):
     c = _Cl(cid, rings, area=area, walled=walled)
     c.outline = outline
     return c
+
+
+def _arm(clusters, groups=None, cls=None, **kw):
+    """The arm with each drawn cluster its own view group (``groups``: a
+    list of ``(outline, cluster ids)`` instead; ``cls``: gid -> class)."""
+    if groups is None:
+        groups = [(c.outline, (c.id,)) for c in clusters if getattr(c, "outline", ())]
+    return OutlineArm(groups=tuple(
+        GroupOutline(gid=i, rings=o, cids=tuple(ids), cls=(cls or {}).get(i, "building"),
+                     excepted=(cls or {}).get(i, "building") != "building")
+        for i, (o, ids) in enumerate(groups)), **kw)
 
 
 def _poly_ll(x0, y0, x1, y1, holes=()):
@@ -60,7 +71,7 @@ def test_t1_the_roots_are_the_unarmed_roots():
     air = box(60, 45, 200, 100)
     off, n_off = CO.cluster_outlines([c], ident, 0.5)
     on, n_on = CO.cluster_outlines([c], ident, 0.5,
-                                   outline=OutlineArm(keep_off=air.buffer(K), min_m2=50.0))
+                                   outline=_arm([c], keep_off=air.buffer(K), min_m2=50.0))
     roots, adds = _split(on)
     assert [(i, g.wkb) for i, _c, g in off] == [(i, g.wkb) for i, g in roots]
     assert n_on["pads"] == n_off["pads"] == len(off)
@@ -77,7 +88,7 @@ def test_t2_no_addition_lies_within_k_of_the_airside():
     c = _drawn("unit:0#2", rings, (_poly_ll(0, 0, 120, 30),))
     apron = box(80, -20, 200, 60)
     got, n = CO.cluster_outlines([c], ident, 0.5,
-                                 outline=OutlineArm(keep_off=apron.buffer(K), min_m2=50.0))
+                                 outline=_arm([c], keep_off=apron.buffer(K), min_m2=50.0))
     _roots, adds = _split(got)
     assert len(adds) == 1
     assert adds[0][1].distance(apron) >= K - 1e-6
@@ -101,11 +112,11 @@ def test_a_leaf_group_gets_its_whole_outline():
     whole outline as additions, never held; under the least piece nothing."""
     c = _drawn("unit:0#3", [_sq(0, 0, 20, 20)], (_poly_ll(0, 0, 20, 20),), walled=0)
     got, n = CO.cluster_outlines([c], ident, 0.5, walled_only=True,
-                                 outline=OutlineArm(min_m2=50.0))
+                                 outline=_arm([c], min_m2=50.0))
     roots, adds = _split(got)
     assert not roots and len(adds) == 1 and abs(adds[0][1].area - 400.0) < 1e-6
     got, n = CO.cluster_outlines([c], ident, 0.5, walled_only=True,
-                                 outline=OutlineArm(min_m2=500.0))
+                                 outline=_arm([c], min_m2=500.0))
     assert not got and n["outline_dropped"] == 1
 
 
@@ -114,8 +125,63 @@ def test_an_excepted_group_takes_no_addition():
     isolated) takes no addition and is counted."""
     c = _drawn("unit:0#4", [_sq(0, 0, 20, 20)], (_poly_ll(0, 0, 60, 20),))
     got, n = CO.cluster_outlines([c], ident, 0.5,
-                                 outline=OutlineArm(min_m2=50.0, skip=frozenset({"unit:0#4"})))
+                                 outline=_arm([c], cls={0: "bridge"}, min_m2=50.0))
     assert not _split(got)[1] and n["outline_excepted"] == 1
+
+
+def test_t1_a_group_a_deck_cut_parted_mints_its_outline_once():
+    """T1 (G1, spec ``group-pads-architecture-review-20261215``): a group a
+    deck cut parted into three clusters under new ids -- a walled hall, a
+    second walled hall, a leaf deck -- mints its outline ONCE, less every
+    root, named on the cluster with the largest root; no cluster carries
+    the outline."""
+    hall, wing = _Cl("unit:0#901", [_sq(0, 0, 40, 30)]), _Cl("unit:0#902", [_sq(60, 0, 80, 30)])
+    deck = _Cl("unit:0#903", [_sq(40, 10, 60, 20)], walled=0)
+    arm = _arm([], groups=[((_poly_ll(-10, -10, 90, 40),), ("unit:0#903", "unit:0#902",
+                                                             "unit:0#901"))], min_m2=50.0)
+    got, n = CO.cluster_outlines([hall, wing, deck], ident, 0.5, walled_only=True, outline=arm)
+    roots, adds = _split(got)
+    assert sorted(i for i, _g in roots) == ["unit:0#901", "unit:0#902"]
+    assert adds and all(i.startswith("unit:0#901/+") for i, _g in adds)
+    whole = sum(g.area for _i, g in roots) + sum(g.area for _i, g in adds)
+    assert abs(whole - 100.0 * 50.0) < 1.0
+    cover = n["outline_cover_m2"]
+    assert abs(cover["root_own"] - (40.0 * 30.0 + 20.0 * 30.0)) < 1.0
+    assert abs(cover["total"] - 100.0 * 50.0) < 1e-6 and not n["outline_listed"]
+
+
+def test_t2_the_roots_are_equal_with_the_arm_on_and_off_for_a_parted_group():
+    """T2 (G1): with the group keyed by the view, the roots of every
+    cluster of a parted group are byte-equal arm on and off."""
+    cl = [_Cl("unit:0#911", [_sq(0, 0, 40, 30)]), _Cl("unit:0#912", [_sq(60, 0, 80, 30)])]
+    arm = _arm([], groups=[((_poly_ll(-10, -10, 90, 40),), ("unit:0#911", "unit:0#912"))],
+               keep_off=box(85, -50, 200, 100), min_m2=50.0)
+    off, n_off = CO.cluster_outlines(cl, ident, 0.5)
+    on, n_on = CO.cluster_outlines(cl, ident, 0.5, outline=arm)
+    assert [(i, g.wkb) for i, _c, g in off] == [(i, g.wkb) for i, g in _split(on)[0]]
+    assert n_on["pads"] == n_off["pads"]
+
+
+def test_the_coverage_sums_to_the_outlines_and_lists_what_is_not_minted():
+    """Coverage row: every outline's area is minted or listed by reason --
+    another group's root, the airside keep-off, an excepted group, a group
+    that forms no cluster -- and the classes sum to the outlines' area."""
+    a = _Cl("unit:0#921", [_sq(0, 0, 20, 20)])
+    b = _Cl("unit:0#922", [_sq(200, 0, 220, 20)])
+    groups = [((_poly_ll(0, 0, 60, 20),), ("unit:0#921",)),
+              ((_poly_ll(100, 0, 110, 10),), ()),                     # no cluster
+              ((_poly_ll(200, 0, 260, 20),), ("unit:0#922",)),        # excepted
+              ((_poly_ll(300, 0, 330, 20),), ("unit:0#999",))]        # not minted
+    arm = _arm([], groups=groups, cls={2: "soft"}, keep_off=box(40, -5, 400, 30), min_m2=50.0)
+    cl = [a, b, _Cl("unit:0#999", [_sq(300, 0, 301, 1)], walled=0)]
+    got, n = CO.cluster_outlines(cl, ident, 0.5, walled_only=True, outline=arm)
+    cover = n["outline_cover_m2"]
+    assert set(cover) == set(COVER) | {"total"}
+    assert abs(cover["total"] - (60 * 20 + 10 * 10 + 60 * 20 + 30 * 20)) < 1e-6
+    assert abs(sum(v for k, v in cover.items() if k != "total") - cover["total"]) < 1e-6
+    assert abs(cover["excepted"] - 1200.0) < 1e-6 and abs(cover["no_cluster"] - 100.0) < 1e-6
+    assert {(r["gid"], r["reason"]) for r in n["outline_listed"]} == {(1, "no_cluster"),
+                                                                      (3, "airside")}
 
 
 def test_a_groups_own_deck_keeps_its_ground_another_shade_does_not():
@@ -125,7 +191,7 @@ def test_a_groups_own_deck_keeps_its_ground_another_shade_does_not():
     c = _drawn("unit:0#5", rings, (_poly_ll(0, 0, 80, 30),))
     deck, ramp = box(30, 0, 50, 30), box(70, 0, 80, 30)
     got, n = CO.cluster_outlines([c], ident, 0.5, shades=deck.union(ramp),
-                                 outline=OutlineArm(aloft=deck, min_m2=50.0))
+                                 outline=_arm([c], aloft=deck, min_m2=50.0))
     adds = _split(got)[1]
     assert abs(sum(g.area for _i, g in adds) - (70.0 - 20.0) * 30.0) < 1.0
     assert n["aloft_kept_m2"] == 600.0
@@ -136,9 +202,9 @@ def test_the_outline_keeps_its_holes_and_two_groups_never_share_ground():
     outline overlapping the first (simplified rings) takes only the rest."""
     o = _poly_ll(0, 0, 100, 100, holes=((40, 40, 60, 60),))
     a = _drawn("unit:0#6", [_sq(0, 0, 10, 10)], (o,))
-    assert abs(outline_polygon(a, ident).area - 9600.0) < 1.0
+    assert abs(outline_polygon(a.outline, ident).area - 9600.0) < 1.0
     b = _drawn("unit:0#7", [_sq(150, 0, 160, 10)], (_poly_ll(95, 0, 160, 10),))
-    got, _n = CO.cluster_outlines([a, b], ident, 0.5, outline=OutlineArm(min_m2=10.0))
+    got, _n = CO.cluster_outlines([a, b], ident, 0.5, outline=_arm([a, b], min_m2=10.0))
     adds = _split(got)[1]
     for j, (_i, g) in enumerate(adds):
         for _k, h in adds[j + 1:]:
@@ -238,12 +304,12 @@ def test_r5_an_addition_keeps_apart_from_another_groups_root():
     """R5: an addition never welds to ANOTHER group's root (one rim, one
     level, would carry the neighbour to this group's height); it keeps the
     knife's gap off it, while its own root's rim is shared."""
-    from auto_patch_v2.geom.outline_pads import OutlineArm, outline_additions
+    from auto_patch_v2.geom.outline_pads import outline_additions
     a, b = _Cl("A", [box(0, 0, 100, 40)]), _Cl("B", [box(100, 0, 140, 40)])
     a.outline = [[[(y, x) for x, y in box(0, 0, 100, 40).exterior.coords]]]
     root_a, root_b = box(0, 0, 40, 40), box(100, 0, 140, 40)
     got = outline_additions([a, b], [0, 1], [root_a, root_b], lambda lo, la: (lo, la),
-                            OutlineArm(apart_m=1.5), owners=["A", "B"])
+                            _arm([a], apart_m=1.5), owners=["A", "B"])
     (pid, _c, g), = got
     assert pid == "A/+0" and g.distance(root_a) < 1e-6
     assert g.distance(root_b) >= 1.5 - 1e-6

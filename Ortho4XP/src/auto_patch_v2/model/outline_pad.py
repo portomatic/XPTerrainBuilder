@@ -18,7 +18,10 @@ population:
 * the welded decks' raw shades (``aloft``: the group's own decks keep
   their ground, 14a (1));
 * ``[building_pad] level_min_m2`` (the least piece);
-* the clusters of the EXCEPTED groups (B4, ``model.group_record``).
+* the VIEW GROUPS (:func:`group_outlines`, spec
+  ``group-pads-architecture-review-20261215`` G1): each group's outline,
+  its clusters and its record class (an EXCEPTED class, B4,
+  ``model.group_record``, takes no addition).
 
 :data:`OUTLINE_PAD_KEY` marks an addition's pad cell (``classify/roles``):
 a road touching it is never hillside-held (B2, the 10-13a (3) form), and
@@ -28,7 +31,7 @@ from __future__ import annotations
 import typing as _t
 from collections import Counter
 
-__all__ = ["OUTLINE_PAD_KEY", "armed", "outline_arm", "excepted_clusters", "fronting",
+__all__ = ["OUTLINE_PAD_KEY", "armed", "outline_arm", "group_outlines", "fronting",
            "keep_off_cells", "cut_off", "keep_off_m", "apart_m"]
 
 #: the cell evidence key of an outline addition's pad cell
@@ -58,21 +61,58 @@ def apart_m(law: _t.Any) -> float:
             + float(snap_margin_m(law)))
 
 
-def excepted_clusters(airport: _t.Any) -> frozenset:
-    """The ids of the clusters whose parts mostly belong to a group of an
-    EXCEPTED class (B4: they take no pad and keep their roads)."""
-    from .group_record import EXCEPTED
-    cls_of: dict[int, str] = {}
-    for rec in getattr(airport, "group_records", None) or ():
+#: one ``group_outlines`` answer per (view, records, clusters) -- the mint
+#: and the census ask it of one airport several times
+_GROUPS_MEMO: list[tuple[tuple, tuple]] = []
+
+
+def group_outlines(airport: _t.Any) -> tuple:
+    """THE VIEW GROUPS the additions are minted per (spec
+    ``group-pads-architecture-review-20261215`` G1): every group with an
+    outline on the footprint view (``airport.partition.footprint``), its
+    rings (``Outline.rings_ll``), the clusters its parts form (a cluster's
+    group is its parts' plurality: a cut parts a group into clusters, never
+    one cluster across two groups) and its record class (the plurality over
+    its parts of ``airport.group_records``; a group no record holds reads
+    ``group_record.CLASSES[0]``, building).  Keyed by the VIEW's id, never
+    a cluster's (a cut re-numbers its pieces).  ``()`` on a view drawn
+    before the outline groups."""
+    from ..geom.outline_pads import GroupOutline
+    from .group_record import CLASSES, EXCEPTED
+    view = getattr(getattr(airport, "partition", None), "footprint", None)
+    drawn = getattr(view, "outline", None)
+    if drawn is None:
+        return ()
+    recs = getattr(airport, "group_records", None) or ()
+    cl = getattr(airport, "clusters", None) or ()
+    key = (id(view), id(recs), id(cl))
+    for k, got in _GROUPS_MEMO:
+        if k[0] == key and k[1] is view and k[2] is recs and k[3] is cl:
+            return got
+    gof = view.group_of()
+    votes: dict[int, Counter] = {}
+    for rec in recs:
         for p in rec.pids:
-            cls_of[int(p)] = rec.cls
-    out: set[str] = set()
-    for c in getattr(airport, "clusters", None) or ():
-        votes = Counter(cls_of[int(p)] for p in (getattr(c, "pids", ()) or ())
-                        if int(p) in cls_of)
-        if votes and min(votes.items(), key=lambda kv: (-kv[1], kv[0]))[0] in EXCEPTED:
-            out.add(str(c.id))
-    return frozenset(out)
+            g = gof.get(int(p))
+            if g is not None:
+                votes.setdefault(g, Counter())[rec.cls] += 1
+    cids: dict[int, list[str]] = {}
+    for c in cl:
+        gs = Counter(gof[int(p)] for p in (getattr(c, "pids", ()) or ())
+                     if int(p) in gof and gof[int(p)] in drawn.masks)
+        if gs:
+            cids.setdefault(min(gs.items(), key=lambda kv: (-kv[1], kv[0]))[0],
+                            []).append(str(c.id))
+    out = []
+    for g in sorted(drawn.masks):
+        v = votes.get(g)
+        cls = min(v.items(), key=lambda kv: (-kv[1], kv[0]))[0] if v else CLASSES[0]
+        out.append(GroupOutline(gid=int(g), rings=drawn.rings_ll(g), cids=tuple(cids.get(g, ())),
+                                cls=cls, excepted=cls in EXCEPTED))
+    got = tuple(out)
+    _GROUPS_MEMO.append(((key, view, recs, cl), got))
+    del _GROUPS_MEMO[:-2]
+    return got
 
 
 def outline_arm(airport: _t.Any, law: _t.Any, airside: _t.Any, to_xy: _t.Callable):
@@ -88,7 +128,7 @@ def outline_arm(airport: _t.Any, law: _t.Any, airside: _t.Any, to_xy: _t.Callabl
     return OutlineArm(keep_off=keep,
                       aloft=deck_shades(getattr(airport, "partition", None), to_xy),
                       min_m2=float(law.tables.structures.building_pad.level_min_m2),
-                      skip=excepted_clusters(airport),
+                      groups=group_outlines(airport),
                       apart_m=apart_m(law))
 
 

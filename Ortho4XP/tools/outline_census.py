@@ -6,6 +6,15 @@ stage's airport and compared with the prototype maps the owner reviewed.
 
     venv/bin/python tools/group_census.py outline STAGE.pkl --proto DIR
         [--site NAME=LAT,LON ...] [--json OUT]
+    venv/bin/python tools/outline_census.py STAGE.pkl --outlines OUT.json
+
+``--outlines`` (spec ``group-pads-architecture-review-20261215`` G6) writes
+every view group's outline per group id, read off the VIEW
+(``model/outline_pad.group_outlines``, the reading the pad mint takes --
+never off a cluster, whose key a cut re-numbers), with each group's record
+class where the stage carries records: ``tools/harness/roadsin.py``'s
+``OUTLINES``.  A capture drawn before the outline groups is drawn here as
+``v2_solve_replay`` draws it.
 
 ``STAGE.pkl``: ``tools/pack_stage_profile.py ICAO --pickle`` (a capture's
 ``{"icao", "airport"}`` shape; a ``v2_solve_replay --capture`` reads too).
@@ -367,11 +376,42 @@ def census(stage: str, proto_dir: str, sites=(), probes=(), radius: float = 15.0
     return rep
 
 
+def outline_dump(stage: str) -> dict:
+    """:func:`outline_rows` of a stage pickle (``--outlines``, module doc);
+    a capture drawn before the outline groups is drawn first."""
+    with open(stage, "rb") as fh:
+        cap = pickle.load(fh)
+    airport = cap["airport"]
+    icao = cap.get("icao") or airport.icao
+    if getattr(getattr(airport.partition, "footprint", None), "outline", None) is None:
+        from v2_solve_replay import _outline_groups
+        airport = _outline_groups(airport, _law(airport, False), icao)
+    return outline_rows(airport, icao)
+
+
+def outline_rows(airport, icao: str = "") -> dict:
+    """``{"icao", "lat0", "lon0", "groups": {gid: polygons}, "cls": {gid:
+    class}}``: ``airport``'s view groups (``model/outline_pad.
+    group_outlines``); the class reads ``unknown`` on an airport that
+    carries no group records."""
+    from auto_patch_v2.model.outline_pad import group_outlines
+    gs = [g for g in group_outlines(airport) if g.rings]
+    first = [q for g in gs[:50] for q in g.rings[0][0]]
+    lat0 = sum(q[0] for q in first) / max(1, len(first))
+    lon0 = sum(q[1] for q in first) / max(1, len(first))
+    recs = getattr(airport, "group_records", None) is not None
+    return {"icao": icao or getattr(airport, "icao", ""), "lat0": lat0, "lon0": lon0,
+            "groups": {str(g.gid): [[list(map(list, r)) for r in p] for p in g.rings] for g in gs},
+            "cls": {str(g.gid): (g.cls if recs else "unknown") for g in gs}}
+
+
 def main(argv=None) -> int:
     import argparse
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("stage")
-    ap.add_argument("--proto", required=True)
+    ap.add_argument("--proto", default="")
+    ap.add_argument("--outlines", default="", help="OUT.json: the view groups' outlines "
+                    "(roadsin's OUTLINES); no census without --proto")
     ap.add_argument("--site", action="append", default=[], help="NAME=LAT,LON")
     ap.add_argument("--probe", action="append", default=[], help="NAME=LAT,LON: list the nodes "
                     "near it (file, class, engine and prototype labels)")
@@ -380,6 +420,15 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     import O4_Machine_Jobs as _jobs
     _jobs.admit_process("outline_census")
+    if a.outlines:
+        dump = outline_dump(a.stage)
+        with open(a.outlines, "w", encoding="utf-8") as fh:
+            json.dump(dump, fh)
+        print(f"{a.outlines}: {len(dump['groups'])} group outline(s)")
+        if not a.proto:
+            return 0
+    if not a.proto:
+        ap.error("--proto is required for the census")
     sites = []
     for s in a.site:
         nm, ll = s.split("=", 1)
