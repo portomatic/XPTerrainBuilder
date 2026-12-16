@@ -348,7 +348,12 @@ def test_the_class_table_read_on_a_real_map():
         by[c.evidence["road_evidence"] == 1.0] += 1
     assert by[False] and by[True]        # no evidence, and §37 (2)'s share
     assert [c.ref for c in aprons] == [f"gapapron:{j}" for j in range(len(aprons))]
-    assert (stats["gap_pieces_apron"], stats["gap_pieces_road"]) == (len(aprons), len(road))
+    # the mint's count: a carved part carries its piece's evidence (12-12a,
+    # ``gap_carve``: "its role, kind and evidence"), so only mint serials,
+    # less the pieces the carve dropped whole
+    minted = [c for c in road if int(c.ref.split(":")[1]) < n_mint]
+    assert stats["gap_pieces_apron"] == len(aprons)
+    assert 0 <= stats["gap_pieces_road"] - len(minted) <= gone
     # THE RIM CLOSURE (§59 (2) 4): no apron|apron rim pair of a gap-apron face
     # stands within the weld spacing unwelded — but where §53 (12) keeps the
     # piece out (a standing cell's stand-off, the runway / taxi band envelope).
