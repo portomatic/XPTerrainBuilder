@@ -91,6 +91,9 @@ class TunnelObject:
     # #1883 r3 A5: the shell's footprint splits where its faces fold more
     # than this, so each cell is one plane of the shell
     crease_deg: float
+    # owner 2026-12-16T19:52Z: neighbouring planes within this of one plane
+    # are one face, and a face within it carries its corners only
+    floor_plane_fit_m: float
     # #1914 (owner 2026-11-06T16:13Z "Yes, let's hide cut shells"): a shell
     # that is the deepest stated surface with its rim at grade (within
     # ``shell_rim_ground_m`` over ``shell_rim_ground_share`` of its outline)

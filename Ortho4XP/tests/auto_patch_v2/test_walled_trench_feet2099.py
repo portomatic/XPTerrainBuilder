@@ -103,3 +103,35 @@ def test_the_floor_stands_on_each_walls_section_foot(floor):
         assert _z_at(faces, x1 - 0.05, y0) - zero == pytest.approx(foot_b, abs=0.05)
         if not 10.0 <= st <= 30.0:
             assert _z_at(faces, x0 + 0.05, y0) - zero == pytest.approx(-8.0, abs=0.05)
+
+
+# --- lfloorsimple (owner 2026-12-16T19:52Z "simpler creation"): the floor
+# between straight walls is cut ON their inner faces with its real corners
+
+
+def _box_wall(x0: float, x1: float, y0: float, y1: float, depth: float = 8.0) -> list:
+    """The plan triangles ``(n, 3, 2)`` of a vertical box wall: its two long
+    faces and its top (a vertical face projects to a line)."""
+    out = []
+    for y in (y0, y1):
+        out += [[(x0, y), (x1, y), (x1, y)], [(x0, y), (x1, y), (x0, y)]]
+    out += [[(x0, y0), (x1, y0), (x1, y1)], [(x0, y0), (x1, y1), (x0, y1)]]
+    return out
+
+
+def test_straight_walls_give_a_four_corner_floor_on_their_inner_faces():
+    from auto_patch_v2.airport.walled_trench import _between
+    law = Law.for_airport("TEST")
+    # two straight walls 0.5 m thick, 14.5 m apart, the north one in two
+    # pieces with a 0.3 m seam between them (a crack the closing shuts)
+    xy = np.asarray(_box_wall(0.0, 60.0, 0.0, 0.5) + _box_wall(0.0, 29.85, 15.0, 15.5)
+                    + _box_wall(30.15, 60.0, 15.0, 15.5), float)
+    fl = _between(xy, law)
+    assert fl is not None and fl.geom_type == "Polygon"
+    assert len(fl.exterior.coords) - 1 == 4, list(fl.exterior.coords)
+    x0, y0, x1, y1 = fl.bounds
+    # never short of a wall's inner face (else the ground rises in front of
+    # its foot), never past its outer face
+    assert 0.0 <= y0 <= 0.5 + 1e-9 and 15.0 - 1e-9 <= y1 <= 15.5
+    # its open ends a quarter wall thickness past the walls' ends, as before
+    assert x0 == pytest.approx(-0.5, abs=0.05) and x1 == pytest.approx(60.5, abs=0.05)
