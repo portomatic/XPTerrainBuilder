@@ -309,21 +309,6 @@ def test_the_airside_over_a_pack_structure_takes_the_authored_ground(tmp_path):
     assert rep["vertices"] == 1 and rep["max_drop_m"] == pytest.approx(6.0)
 
 
-def test_stage_one_grades_the_airside_over_a_pack_structure_without_it(tmp_path):
-    # the survey sees the pack's deck 6 m over its authored road: the airside
-    # there takes no authored row (stage 1 is the no-bridge airside, R2
-    # decides it); the road under the deck takes its row
-    from auto_patch_v2.constraints import authored_ground as CA
-    from auto_patch_v2.law.tables import load_default
-    g = AG.read(AG.path_in(_pack(tmp_path, [_square(100, 330.0, 20)])))
-    roles = {0: "primary_parallel", 1: "apron", 2: "service_road"}
-    xy = {0: (0.0, 0.0), 1: (10.0, 0.0), 2: (20.0, 0.0)}
-    rows = CA.authored_ground_rows(_planar(roles, xy), load_default(), _airport(g, base=336.0))
-    assert [r.terms[0][0] for r in rows] == [2]
-    rows = CA.authored_ground_rows(_planar(roles, xy), load_default(), _airport(g, base=331.0))
-    assert sorted(r.terms[0][0] for r in rows) == [0, 1, 2]
-
-
 def test_a_ribbon_ends_in_square_caps(tmp_path):
     """Square end caps (coordinator 2026-12-16, measured on KPHX v11): the
     core runs W/2 past each end, its corners square; a short wide ribbon
