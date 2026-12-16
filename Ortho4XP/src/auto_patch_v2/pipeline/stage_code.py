@@ -167,6 +167,7 @@ CODE_MODULES: dict[str, tuple[str, ...]] = {
         "auto_patch_v2.airport.apt_dat",
         "auto_patch_v2.airport.apt_edit",
         "auto_patch_v2.airport.apt_flatten",
+        "auto_patch_v2.airport.authored_ground",
         "auto_patch_v2.airport.authored_landing",
         "auto_patch_v2.airport.authored_seat",
         "auto_patch_v2.airport.backup_state",
@@ -330,6 +331,7 @@ CODE_MODULES: dict[str, tuple[str, ...]] = {
         "auto_patch_v2.airport.shell_seat",
         "auto_patch_v2.airport.terrain_fill",
         "auto_patch_v2.airport.terrain_cut",
+        "auto_patch_v2.geom.authored_ground",
         "auto_patch_v2.geom.memo_scope",
         "auto_patch_v2.geom.water_level",
         "auto_patch_v2.airport.tilt_float",
@@ -508,6 +510,7 @@ CODE_MODULES: dict[str, tuple[str, ...]] = {
         "auto_patch_v2.airport.apt_dat",
         "auto_patch_v2.airport.apt_edit",
         "auto_patch_v2.airport.apt_flatten",
+        "auto_patch_v2.airport.authored_ground",
         "auto_patch_v2.airport.authored_landing",
         "auto_patch_v2.airport.authored_seat",
         "auto_patch_v2.airport.backup_state",
@@ -785,6 +788,7 @@ CODE_MODULES: dict[str, tuple[str, ...]] = {
         "auto_patch_v2.geom",
         "auto_patch_v2.geom.agp_plate",
         "auto_patch_v2.geom.author_ground",
+        "auto_patch_v2.geom.authored_ground",
         "auto_patch_v2.geom.base_slab",
         "auto_patch_v2.geom.capped_plane",
         "auto_patch_v2.geom.centreline",
@@ -1075,6 +1079,7 @@ CODE_MODULES: dict[str, tuple[str, ...]] = {
         "auto_patch_v2.airport.apt_dat",
         "auto_patch_v2.airport.apt_edit",
         "auto_patch_v2.airport.apt_flatten",
+        "auto_patch_v2.airport.authored_ground",
         "auto_patch_v2.airport.authored_landing",
         "auto_patch_v2.airport.authored_seat",
         "auto_patch_v2.airport.backup_state",
@@ -1227,6 +1232,7 @@ CODE_MODULES: dict[str, tuple[str, ...]] = {
         "auto_patch_v2.airport.rock_witness",
         "auto_patch_v2.airport.shell_seat",
         "auto_patch_v2.airport.terrain_fill",
+        "auto_patch_v2.geom.authored_ground",
         "auto_patch_v2.geom.memo_scope",
         "auto_patch_v2.geom.water_level",
         "auto_patch_v2.airport.tilt_float",
@@ -1322,6 +1328,7 @@ CODE_MODULES: dict[str, tuple[str, ...]] = {
         "auto_patch_v2.airport.apt_dat",
         "auto_patch_v2.airport.apt_edit",
         "auto_patch_v2.airport.apt_flatten",
+        "auto_patch_v2.airport.authored_ground",
         "auto_patch_v2.airport.authored_landing",
         "auto_patch_v2.airport.authored_seat",
         "auto_patch_v2.airport.backup_state",
@@ -1486,6 +1493,7 @@ CODE_MODULES: dict[str, tuple[str, ...]] = {
         "auto_patch_v2.airport.rock_witness",
         "auto_patch_v2.airport.shell_seat",
         "auto_patch_v2.airport.terrain_fill",
+        "auto_patch_v2.geom.authored_ground",
         "auto_patch_v2.geom.memo_scope",
         "auto_patch_v2.geom.water_level",
         "auto_patch_v2.airport.tilt_float",
@@ -1648,6 +1656,7 @@ CODE_MODULES: dict[str, tuple[str, ...]] = {
         "auto_patch_v2.airport.apt_dat",
         "auto_patch_v2.airport.apt_edit",
         "auto_patch_v2.airport.apt_flatten",
+        "auto_patch_v2.airport.authored_ground",
         "auto_patch_v2.airport.authored_landing",
         "auto_patch_v2.airport.authored_seat",
         "auto_patch_v2.airport.backup_state",
@@ -1888,6 +1897,7 @@ CODE_MODULES: dict[str, tuple[str, ...]] = {
         "auto_patch_v2.constraints.apron",
         "auto_patch_v2.constraints.apron_shelf",
         "auto_patch_v2.constraints.assembly",
+        "auto_patch_v2.constraints.authored_ground",
         "auto_patch_v2.constraints.bridge_span_release",
         "auto_patch_v2.constraints.ceiling",
         "auto_patch_v2.constraints.channel",
@@ -1904,6 +1914,7 @@ CODE_MODULES: dict[str, tuple[str, ...]] = {
         "auto_patch_v2.constraints.deck_edge_weld",
         "auto_patch_v2.constraints.helipad",
         "auto_patch_v2.constraints.mouth_back",
+        "auto_patch_v2.geom.authored_ground",
         "auto_patch_v2.geom.deck_end_edge",
         "auto_patch_v2.constraints.edge_floor",
         "auto_patch_v2.constraints.end_lip",
@@ -2138,6 +2149,7 @@ GENERATOR_MODULES: dict[str, str] = {
     "road_bridge_ceiling": "road_bridge_ceiling",
     "walled_plate_under": "walled_plate",
     "terrain_shaped_deck": "terrain_shaped",
+    "authored_ground": "authored_ground",
     "strip_longitudinal": "strips",
     "strip_arc": "strips",
     "resa_transverse": "strips",
@@ -2668,6 +2680,10 @@ _GENERATOR_CLOSURES: dict[str, tuple[str, ...]] = {
     "terrain_shaped": _mods(_GENERATOR_CORE + """
         constraints.terrain_shaped geom.terrain_deck model.airport
     """),
+    "authored_ground": _mods(_GENERATOR_CORE + """
+        geom.authored_ground
+        constraints.authored_ground constraints.terrain_shaped geom.terrain_deck model.airport
+    """),
     "walled_plate": _mods(_GENERATOR_CORE + """
         geom.exact
         constraints.walled_plate model.airport
@@ -2696,6 +2712,7 @@ _GENERATOR_CLOSURES: dict[str, tuple[str, ...]] = {
     """),
 }
 CODE_MODULES["constraints.assembly"] = _mods("""
+    airport.authored_ground constraints.authored_ground geom.authored_ground
     constraints.helipad model.helipad
     geom.channel_declared
     airport.cut_portal_seat
@@ -2882,6 +2899,7 @@ CODE_MODULES["constraints.assembly"] = _mods("""
         classify.pad_stamp classify.level_pieces
     """)
 CODE_MODULES["jetway_strip"] = _mods("""
+    airport.authored_ground geom.authored_ground
     airport.cut_portal_seat
     airport.facade airport.hung_wall_seat airport.line_solidity airport.sunken_ramp
     airport.wall_class airport.sunk_frame
@@ -2996,6 +3014,7 @@ CODE_MODULES["jetway_strip"] = _mods("""
 #: codec and certificate).  The late cut and the late solve share one
 #: closure: ``pipeline.late_stage`` reaches the whole of both halves.
 CODE_MODULES["solve"] = _mods("""
+    airport.authored_ground geom.authored_ground
     model.helipad
     geom.deck_spans planar.deck_span_cut planar.route_lines
     planar.channel_ramp
@@ -3233,6 +3252,7 @@ CODE_MODULES["solve"] = _mods("""
         classify.pad_stamp classify.level_pieces
     """)
 CODE_MODULES["late_cut"] = CODE_MODULES["late_solve"] = _mods("""
+    airport.authored_ground constraints.authored_ground geom.authored_ground
     constraints.helipad model.helipad
     pipeline.registry_writes
     geom.deck_spans planar.deck_span_cut planar.route_lines
@@ -3496,6 +3516,7 @@ CODE_MODULES["late_cut"] = CODE_MODULES["late_solve"] = _mods("""
         classify.pad_stamp classify.level_pieces
     """)
 CODE_MODULES["emit"] = _mods("""
+    airport.authored_ground geom.authored_ground
     model.helipad
     geom.deck_spans planar.deck_span_cut planar.route_lines
     airport.band_run
@@ -3714,6 +3735,7 @@ CODE_MODULES["emit"] = _mods("""
         classify.pad_stamp classify.level_pieces
     """)
 CODE_MODULES["verify"] = _mods("""
+    airport.authored_ground geom.authored_ground
     model.helipad
     geom.channel_declared
     airport.cut_portal_seat

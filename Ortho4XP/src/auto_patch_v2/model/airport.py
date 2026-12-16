@@ -599,6 +599,12 @@ class Airport:
     #: ground under it is drawn to its surface (``constraints/
     #: terrain_shaped``).  Empty = none (or a capture written before them).
     terrain_decks: tuple = ()
+    #: owner 2026-12-16 (the MSFS port): THE PACK'S AUTHORED GROUND
+    #: (``airport/authored_ground.Ground``: its shipped terraforming, in
+    #: lon/lat), else ``None``.  The DEM already carries it; the patch
+    #: vertices inside a feature's core are drawn to it
+    #: (``constraints/authored_ground``).
+    authored_ground: _t.Any = None
     #: owner RULINGS 2026-11-13i (#2036 (c), #2040): THE TERRAIN MODELS'
     #: ORIGIN SETS, one ``(placement id, def path, terrain_model.
     #: TerrainModel, authored lift)`` per row, recognised on the pack

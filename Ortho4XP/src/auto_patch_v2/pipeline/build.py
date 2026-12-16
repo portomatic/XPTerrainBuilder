@@ -394,6 +394,13 @@ def pack_stage(icao: str, airport, law: Law, inputs: Inputs, lrep,
     airport = _dc.replace(airport, terrain_decks=tuple(
         o.terrain_fit for o in pack_objects if getattr(o, "terrain_fit", None) is not None))
     _say("  " + _terrain_shaped.log_line(icao, airport.terrain_decks), out)
+    # owner 2026-12-16: the pack's authored ground (its shipped terraforming)
+    from ..airport import authored_ground as _authored
+    _pack_root = getattr(airport.pack, "pack_root", "")
+    if _authored.pack_has_ground(_pack_root):
+        airport = _dc.replace(airport, authored_ground=_authored.read(
+            _authored.path_in(_pack_root)))
+        _say("  " + _authored.log_line(icao, airport.authored_ground), out)
     # owner RULINGS 2026-11-13i: the terrain models' origin sets
     from ..airport import terrain_model as _terrain_model
     airport = _dc.replace(airport, terrain_models=tuple(

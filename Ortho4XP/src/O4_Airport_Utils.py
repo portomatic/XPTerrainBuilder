@@ -9,6 +9,7 @@ import O4_Vector_Utils as VECT
 import O4_Geo_Utils as GEO
 import O4_DEM_Utils as DEM
 import O4_Airport_Elevation_Insets as INSETS
+import O4_Authored_Ground_DEM as AUTHORED_GROUND
 import O4_File_Names as FNAMES
 
 runway_chunks = 100  # how much chunks to split a runway longitudinally, ...
@@ -1062,6 +1063,7 @@ def smooth_raster_over_airports(
         INSETS.bake_airport_insets_into_alt_dem(tile)
         INSETS.cap_tidal_water(tile)
         INSETS.overlay_flat_site_insets(tile, dico_airports)
+        AUTHORED_GROUND.overlay_authored_ground(tile)
         if write_alt_file:
             tile.dem.write_to_file(FNAMES.alt_file(tile))
         return
@@ -1211,6 +1213,9 @@ def smooth_raster_over_airports(
     # Z0 plateau's edges) and BEFORE the ``.alt`` write, so the raster the
     # mesher renders IS the array the solve samples.
     INSETS.overlay_flat_site_insets(tile, dico_airports)
+    # A pack's AUTHORED GROUND (its shipped terraforming) after the flat
+    # site, so an author's plate wins over a synthetic one.
+    AUTHORED_GROUND.overlay_authored_ground(tile)
     if write_alt_file:
         tile.dem.write_to_file(FNAMES.alt_file(tile))
     return

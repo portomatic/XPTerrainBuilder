@@ -17,7 +17,8 @@ on demand. Canonical law: `Ortho4XP/docs/RULINGS.md`.
   `docs/cloud-briefs/<date>/`); never comment on issues, merge, create
   routines or notify the owner. Permission asks go in the owner's thread.
 - Master: one message (PushNotification) per owner decision or ready build;
-  each morning a fresh master from a short handoff (memory + RULINGS + issues).
+  a fresh master from a short handoff (memory + RULINGS + issues) only when
+  context runs out (2nd summary), never by age (owner 2026-12-11).
 - Landing: ≤ ~10 PRs on one integration branch; CI + landing check once
   (`tests/auto_patch_v2`, closure/registry twins, `test_v1_retired`, each
   PR's site gate on one merged build); bisect red. `Fixes #N` in the merge;

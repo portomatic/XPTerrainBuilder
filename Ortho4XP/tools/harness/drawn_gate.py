@@ -301,6 +301,13 @@ def gate(args):
     if card is not None:
         card["object_defs"] = OBS.object_defs_of(os.path.dirname(patch), args.icao)
         rep["scorecard"] = card
+    # owner 2026-12-16: a pack shipping its authored ground -- the drawn
+    # ground under its kept objects against the author's
+    from drawn_authored import authored_layer
+    _root = rep["objects"].get("pack_root")
+    _authored = authored_layer(_root, lambda x, y: DC.mesh_z(sampler, x, y)) if _root else None
+    if _authored is not None:
+        rep["authored"] = _authored
     _agp_joins(rep, tile, sampler,
                [parse_site(t) for t in getattr(args, "site", None) or ()])
     sites = [parse_site(t) for t in getattr(args, "site", None) or ()]
@@ -579,7 +586,7 @@ def judge(rep, sites=(), base=None):
         rep["rekeyed"] = OBS.rekeyed(rep.get("scorecard"), base.get("scorecard"))
     layers = [rep["mesh"]["verdict"], rep["patch_to_drawn"]["verdict"],
               rep["objects"]["verdict"]] + ([rep["roads"]["verdict"]] if "roads" in rep else []) \
-        + [rep[k]["verdict"] for k in ("lidar", "walls") if k in rep]
+        + [rep[k]["verdict"] for k in ("lidar", "walls", "authored") if k in rep]
     layers = [v for v in layers if v != "NOT JUDGED"]
     rep["verdict"] = ("FAIL" if "FAIL" in layers or rep.get("moved") else
                       "INCOMPLETE" if "NOT MEASURED" in layers or rep["incomplete"]
@@ -616,7 +623,11 @@ def summary_line(rep):
             + (f"; walls {rep['walls']['verdict']} ({rep['walls']['failed']} cut(s))"
                if rep.get("walls") else "")
             + (f"; scorecard {OBS.counts_line(rep['scorecard'])}"
-               if rep.get("scorecard") else ""))
+               if rep.get("scorecard") else "")
+            + (f"; authored ground {rep['authored']['verdict']} "
+               f"({rep['authored'].get('failed', '-')} of {rep['authored'].get('measured', '-')} "
+               f"rows over {rep['authored'].get('bar_m', '-')} m, median "
+               f"{rep['authored'].get('median_off_m')} m)" if rep.get("authored") else ""))
 
 
 def print_gate(rep, top=20):

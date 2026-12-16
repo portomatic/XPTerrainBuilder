@@ -1,0 +1,124 @@
+"""DEM prep's AUTHORED-GROUND substitution: every enabled pack's shipped
+terraforming (``auto_patch_v2.airport.authored_ground``) written into the
+tile raster.
+
+Called by ``O4_Airport_Utils.smooth_raster_over_airports`` on every build,
+right after the flat-site substitution and before the ``.alt`` write, so
+the raster the mesher renders IS the array the solve samples, and an
+author's plate wins over a synthetic flat site.  Like the flat-site
+substitution it persists nothing: the shaped raster lives in memory for
+the length of one build.
+
+The packs are read in X-Plane's priority order (``O4_Scenery_Packs.
+load_order``), the LOWEST first, so a pack drawn above another shapes the
+ground last.  Every feature on the tile is applied, whichever airport it
+belongs to (a pack's plate 22 km from its runways is still its ground).
+
+Records one ``authored_ground_provenance`` entry per pack on the DEM
+object.  Never takes a build down: a failure leaves the surface as it
+was and says so at verbosity 0.
+"""
+from __future__ import annotations
+
+import os
+import typing as _t
+
+import numpy as np
+
+import O4_UI_Utils as UI
+
+__all__ = ["overlay_authored_ground"]
+
+
+def tile_grounds(tile: _t.Any, xplane_root: str | None = None) -> list:
+    """The authored grounds of every enabled pack, lowest priority first,
+    that reach this tile."""
+    from auto_patch_v2.airport import authored_ground as AG
+    if xplane_root is None:
+        xplane_root = getattr(tile, "auto_patch_xplane_root", None)
+    if not xplane_root:
+        try:
+            from auto_patch.flat_site_mode import _resolve_xplane_root
+            xplane_root = _resolve_xplane_root()
+        except Exception:                                  # pragma: no cover
+            xplane_root = None
+    custom = os.path.join(xplane_root, "Custom Scenery") if xplane_root else ""
+    if not custom or not os.path.isdir(custom):
+        return []
+    import O4_Scenery_Packs as PACKS
+    out = []
+    lat0, lon0 = float(tile.lat), float(tile.lon)
+    for name in reversed(PACKS.load_order(custom)):
+        root = os.path.join(custom, name)
+        if not AG.pack_has_ground(root):
+            continue
+        ground = AG.read(AG.path_in(root))
+        if ground is None:
+            UI.vprint(0, "   [authored-ground] %s: %s is unreadable or of another "
+                         "schema - not applied." % (name, AG.FILENAME))
+            continue
+        b = ground.bounds(pad_deg=0.05)
+        if b is None or b[2] < lon0 or b[0] > lon0 + 1 or b[3] < lat0 or b[1] > lat0 + 1:
+            continue
+        out.append((name, ground))
+    return out
+
+
+def apply_to_dem(dem: _t.Any, tile_lat: float, tile_lon: float,
+                 features: _t.Sequence) -> int:
+    """Substitute the authored surface of ``features`` into ``dem.alt_dem``
+    in place over the posts they reach; returns how many posts moved.
+    ``dem.x0 … y1`` are tile-relative degrees, row 0 the north edge."""
+    from auto_patch_v2.airport import authored_ground as AG
+    if not features:
+        return 0
+    nx, ny = int(dem.nxdem), int(dem.nydem)
+    xs = dem.x0 + np.arange(nx) * ((dem.x1 - dem.x0) / max(nx - 1, 1))
+    ys = dem.y1 - np.arange(ny) * ((dem.y1 - dem.y0) / max(ny - 1, 1))
+    lon = tile_lon + xs
+    lat = tile_lat + ys
+    pad_lat = max(f.reach_m() for f in features) / 111_320.0 + 1e-6
+    pad_lon = pad_lat / max(np.cos(np.radians(tile_lat + 0.5)), 1e-3)
+    b = np.array([f.bounds() for f in features])
+    cols = np.flatnonzero((lon >= b[:, 0].min() - pad_lon) & (lon <= b[:, 2].max() + pad_lon))
+    rows = np.flatnonzero((lat >= b[:, 1].min() - pad_lat) & (lat <= b[:, 3].max() + pad_lat))
+    if not cols.size or not rows.size:
+        return 0
+    r0, r1, c0, c1 = rows[0], rows[-1] + 1, cols[0], cols[-1] + 1
+    glon, glat = np.meshgrid(lon[c0:c1], lat[r0:r1])
+    window = np.asarray(dem.alt_dem[r0:r1, c0:c1], dtype=float)
+    z, _core = AG.compose(features, glon.ravel(), glat.ravel(), window.ravel())
+    z = z.reshape(window.shape)
+    moved = int(np.count_nonzero(z != window))
+    dem.alt_dem[r0:r1, c0:c1] = z.astype(dem.alt_dem.dtype, copy=False)
+    return moved
+
+
+def overlay_authored_ground(tile: _t.Any) -> None:
+    """THE DEM-ASSEMBLY STEP (module docstring)."""
+    dem = getattr(tile, "dem", None)
+    if dem is None or getattr(dem, "alt_dem", None) is None:
+        return
+    try:
+        grounds = tile_grounds(tile)
+    except Exception as error:
+        UI.vprint(0, "   ERROR: authored ground skipped (", type(error).__name__, ":",
+                  str(error), ") - DEM prep left as it was.")
+        return
+    stamped = list(getattr(dem, "authored_ground_provenance", None) or [])
+    for name, ground in grounds:
+        try:
+            moved = apply_to_dem(dem, float(tile.lat), float(tile.lon), ground.features)
+        except Exception as error:
+            UI.vprint(0, "   ERROR: authored ground of", name, "not applied (",
+                      type(error).__name__, ":", str(error), ").")
+            continue
+        stamped.append({"pack": name, "sha256": ground.sha256,
+                        "features": len(ground.features), "posts": moved,
+                        "skipped": dict(ground.skipped)})
+        UI.vprint(1, "   [authored-ground] %s: %d features, %d DEM posts shaped%s"
+                  % (name, len(ground.features), moved,
+                     "; skipped " + ", ".join("%d %s" % (n, k) for k, n in
+                                              sorted(ground.skipped.items()))
+                     if ground.skipped else ""))
+    dem.authored_ground_provenance = stamped
