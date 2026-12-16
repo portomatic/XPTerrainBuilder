@@ -331,7 +331,7 @@ def build(airport: Airport, classification: Classification, law: Law,
     # multi-bridge frame our generated decks take is HIDDEN -- this build
     # reads the pack as if the user had hidden it (``planar/deck_takeover``):
     # stage 1's map hides what the full map hid; the full map reads the pack
-    # once, finds the frames (never an object floor's, W1), and reads it
+    # once, finds the frames (an object floor's too, 12-16c (3)), and reads it
     # again without them
     objects, classification, _tk_notes = full_hidden(objects, classification, cache, law,
                                                      airport)

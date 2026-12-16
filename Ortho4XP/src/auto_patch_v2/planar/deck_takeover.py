@@ -381,17 +381,21 @@ def full_hidden(objects, classification, cache, law, airport=None
 
 
 def take_frames(objects, cache, classification, airport, law,
-                skip: _t.AbstractSet[str] = frozenset(), trenches=None
+                floor_frame: _t.AbstractSet[str] = frozenset(), trenches=None
                 ) -> tuple[list, _t.Any, tuple[_Takeover, ...], list[str]]:
     """``(objects less every hidden frame's placements, the classification
     with the pavement they drew (:func:`_paved_over`), the takeovers, their
-    notes)`` on the full map (module doc).  ``skip``: placements an object
-    floor reads (that frame stays the floor's, walled-multibridge-frames
-    W1); ``trenches``: the pack read's trench objects (``None``: read
-    here)."""
-    takes, notes = _takeovers([o for o in objects if str(o.id) not in skip], cache,
-                             classification, airport, law, trenches=trenches,
-                             everything=objects)
+    notes)`` on the full map (module doc).  ``floor_frame``: placements an
+    object floor reads -- a frame of them is taken over like any other (owner
+    RULINGS 2026-12-16c (3): the pack's trench shell is hidden, our decks
+    and the map's laws take its crossings; W1 / 19m (3) superseded), its
+    trench objects read here (the pack read's corridors claimed them);
+    ``trenches``: the pack read's trench objects (``None``: read here)."""
+    if trenches is not None and floor_frame:
+        trenches = (*trenches, *_trenches([o for o in objects if str(o.id) in floor_frame],
+                                          cache, airport, law))
+    takes, notes = _takeovers(objects, cache, classification, airport, law,
+                             trenches=trenches, everything=objects)
     hid = {m[0] for t in takes for m in t.members}
     if not hid:
         return objects, classification, takes, notes
