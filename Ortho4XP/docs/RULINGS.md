@@ -11706,3 +11706,7 @@ Owner: "The cut at Athens should be extremely minimal code changes right? This a
 ## 2026-12-16e — OWNER: A GENERATED DECK'S CUT ROWS ARE COUNTED APART FROM AIRSIDE (owner 15:31Z, D3 of spec lgav-cut-architecture-20261216)
 
 Owner: "Yes, why would the cut's bank count as airside? Does it touch airside somewhere?" The cut's cells (`deck_carve:<id>:<part>`) carry the `graded_strip` role and their seam rows were counted airside. They are stamped and reported apart as `deck_ground:` rows are (`tools/check_grade.py` `stamp_deck_ground_tears`); a cut row is airside only where it touches an airside pavement face, listed by place. A bar-population change, recorded here.
+
+## 2026-12-16f — OWNER: A ROAD DECK OVER A GRADED RAIL CAPS ITS FLOOR (owner 15:33Z, D1 of spec lgav-cut-architecture-20261216)
+
+Owner: "Yes to recognizing there's a road deck that needs clearance and apply the cap to rail grade." A group's road deck (the 12-15e span) that an existing generated-deck cut path passes under is a stretch of that path: floor = underside − `design_clearance_m`, reached on the rail's own grade law (1.25 %); a span never seeds a path and never sets its width. General: read from the group's road spans and the path, no airport named.
