@@ -49,7 +49,7 @@ from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import substring, unary_union
 from shapely.strtree import STRtree
 
-from ..geom.carve_profile import PathFrame, floor_profile, smoothed
+from ..geom.carve_profile import PathFrame, floor_profile, ramp_lengths, smoothed
 from ..geom.exact import hypot
 from ..geom.parts import densified_parts, polygon_parts_with_area
 from ..model.deck_bank import bank_past_m, deck_bank_slope
@@ -243,17 +243,19 @@ def _terrain(frame: PathFrame, dem) -> tuple[tuple[float, float], ...]:
     return tuple(out)
 
 
-def _estimate_floor(db, terrain, s0: float, s1: float, clearance: float, law) -> float:
+def _estimate_floor(db, terrain, s0: float, s1: float, clearance: float, law,
+                    under: "float | None" = None) -> float:
     """The planar estimate of the floor under ``db`` (stage 2 re-reads it
     from the solved top, ``constraints/deck_carve``): the deeper of the
     lidar road -- its lowest survey within ``[deck_gen] level_probe_m`` of
     the stretch, the road open past the bridge -- and the pre-solve top
-    less the slab and clearance."""
+    less the slab (``under``: that underside, read otherwise) and
+    clearance."""
     probe = float(law.tables.structures.deck_gen.level_probe_m)
-    under = [z for s, z in terrain if s0 - probe <= s <= s1 + probe]
+    low = [z for s, z in terrain if s0 - probe <= s <= s1 + probe]
     slab = float(law.tables.structures.deck_gen.thickness_m)
-    design = float(db.deck_z) - slab - clearance
-    return min([design] + under)
+    design = (float(db.deck_z) - slab if under is None else under) - clearance
+    return min([design] + low)
 
 
 def _covered_roads(db) -> list[tuple[str, str, dict, LineString]]:
@@ -278,7 +280,8 @@ def _senior(roads, rings) -> "tuple | None":
                                                             for g in rings))))
 
 
-def _deck_paths(db, decks, airport, law, lines=None, tree=None, main=None) -> DeckCarve:
+def _deck_paths(db, decks, airport, law, lines=None, tree=None, main=None,
+                rails: bool = True) -> DeckCarve:
     """The cut's record for the generated deck ``db`` (module doc):
     ONE trench (owner 2026-11-20T00:33Z: "The cut is the full width of the
     bridge regardless of what roads or rails pass under it, a single cut,
@@ -288,7 +291,8 @@ def _deck_paths(db, decks, airport, law, lines=None, tree=None, main=None) -> De
     lines; every road or rail under it lies on its one floor.
     ``decks``: every generated deck of the map (the stretches); ``main``:
     the ``(way, kind, tags, line)`` the cut runs along where it is shared
-    with other decks (:func:`_shared_mains`)."""
+    with other decks (:func:`_shared_mains`).  ``rails`` False: the cut
+    reads no railway under the deck (:func:`_ramps_out`)."""
     from .deck_bridge import deck_polygon
     from .structure_underpass import aeroway_decks
     if lines is None:
@@ -298,7 +302,11 @@ def _deck_paths(db, decks, airport, law, lines=None, tree=None, main=None) -> De
     tn = law.tables.structures.tunnel
     ring = deck_polygon(db)
     evidence: list[str] = []
-    roads = _covered_roads(db)
+    roads = [r for r in _covered_roads(db) if rails or r[1] != "rail"]
+    if not rails:
+        main = None if main is not None and main[1] == "rail" else main
+        if not roads:
+            return DeckCarve(("OSM rail: no ramp out at the rail grade (no cut)",), "", ())
     for way, kind, tags, _ln in roads:
         cls = tags.get("railway") if kind == "rail" else tags.get("highway")
         evidence.append(f"OSM {kind} {way} {'railway' if kind == 'rail' else 'highway'}={cls}")
@@ -346,12 +354,53 @@ def _deck_paths(db, decks, airport, law, lines=None, tree=None, main=None) -> De
             lo, hi = min(lo, float(n.min()) - w), max(hi, float(n.max()) + w)
     cp = _path(way, kind, max(-lo, hi), clearance, cap, rate, path, decks, past, airport,
                span, (lo, hi))
+    if kind == "rail" and not _ramps_out(cp, decks, airport, law):
+        got = _deck_paths(db, decks, airport, law, lines, tree, main, rails=False)
+        return _dc.replace(got, evidence=(*got.evidence, f"OSM rail {way}: no ramp out of the "
+                                          f"floor at the rail grade along it (no rail cut)"))
     own = [(a, b) for a, b, oid in cp.stretches if oid == db.object_id]
     if own and any(_estimate_floor(db, cp.terrain, a, b, 0.0, law) <= float(db.deck_z)
                    - float(law.tables.structures.deck_gen.thickness_m) - clearance
                    for a, b in own):
         evidence.append("lidar trench")
     return DeckCarve(tuple(evidence), direction, (cp,))
+
+
+def _ramps_out(p: CarvePath, decks, airport, law) -> bool:
+    """A RAIL CUTS ONLY WHERE IT RAMPS OUT (master 2026-12-16, after lane
+    lspan9's KDFW read: rails cut under generated decks with no ramp,
+    EMPTY windows 5 -> 18, 8 m at the ``-14011`` bank): the cut's one floor
+    under every generated deck on the path ramping out at the path's grade
+    (the rail's, 1.25 %) meets the surveyed ground on BOTH sides within the
+    path -- chained its whole reach past every stretch
+    (:func:`_past_every_deck`, ``[tunnel] max_ramp_length_m``).  A deck's
+    floor is read as stage 2 reads it (``constraints/deck_carve.
+    _stretch_floor``) on the top the solve gives it, which follows the
+    ground at its end lines: the lower of its planar top and the DEM along
+    its seats (MEASURED KDFW ``o4gen_38532d5a``: planar top 182.11, seats
+    176.32, stage 2's lowest top 176.06)."""
+    import math
+
+    import numpy as np
+    gen = {d.object_id: d for d in decks if hasattr(d, "deck_z")}
+    slab = float(law.tables.structures.deck_gen.thickness_m)
+    st = []
+    for a, b, oid in p.stretches:
+        d = gen.get(oid)
+        if d is None:
+            continue
+        seats = [float(airport.dem.z(x, y)) for x, y in (*d.seats_a, *d.seats_b)]
+        top = min([float(d.deck_z)] + [z for z in seats if math.isfinite(z)])
+        st.append((a, b, _estimate_floor(d, p.terrain, a, b, p.clearance_m, law,
+                                         top - slab)))
+    if not st or len(p.terrain) < 2:
+        return True
+    low = min(z for _a, _b, z in st)          # one cut, one floor (``_one_cut``)
+    st = [(a, b, low) for a, b, _z in st]
+    s = np.array([t[0] for t in p.terrain])
+    r = smoothed([t[1] for t in p.terrain])
+    z = floor_profile(s, r, st, p.cap, p.rate)
+    return all(math.isfinite(x) for x in ramp_lengths(s, z, r, st))
 
 
 def _group_spans(airport, law, decks=()) -> tuple[list, "_t.Callable | None"]:

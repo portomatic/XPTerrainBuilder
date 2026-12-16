@@ -321,3 +321,27 @@ def test_a_path_running_west_in_several_pieces_levels_both_its_ramps():
     for x in (-60.0, 60.0):
         v = [k for k, vx in pm.vertices.items() if vx.xy == (x, 0.0)][0]
         assert v in got and got[v] < 173.0 - 0.5          # on the ramp, cut
+
+
+def test_a_rail_cuts_only_where_it_ramps_out_at_its_grade():
+    """Master 2026-12-16 (lane lspan10, KDFW after lspan9): a rail path
+    whose floor under the deck cannot ramp back to the survey at the rail
+    grade within the path is no cut (``_ramps_out``); one that can is.  The
+    deck's top is read low where the ground at its seats is lower."""
+    import dataclasses as dc
+
+    from auto_patch_v2.law import Law
+    from auto_patch_v2.planar.deck_carve import _ramps_out
+    law = Law.load()
+    d = _deck()                       # top 173 over flat 173 ground: 7 m deep
+    p = d.carve.paths[0]
+    flat = types.SimpleNamespace(dem=types.SimpleNamespace(z=lambda x, y: 173.0))
+    rail = dc.replace(p, kind="rail", cap=0.0125, rate=1.0 / 2000.0)
+    assert not _ramps_out(rail, [d], flat, law)    # 400 m of path: under 1.25 % reach
+    assert _ramps_out(p, [d], flat, law)           # the road's 10 % ramps out
+    longer = dc.replace(rail, terrain=tuple((float(s), 173.0)
+                                            for s in np.arange(0.0, 2001.0, 4.0)),
+                        stretches=((985.0, 1015.0, "o4gen_t"),))
+    assert _ramps_out(longer, [d], flat, law)      # 2 km of path: it ramps out
+    low = types.SimpleNamespace(dem=types.SimpleNamespace(z=lambda x, y: 165.0))
+    assert not _ramps_out(longer, [d], low, law)   # seats 8 m lower: 15 m deep
