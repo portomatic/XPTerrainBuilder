@@ -59,6 +59,10 @@ class OutlineGroupsLaw:
     link_level_grid_m: float = 5.0
     #: larger pieces (plan box, m²) do not vote for the pack's level
     link_level_piece_max_m2: float = 2500.0
+    #: a loose piece of a file (a group of that file's bodies only) rides
+    #: the file's largest group within this plan distance (m); farther it
+    #: is its own group (the link law's 30 m: farther apart, two things)
+    stray_reach_m: float = 30.0
     #: true: a railing on a deck is a body that links, as the prototype drew
     #: it; false (13a's first pass): it joins the group it stands in and
     #: links nothing
