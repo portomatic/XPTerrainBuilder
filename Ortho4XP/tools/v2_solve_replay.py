@@ -2683,6 +2683,13 @@ def _replay_prelude(pkl, resume: str, placement: dict | None) -> dict:
         airport = attach_cut_portals(airport, _objs, _ocache, law)
         airport = attach_entrance_shade(airport, _objs, _ocache, law, _epins)
         airport = _floor_shade(icao, airport, _objs, _ocache, law)
+        # RULINGS 2026-12-15f (2): the floorless ramps leave every pad,
+        # re-read every early resume (a capture older than ``Airport.
+        # ramp_shade`` carries none), in the build's order
+        from auto_patch_v2.planar.ramp_shade import attach_ramp_shade
+        airport, _n_rs = attach_ramp_shade(airport, _objs, _ocache, law)
+        print(f"[{icao}] [ramp-shade] {_n_rs} floorless ramp(s), "
+              f"{0.0 if airport.ramp_shade is None else airport.ramp_shade.area:.0f} m2")
         # #1971: the deck stacks, RE-DERIVED every replay from the ways as
         # mapped (``Airport.osm_ways_mapped``), so ``--from classify``
         # iterates on the derivation without a new capture

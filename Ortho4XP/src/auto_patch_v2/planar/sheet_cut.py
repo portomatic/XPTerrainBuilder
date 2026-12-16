@@ -116,7 +116,17 @@ def _bands(G, grid: _t.Any, y_join: float, bar: float) -> list:
     ``bar`` of the sheet's height over ``y_join`` (``[cockpit] visual_m``):
     a patch face is drawn as a plane through its ring, so each band's ring
     carries the contours either side of it and the face between them
-    departs from the sheet by under the bar."""
+    departs from the sheet by under the bar.
+
+    The bands TILE ``G``: band ``b`` is the region under contour ``b + 1``
+    (every grid cell of a band ``<= b``, simplified by a cell) less the
+    region under contour ``b``, the last band what ``G`` has left -- each
+    contour is one line both its bands share, and no ground of ``G`` is
+    left out where the grid's cells stop short of it (MEASURED KMSO
+    ``building16/p2#sheet``: bands simplified one by one overlapped and
+    left gaps, 0.5 m2 slivers and their hairline and crossing rows).  A
+    part of a band under one cell is the simplification's, not a contour:
+    it joins the band it shares the longest edge with."""
     import shapely
 
     from ..geom.valid_area import valid_area
@@ -125,14 +135,46 @@ def _bands(G, grid: _t.Any, y_join: float, bar: float) -> list:
     h = np.maximum(np.asarray(grid.h, float), y_join)
     k = np.floor((h - y_join) / bar).astype(np.int64)
     s = float(grid.step)
+    ks = np.unique(k)
     out: list = []
-    for b in np.unique(k):
-        ii, jj = np.nonzero(k == b)
-        x0, y0 = grid.e0 + jj * s, grid.n0 + ii * s
-        cells = shapely.coverage_union_all(shapely.box(x0, y0, x0 + s, y0 + s))
-        q = valid_area(valid_area(cells.simplify(s, preserve_topology=True)).intersection(G))
-        out += [p for p in nonempty_polygon_parts(q) if p.area > 1e-6]
-    return out
+    prev = None
+    for n, b in enumerate(ks):
+        if n == len(ks) - 1:
+            R = G
+        else:
+            ii, jj = np.nonzero(k <= b)
+            x0, y0 = grid.e0 + jj * s, grid.n0 + ii * s
+            cells = shapely.coverage_union_all(shapely.box(x0, y0, x0 + s, y0 + s))
+            R = valid_area(valid_area(cells.simplify(s, preserve_topology=True)).intersection(G))
+            if prev is not None:
+                R = valid_area(shapely.union(R, prev))
+        band = R if prev is None else valid_area(R.difference(prev))
+        out.append([p for p in nonempty_polygon_parts(band) if p.area > 1e-6])
+        prev = R
+    return _merge_crumbs(out, s * s)
+
+
+def _merge_crumbs(bands: list, least: float) -> list:
+    """Each band's parts (:func:`_bands`) with every part under ``least``
+    joined to the part of another band it shares the longest edge with
+    (kept where it touches none)."""
+    from shapely.ops import unary_union
+
+    from ..geom.valid_area import valid_area
+    flat = [(b, p) for b, ps in enumerate(bands) for p in ps]
+    big = [[b, p] for b, p in flat if p.area >= least]
+    for b, p in flat:
+        if p.area >= least:
+            continue
+        edge = p.buffer(1e-3, join_style=2)
+        best = max(((edge.intersection(q[1]).area, i) for i, q in enumerate(big)
+                    ), default=(0.0, -1))
+        if best[0] <= 0.0:
+            big.append([b, p])
+            continue
+        q = big[best[1]]
+        q[1] = valid_area(unary_union([q[1], p]))
+    return [q for _b, p in big for q in nonempty_polygon_parts(p) if q.area > 1e-6]
 
 
 def sheet_register(lands: dict, graded: _t.Sequence, key: str, tmpl: _t.Any, k0: int,
