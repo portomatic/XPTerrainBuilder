@@ -160,11 +160,11 @@ def level_members(keys: _t.Sequence[str], polys: _t.Sequence, owners: _t.Sequenc
     """``{member key: the group's pad key}``: ONE PAD, CUT PER LEVEL (owner
     2026-12-16T02:04Z on the pads review stage 2: "we start with one pad
     from the group outline, then make cuts to serve each level").  A group
-    whose record holds a LEVEL PIECE is one pad: a member object's own pad
-    cell (``keys[i]``, plan ``polys[i]``, owner ``owners[i]``) lying
-    mostly in one of its level pieces is part of the group's pad -- its
-    largest root pad's key -- so the level is cut ONCE from that pad, one
-    region and one height per level, never one per member ref."""
+    whose record holds a LEVEL PIECE is one pad: every root pad cell of
+    the group (``keys[i]``, plan ``polys[i]``, owner ``owners[i]``) is part
+    of the group's pad -- its largest root pad's key -- so each level is
+    cut ONCE from that pad, one region and one height per level, never one
+    per member ref.  The cells keep their refs outside the cuts."""
     if to_xy is None:
         return {}
     by_gid: dict[int, list[int]] = {}
@@ -180,8 +180,5 @@ def level_members(keys: _t.Sequence[str], polys: _t.Sequence, owners: _t.Sequenc
         if not plans:
             continue
         main = max(ix, key=lambda i: (polys[i].area, keys[i]))
-        for i in ix:
-            if i != main and polys[i].area > 0.0 and max(
-                    polys[i].intersection(Q).area for Q in plans) >= 0.5 * polys[i].area:
-                out[keys[i]] = keys[main]
+        out.update({keys[i]: keys[main] for i in ix if i != main})
     return out

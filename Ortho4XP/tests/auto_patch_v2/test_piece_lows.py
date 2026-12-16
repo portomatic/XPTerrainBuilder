@@ -53,7 +53,7 @@ def test_the_floorless_ramps_join_the_shade_extra():
 
 def test_a_member_pad_in_its_group_level_is_the_group_pad():
     """One pad, cut per level (owner 2026-12-16T02:04Z): the member pads
-    lying in a level piece join the group's largest pad; the rest stay."""
+    of a group holding a level piece join the group's largest pad."""
     import types
 
     from shapely.geometry import box
@@ -66,5 +66,6 @@ def test_a_member_pad_in_its_group_level_is_the_group_pad():
     keys = ["b34", "b162", "b163", "b9"]
     polys = [box(0, 0, 200, 200), box(5, 5, 20, 20), box(30, 30, 45, 45), box(100, 100, 120, 120)]
     got = level_members(keys, polys, [7, 7, 7, 7], {7: rec}, to_xy, 10.0)
-    assert got == {"b162": "b34", "b163": "b34"}
+    assert got == {"b162": "b34", "b163": "b34", "b9": "b34"}
     assert level_members(keys, polys, [7, 8, 7, None], {7: rec}, to_xy, 10.0) == {"b163": "b34"}
+    assert level_members(keys, polys, [8, 8, 8, 8], {7: rec}, to_xy, 10.0) == {}
