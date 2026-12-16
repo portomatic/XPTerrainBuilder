@@ -9,7 +9,8 @@ from types import SimpleNamespace as NS
 from shapely.geometry import box
 
 from auto_patch_v2.classify.pad_span_cut import spans
-from auto_patch_v2.constraints.ramp_runout import landing_runout_rows, level_vertex
+from auto_patch_v2.constraints.ramp_runout import landing_runout_rows
+from auto_patch_v2.model.planar import level_vertex
 from auto_patch_v2.constraints.road_bridge_ceiling import _span_ceiling_rows as span_ceiling_rows
 from auto_patch_v2.law.tables import load_default
 from auto_patch_v2.model.constraints import Band, Linear

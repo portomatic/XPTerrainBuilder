@@ -23,7 +23,7 @@ under it is a span-floor run-out (``planar/span_floor``) whose record
 carries, per deck it passes, the crossing's plan and the ceiling there over
 the LEVEL (the deck's underside less the clearance, both in the group's one
 frame).  Every strip vertex inside a crossing takes ONE hard row against the
-level's own vertex ``D`` (``ramp_runout.level_vertex``)::
+level's own vertex ``D`` (``model.planar.level_vertex``)::
 
     z_v - z_D  <=  ceiling
 
@@ -88,22 +88,19 @@ def _span_ceiling_rows(planar) -> list[Row]:
     per span-floor strip vertex inside a deck's crossing (the lowest
     ceiling where two crossings hold it); a vertex another face holds (a
     road, a pad, the level) is that face's, never the strip's."""
-    from ..model.planar import face_vertex_set
-    from ..planar.span_floor import KIND
-    from .platform import landing_vertices
-    from .ramp_runout import level_vertex
+    from ..model.planar import face_vertex_set, level_vertex
+    from ..model.road_clearance import SPAN_FLOOR_KIND as KIND
     reg = getattr(getattr(planar, "registries", None), "landing_runouts", None) or {}
     recs = {r: v for r, v in reg.items()
             if isinstance(v, dict) and v.get("kind") == KIND and v.get("ceil")}
     if not recs:
         return []
-    lands = landing_vertices(planar)
     hi: dict[int, tuple[float, int, Source]] = {}
     for f in sorted(planar.faces.values(), key=lambda q: q.id):
         rec = recs.get(str(f.ref))
         if rec is None:
             continue
-        dv = level_vertex(planar, rec.get("level") or rec["landing"], lands)
+        dv = level_vertex(planar, rec.get("level") or rec["landing"])
         if dv is None:
             continue
         for q, c in rec["ceil"]:

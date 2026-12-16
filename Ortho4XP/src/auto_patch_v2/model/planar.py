@@ -39,7 +39,7 @@ from .frame import XY, Key
 from .registries import Registries
 from .structures import Basin, Channel, Tunnel
 
-__all__ = ["RUNWAY_ZONE_PREFIX", "RUNWAY_FAMILY", "BEYOND", "NO_SHAPE", "drop_edges", "EdgeKind", "Vertex", "Edge", "Face", "Breakline",
+__all__ = ["level_vertex", "RUNWAY_ZONE_PREFIX", "RUNWAY_FAMILY", "BEYOND", "NO_SHAPE", "drop_edges", "EdgeKind", "Vertex", "Edge", "Face", "Breakline",
            "ShapeJoint", "PlanarMap", "PlanarError", "validate", "vertex_tier", "level_pad_ref",
            "COLLAR_SUFFIX", "is_collar_ref", "platform_ref_of", "plane_origin_ref", "BLOCK_SEP",
            "STRIP_SUFFIX", "is_strip_ref", "SHEET_SUFFIX", "is_sheet_ref", "is_bank_ref",
@@ -460,6 +460,21 @@ def face_vertex_set(pm, face) -> set[int]:
     for h in getattr(face, "holes", ()) or ():
         out.update(int(v) for v in pm.ring_vertices(h))
     return out
+
+
+def level_vertex(planar, ref: str,
+                 landings: "_t.Mapping[str, _t.Sequence[int]] | None" = None) -> "int | None":
+    """One rigid vertex of the level ``ref`` a run-out climbs off: a
+    registered landing's (``platform.landing_vertices``), else the lowest
+    vertex id of the faces whose base ref is ``ref`` (a group's level piece,
+    ``classify/level_pieces``); ``None`` when no face holds it."""
+    got = (landings or {}).get(ref)
+    if got:
+        return int(sorted(got)[0])
+    vs = [v for f in planar.faces.values()
+          if pad_base_ref(f.ref) == ref and not is_bank_ref(f.ref)
+          for v in face_vertex_set(planar, f)]
+    return int(min(vs)) if vs else None
 
 
 def face_cycles(pm, face) -> list[list[int]]:

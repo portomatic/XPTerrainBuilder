@@ -2687,6 +2687,8 @@ _GENERATOR_CLOSURES: dict[str, tuple[str, ...]] = {
     law.terrace_schema law.terrain_witness_schema law.tunnel_object_schema law.units
     law.walled_plate_schema law.outline_groups_schema model model.constraints
     model.road_clearance
+    model.planar model.frame model.registries model.structures
+    geom geom.deg_metres geom.place_matrix geom.rotated_rect
 """),
     "zones": _mods(_GENERATOR_CORE + """
         geom.exact
@@ -4231,6 +4233,11 @@ for _stage in list(CODE_MODULES):
     if "auto_patch_v2.planar.deck_bridge" in CODE_MODULES[_stage]:
         CODE_MODULES[_stage] = tuple(sorted({*CODE_MODULES[_stage],
                                              *_mods("planar.upper_level planar.kerb_frontage")}))
+# lspan3 (2026-12-16, pads review stage 3): the floor under a span
+# (planar/span_floor), cut where the planar overlay is
+for _stage in list(CODE_MODULES):
+    if "auto_patch_v2.planar.overlay" in CODE_MODULES[_stage]:
+        CODE_MODULES[_stage] = tuple(sorted({*CODE_MODULES[_stage], *_mods("planar.span_floor")}))
 
 #: The cached stages, in build order.
 STAGES: tuple[str, ...] = tuple(ENTRY_MODULES)

@@ -11,7 +11,11 @@ import typing as _t
 if _t.TYPE_CHECKING:
     from ..law import Law
 
-__all__ = ["mapped_width_m", "ribbon_half_width_m", "carriageway_width_m", "design_clearance_m", "deck_at"]
+__all__ = ["SPAN_FLOOR_KIND", "mapped_width_m", "ribbon_half_width_m", "carriageway_width_m", "design_clearance_m", "deck_at"]
+
+#: ``kind`` of a floor-under-a-span run-out record (``planar/span_floor``),
+#: read by the span ceilings (``constraints/road_bridge_ceiling``)
+SPAN_FLOOR_KIND = "span_floor"
 
 
 def mapped_width_m(tags, lane_width_m: float, default_lanes: int) -> float:

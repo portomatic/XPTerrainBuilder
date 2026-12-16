@@ -55,11 +55,10 @@ from shapely.ops import unary_union
 from ..classify.pad_span_cut import spans
 from ..geom.parts import nonempty_polygon_parts
 from ..geom.valid_area import valid_area
+from ..model.road_clearance import SPAN_FLOOR_KIND as KIND
 
 __all__ = ["trim_span_pads", "span_floor_runouts", "KIND"]
 
-#: the run-out record's ``kind``
-KIND = "span_floor"
 #: the percentile of an underside's cells over a crossing read as its deck
 #: (the low tail: a pier cell under the deck is no deck)
 _DECK_Q = 10.0

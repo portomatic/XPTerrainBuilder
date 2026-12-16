@@ -30,10 +30,10 @@ from ..geom import exact
 from ..geom.ramp_profile import axis_ground, lead_section, strip_level
 from ..law import Law
 from ..model.constraints import Band, ConstraintSet, Diff, Linear, Pin, Source
-from ..model.planar import PlanarMap, face_vertex_set, is_lead_face
+from ..model.planar import PlanarMap, face_vertex_set, is_lead_face, level_vertex
 from ..geom.ramp_profile import ramp_delta
 
-__all__ = ["RUNOUT_RULING", "BANK_RULING", "runout_rows", "landing_runout_rows", "level_vertex",
+__all__ = ["RUNOUT_RULING", "BANK_RULING", "runout_rows", "landing_runout_rows",
            "runout_exempt", "stand_off_m", "GEN", "STATS"]
 
 GEN = "ramp_runout"
@@ -434,7 +434,8 @@ def landing_runout_rows(planar: PlanarMap, law: Law, airport=None) -> list:
             if lv is None:
                 from .platform import landing_vertices
                 lv = landing_vertices(planar)
-            got = level_vertex(planar, rec.get("level") or rec["landing"], lv)
+            got = level_vertex(planar, rec.get("level") or rec["landing"],
+                                   None if rec.get("design") is not None else lv)
             dv, y_rec = (got, 0.0) if got is not None else (None, y_rec)
         if dv is None:
             n_none += 1
@@ -499,21 +500,6 @@ def landing_runout_rows(planar: PlanarMap, law: Law, airport=None) -> list:
                                     "rows": len(rows)}
     return rows
 
-
-def level_vertex(planar: PlanarMap, ref: str,
-                 landings: "_t.Mapping[str, _t.Sequence[int]] | None" = None) -> "int | None":
-    """One rigid vertex of the level ``ref`` a run-out climbs off: a
-    registered landing's (``platform.landing_vertices``), else the lowest
-    vertex id of the faces whose base ref is ``ref`` (a group's level piece,
-    ``classify/level_pieces``); ``None`` when no face holds it."""
-    from ..model.planar import is_bank_ref, pad_base_ref
-    got = (landings or {}).get(ref)
-    if got:
-        return int(sorted(got)[0])
-    vs = [v for f in planar.faces.values()
-          if pad_base_ref(f.ref) == ref and not is_bank_ref(f.ref)
-          for v in face_vertex_set(planar, f)]
-    return int(min(vs)) if vs else None
 
 
 def _row_vs(row) -> tuple[int, ...]:
