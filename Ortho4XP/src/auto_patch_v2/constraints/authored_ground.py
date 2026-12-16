@@ -15,9 +15,7 @@ core sharp (``airport/authored_ground.AuthoredDem``).
   :data:`KEEP_TOL_M` -- the target is KEPT:
   a yielding pin at the authored height (:func:`keep_legal`, :data:`KEPT`),
   released to the target again only where its own rows will not hold it
-  (``solve/pin_yield``); the soft preferences among kept vertices (trend,
-  datum, smoothing targets) are withdrawn, so only law can release a pin.
-  Elsewhere the target stays soft: the law wins.
+  (``solve/pin_yield``).  Elsewhere the target stays soft: the law wins.
   Runways never take an authored row (CIFP wins, OWNER CALL 6).  Inside the
   falloff the raster already carries the blend, and no row is written.
 * R2 (OWNER CALL 2): under a pack structure -- authored ground at least
@@ -138,19 +136,13 @@ def keep_legal(rows: list[Row], law: Law, counts: dict[str, int]) -> list[Row]:
     if not kept:
         return rows
     out: list[Row] = []
-    withdrawn = 0
     for r in rows:
         if (isinstance(r, Linear) and r.source.generator == "authored_ground"
                 and r.terms[0][0] in kept):
             out.append(Pin(r.terms[0][0], float(r.lo),
                            Source("authored_ground", KEPT, r.source.inputs)))
-        elif (isinstance(r, Linear) and r.source.generator != "authored_ground"
-              and r.source.ruling.split(" (")[0].strip() not in heads
-              and all(v in kept for v, _c in r.terms)):
-            withdrawn += 1         # a preference among kept vertices (spec §4 A1/A2)
         else:
             out.append(r)
-    counts["authored_ground.preferences_withdrawn"] = withdrawn
     return out
 
 
