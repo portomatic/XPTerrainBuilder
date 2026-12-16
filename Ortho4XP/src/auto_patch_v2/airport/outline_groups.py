@@ -31,8 +31,10 @@ their seams.  Then, per part:
   of its own;
 * A LOOSE PIECE (spec §2.5 as RULINGS 2026-12-13d (2) answered it:
   "everything in the group stays together"): a group whose bodies are all
-  one file's rides that file's largest group (same file, never cut); a
-  loose file of its own stays its own group;
+  one file's rides that file's largest group (same file, never cut) when
+  it stands within ``stray_reach_m`` of it; farther it is a thing of its
+  own (one file of approach lights, taxi signs or parked cars spans the
+  airfield) and its own group; a loose file of its own stays its own group;
 * a LIGHT-ONLY object whose anchor or lights lie in ONE group is that
   group's RIDER (``light_contents``, §2.4; the writer moves it, lane L2).
 
@@ -296,13 +298,20 @@ class _Derived:
     queries: np.ndarray
 
 
-def _strays(nd: "_on._Nodes", node_lab: np.ndarray, area: np.ndarray) -> np.ndarray:
+def _strays(nd: "_on._Nodes", ras: Raster, grid: Grid, reach_m: float) -> np.ndarray:
     """``final[raw]`` (module doc, A LOOSE PIECE, RULINGS 2026-12-13d (2)):
     a group whose bodies are all one file's joins that file's largest
-    group."""
-    final = np.arange(len(area))
+    group when it lies within ``reach_m`` of it in plan (``[outline_groups]
+    stray_reach_m``, on the link grid): a loose piece of a building's own
+    model stands by its building.  Farther, it is no piece of that
+    building but a thing of its own -- an approach-light bar a kilometre
+    down the approach, a taxi sign, a car of a car-park file -- and stays
+    its own group on its own ground (13f (2))."""
+    final = np.arange(len(ras.area))
+    node_lab = ras.node
     if not len(node_lab):
         return final
+    area = ras.area
     row = nd.rows.row[nd.place]
     ok = node_lab > 0
     pairs = np.unique(np.column_stack((node_lab[ok], row[ok])), axis=0)
@@ -310,10 +319,39 @@ def _strays(nd: "_on._Nodes", node_lab: np.ndarray, area: np.ndarray) -> np.ndar
     best: dict[int, int] = {}
     for lab, r in sorted(pairs.tolist(), key=lambda q: (-area[q[0]], q[0])):
         best.setdefault(r, lab)
-    for lab, r in pairs.tolist():
-        if rows_per[lab] == 1 and best[r] != lab:
-            final[lab] = best[r]
+    rides = [(lab, best[r]) for lab, r in pairs.tolist() if rows_per[lab] == 1 and best[r] != lab]
+    for lab, host in _within(ras, grid, rides, reach_m):
+        final[lab] = host
     return final
+
+
+def _within(ras: Raster, grid: Grid, rides: _t.Sequence[tuple[int, int]], reach_m: float
+            ) -> list[tuple[int, int]]:
+    """The ``(stray, host)`` pairs of ``rides`` whose link-grid cells come
+    within ``reach_m`` of each other (cell centres, plus a cell's diagonal:
+    two cells that touch read as no gap)."""
+    from scipy.spatial import cKDTree
+    if not rides:
+        return []
+    order = np.argsort(ras.lab, kind="stable")
+    lab = ras.lab[order]
+    pts = np.column_stack((ras.rows[order], ras.cols[order])).astype(float)
+    cut = np.searchsorted(lab, np.arange(len(ras.area) + 1))
+    reach = reach_m / grid.step + math.sqrt(2.0)
+    by_host: dict[int, list[int]] = {}
+    for s, h in rides:
+        by_host.setdefault(int(h), []).append(int(s))
+    out: list[tuple[int, int]] = []
+    for h, strays in sorted(by_host.items()):
+        hp = pts[cut[h]:cut[h + 1]]
+        if not len(hp):
+            continue
+        tree = cKDTree(hp)
+        for s in strays:
+            sp = pts[cut[s]:cut[s + 1]]
+            if len(sp) and float(tree.query(sp, k=1)[0].min()) <= reach:
+                out.append((s, h))
+    return out
 
 
 def _drawn(nd: "_on._Nodes", grid: Grid, q: np.ndarray, units: _t.Sequence[_t.Any],
@@ -323,14 +361,15 @@ def _drawn(nd: "_on._Nodes", grid: Grid, q: np.ndarray, units: _t.Sequence[_t.An
     joined to the groups it meets but at a span (``outline_decks``, RULINGS
     2026-12-14c)."""
     from . import outline_decks as _od
+    reach = float(law.tables.structures.outline_groups.stray_reach_m)
     deck = _od.deck_nodes(nd, units) if units else np.zeros(len(nd.place), bool)
     if not deck.any():
         ras = _raster(nd, grid, q)
-        return ras, _strays(nd, ras.node, ras.area)
+        return ras, _strays(nd, ras, grid, reach)
     ras, first = _od.merged(_raster(_od.subset(nd, ~deck), grid, q),
                             _raster(_od.subset(nd, deck), grid, q), ~deck, deck)
     from .outline_links import link_rules
-    return _od.join(nd, deck, ras, _strays(nd, ras.node, ras.area), first, grid,
+    return _od.join(nd, deck, ras, _strays(nd, ras, grid, reach), first, grid,
                     link_rules(law), q)
 
 
