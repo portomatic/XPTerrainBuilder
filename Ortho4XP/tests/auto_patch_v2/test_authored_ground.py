@@ -55,7 +55,7 @@ def _pack(tmp_path, features, **top):
 
 
 def _at(feats, pts, base=0.0):
-    lon, lat = zip(*(_ll(*p) for p in pts))
+    lon, lat = zip(*(_ll(*p) for p in pts), strict=True)
     return AG.compose(feats, list(lon), list(lat), base)
 
 

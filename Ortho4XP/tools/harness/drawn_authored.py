@@ -75,7 +75,7 @@ def authored_layer(pack_root: str, mesh_z: _t.Callable[[float, float], float],
         rows = list(csv.DictReader(fh))
     lat, lon, want, core = expected_ground(rows, ground.features)
     drawn = np.array([mesh_z(float(x), float(y)) if math.isfinite(w) else math.nan
-                      for x, y, w in zip(lon, lat, want)])
+                      for x, y, w in zip(lon, lat, want, strict=True)])
     off = drawn - want
     measured = np.isfinite(off)
     bad = np.flatnonzero(measured & (np.abs(off) > bar_m))
