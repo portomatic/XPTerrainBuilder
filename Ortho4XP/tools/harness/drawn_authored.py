@@ -19,6 +19,18 @@ port plan's 0.3 m).  The median signed offset is reported on its own: a
 constant offset of about a metre is a datum difference (MSFS against our
 elevation data), not a seating defect, and shows only at the seam with
 our runway profile.
+
+THE SKIRT-AWARE SEAT (:func:`seat_layer`, spec msfs-authored-ground §5,
+owner yes 2026-12-16T20:15Z).  A pack object is SEATED where, at every
+vertex of its BASE RING (its OBJ's vertices within :data:`RING_BAND_M` of
+its lowest), the drawn ground lies between the object's lowest vertex less
+:data:`BAR_M` and its origin plus :data:`BAR_M`: nothing floats, and a
+foundation modelled below the origin may stand in the ground.  Measured on
+the pack's own DSF rows -- ``OBJECT_MSL`` at their altitude, plain
+``OBJECT`` on the ground under their origin -- whose ground under the
+authored model is within :data:`ELEVATED_M` of the base (the rows elevated
+by design, a roof or a deck, are not ground contact), per named region,
+against the authored model itself (the bar's reference).
 """
 from __future__ import annotations
 
@@ -67,7 +79,8 @@ def expected_ground(rows: _t.Sequence[_t.Mapping[str, str]], features: _t.Sequen
 
 
 def authored_layer(pack_root: str, mesh_z: _t.Callable[[float, float], float],
-                   bar_m: float = BAR_M, top: int = 25) -> dict | None:
+                   bar_m: float = BAR_M, top: int = 25,
+               kinds: _t.Collection[str] = ("OBJECT_MSL", "OBJECT")) -> dict | None:
     """The layer for the pack at ``pack_root`` (``None``: the pack ships no
     authored ground, no layer).  ``mesh_z(lon, lat)`` the drawn ground."""
     from auto_patch_v2.airport import authored_ground as AG
@@ -147,7 +160,8 @@ def seat_layer(pack_root: str, placements: _t.Sequence, drawn_z: _t.Callable,
     per region (``"in-core"`` -- the anchor in an authored core -- and each
     of ``regions``, ``name -> pred(lat, lon)``), the seated share on the
     drawn ground ``drawn_z(lon[], lat[])`` and on the authored model over
-    ``base_z(lon[], lat[])``, and the drawn misses."""
+    ``base_z(lon[], lat[])``, and the drawn misses; ``kinds`` the DSF
+    rows measured (``OBJECT_MSL`` alone is the spec prototype's population)."""
     from auto_patch_v2.airport import authored_ground as AG
     from auto_patch_v2.airport.obj8 import resolve_resource
     ground = AG.read(AG.path_in(pack_root)) if AG.pack_has_ground(pack_root) else None
@@ -158,7 +172,8 @@ def seat_layer(pack_root: str, placements: _t.Sequence, drawn_z: _t.Callable,
     seated = {n: {"drawn": [], "authored": []} for n in names}
     misses: list[dict] = []
     for p in placements:
-        if p.kind != "OBJECT_MSL" or p.elevation is None:
+        msl = p.kind == "OBJECT_MSL" and p.elevation is not None
+        if p.kind not in kinds or (not msl and p.kind != "OBJECT"):
             continue
         if p.def_path not in rings:
             phys = resolve_resource(p.def_path, pack_root, None)
@@ -177,11 +192,14 @@ def seat_layer(pack_root: str, placements: _t.Sequence, drawn_z: _t.Callable,
         if not np.isfinite(base).all():
             continue
         za, core = AG.compose(ground.features, lon, lat, base)
-        foot = float(p.elevation) + y0
-        if float(np.median(za[1:] - foot)) < -ELEVATED_M:
+        # an MSL row stands at its altitude; a plain OBJECT row on the
+        # ground drawn under its origin
+        foot_a = (float(p.elevation) if msl else float(za[0])) + y0
+        if float(np.median(za[1:] - foot_a)) < -ELEVATED_M:
             continue                                  # elevated by design
         zd = np.asarray(drawn_z(lon, lat), dtype=float)
-        sd, sa = (_skirt_ok(z[1:] - foot, y0, bar_m) for z in (zd, za))
+        foot = (float(p.elevation) if msl else float(zd[0])) + y0
+        sd, sa = _skirt_ok(zd[1:] - foot, y0, bar_m), _skirt_ok(za[1:] - foot_a, y0, bar_m)
         hit = [n for n in names
                if (bool(core[0]) if n == "in-core" else regions[n](p.lat, p.lon))]
         for n in hit:
