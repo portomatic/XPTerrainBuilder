@@ -798,7 +798,7 @@ def build(airport: Airport, classification: Classification, law: Law,
     # #1935: under a mapped bridge the DEM's deck is not the ground — the
     # vertices no airside face carries read the ground beside the deck
     # (``airport/bridge_ground``; ramp targets still win below)
-    bruns = () if off else bridge_runs(airport, law)
+    bruns = bridge_runs(airport, law)
     if bruns:
         zs, stats.bridge_ground = bridge_ground(bruns, xs, ys, zs,
                                                 _airside_vertices(faces, face_vs),

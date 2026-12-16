@@ -181,8 +181,13 @@ def _ribbon(st: _t.Sequence[_Station], probe: float) -> Polygon | None:
 
 def bridge_runs(airport, law: Law) -> BridgeRuns:
     """Every run of deck-in-DEM stations along the airport's mapped highway
-    bridges (module doc)."""
+    bridges (module doc).  None where the pack's objects stand on its own
+    authored ground (spec msfs-authored-ground §1 G2): its ground under a
+    bridge is the author's."""
+    from .authored_ground import objects_authored
     dem = getattr(airport, "dem", None)
+    if objects_authored(getattr(airport, "authored_ground", None)):
+        dem = None
     runs: list[BridgeRun] = []
     for w in getattr(airport, "osm_ways", ()) if dem is not None else ():
         t = w.tags or {}
