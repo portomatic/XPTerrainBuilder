@@ -59,7 +59,8 @@ replacing core §3.2):
    hanging line); one such station seats it (owner 2026-12-15T22:25Z: a
    building touching the apron is seated at the apron's level); its
    pads take it (a pad never re-seats its group: the same seat a pad-less
-   group reads on the solved surface at publication).  A pad-carrying group with no pavement contact is
+   group reads on the solved surface at publication).  A pad-carrying
+   group with no pavement contact is
    placed the same way (lane lb12r2b's reading: pins come only from rules
    1-3, and no DEM value may pin).
 4. (gone: architecture review §6 discards the ``authored`` source.)

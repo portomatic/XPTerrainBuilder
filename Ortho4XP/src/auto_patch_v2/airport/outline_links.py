@@ -24,7 +24,8 @@ On one group's mask on the ``[outline_groups] link_grid_m`` grid:
   mover.  (A need is our ground, MSL, less a level in the pack's own frame,
   so it carries the airport's elevation; only a difference of needs is a
   height, as in the storey rule above.  Read absolute, every link of an
-  airport over a storey above sea level read sunk: KATL, lonepad6.)  The shell standing in for it is dropped before the
+  airport over a storey above sea level read sunk: KATL, lonepad6.)  The
+  shell standing in for it is dropped before the
   terrain is shaped (owner RULINGS 2026-12-12m (1)), so it cuts nothing: the
   buildings it touches stay one group (a station with the terminal it is
   linked to, 12-12m (2); owner 2026-12-15T13:15Z "a single outline that
