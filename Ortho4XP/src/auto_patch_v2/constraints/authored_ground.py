@@ -22,7 +22,10 @@ core sharp (``airport/authored_ground.AuthoredDem``).
   falloff the raster already carries the blend, and no row is written.
 * R2 (OWNER CALL 2): under a pack structure -- authored ground at least
   ``[road_gen] pack_top_min_m`` below stage 1's no-bridge airside -- the
-  airside vertex takes the authored ground in stage 2
+  airside vertex takes the authored ground in stage 2.  Stage 1 stays the
+  no-bridge airside there: an airside vertex whose authored ground lies that
+  far under the survey takes no authored row (measured KPHX v11: a kept pin
+  at the road under a taxiway bridge dragged the taxiway 5 m down)
   (:func:`released_under_structures`): the pack's bridge carries the
   traffic, and the apt.dat pavement drawn there is the pack's defect,
   reported apart (OWNER CALL 3).
@@ -35,6 +38,7 @@ import numpy as np
 
 from ..geom.authored_ground import Surface
 from ..law import Law
+from ..law.tables import role_side
 from ..model.airport import Airport
 from ..model.constraints import Flat, Linear, Pin, Row, Source, row_vertices, row_violation_m
 from ..model.planar import PlanarMap
@@ -68,13 +72,25 @@ def _surface(airport: Airport) -> Surface | None:
 
 
 def _core_z(planar: PlanarMap, airport: Airport, surf: Surface,
-            ids: _t.Sequence[int]) -> tuple[np.ndarray, np.ndarray]:
-    """The authored height and core flag at map vertices ``ids``."""
+            ids: _t.Sequence[int], *, real: bool = False):
+    """The authored height and core flag at map vertices ``ids`` (and, with
+    ``real``, the survey ground under the overlay there)."""
     xy = np.array([planar.vertices[v].xy for v in ids], dtype=float).reshape(-1, 2)
     _to_xy, to_ll = airport.frame.transformers()
     ll = np.array([to_ll(float(x), float(y)) for x, y in xy], dtype=float).reshape(-1, 2)
     z, core = surf.at(ll[:, 1], ll[:, 0], _ground(airport.dem, xy))
-    return z, core & np.isfinite(z)
+    if not real:
+        return z, core & np.isfinite(z)
+    return z, core & np.isfinite(z), _ground(getattr(airport.dem, "inner", airport.dem), xy)
+
+
+def _under_structure(planar: PlanarMap, law: Law, v: int, drop: float) -> bool:
+    """An airside vertex whose authored ground lies ``pack_top_min_m`` or more
+    under the surveyed surface: the pack's structure carries the pavement
+    there, so stage 1 grades it as the no-bridge airside and R2 decides it
+    (:func:`released_under_structures`)."""
+    return (drop >= float(law.tables.structures.road_gen.pack_top_min_m)
+            and any(role_side(law, r) == "airside" for r in planar.roles_at(v)))
 
 
 def authored_ground_rows(planar: PlanarMap, law: Law, airport: Airport) -> list[Row]:
@@ -87,10 +103,11 @@ def authored_ground_rows(planar: PlanarMap, law: Law, airport: Airport) -> list[
            and not RUNWAY_ROLES.intersection(planar.roles_at(v))]
     if not ids:
         return []
-    z, core = _core_z(planar, airport, surf, ids)
+    z, core, real = _core_z(planar, airport, surf, ids, real=True)
     src = Source("authored_ground", RULING, (airport.authored_ground.sha256,))
     return [Linear(((int(ids[k]), 1.0),), float(z[k]), float(z[k]), src)
-            for k in np.flatnonzero(core)]
+            for k in np.flatnonzero(core)
+            if not _under_structure(planar, law, int(ids[k]), float(real[k] - z[k]))]
 
 
 def keep_legal(rows: list[Row], law: Law, counts: dict[str, int]) -> list[Row]:
