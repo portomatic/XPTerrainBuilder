@@ -15,7 +15,9 @@ core sharp (``airport/authored_ground.AuthoredDem``).
   :data:`KEEP_TOL_M` -- the target is KEPT:
   a yielding pin at the authored height (:func:`keep_legal`, :data:`KEPT`),
   released to the target again only where its own rows will not hold it
-  (``solve/pin_yield``).  Elsewhere the target stays soft: the law wins.
+  (``solve/pin_yield``); the soft preferences among kept vertices (trend,
+  datum, smoothing targets) are withdrawn, so only law can release a pin.
+  Elsewhere the target stays soft: the law wins.
   Runways never take an authored row (CIFP wins, OWNER CALL 6).  Inside the
   falloff the raster already carries the blend, and no row is written.
 * R2 (OWNER CALL 2): under a pack structure -- authored ground at least
@@ -104,6 +106,7 @@ def keep_legal(rows: list[Row], law: Law, counts: dict[str, int]) -> list[Row]:
     heads = frozenset({*d.hard_rulings, *d.apron_hard_rulings, *d.fronting_hard_rulings})
     drop: set[int] = set()
     pinned: set[int] = set()
+    why: dict[str, int] = {}
     for r in rows:
         if r.source.generator == "authored_ground":
             continue
@@ -116,27 +119,38 @@ def keep_legal(rows: list[Row], law: Law, counts: dict[str, int]) -> list[Row]:
         vs = row_vertices(r)
         if not all(v in target for v in vs):
             continue
+        head = r.source.ruling.split(" (")[0].strip()
         if isinstance(r, Flat):
             zs = [target[v] for v in vs]
             bad = max(zs) - min(zs) > KEEP_TOL_M
         else:
-            bad = (r.source.ruling.split(" (")[0].strip() in heads
-                   and row_violation_m(r, target) > KEEP_TOL_M)
+            bad = head in heads and row_violation_m(r, target) > KEEP_TOL_M
         if bad:
             drop.update(vs)
+            why[head] = why.get(head, 0) + 1
     kept = {v for v in target if v not in drop and v not in pinned}
     counts["authored_ground.kept"] = len(kept)
     counts["authored_ground.soft"] = len(target) - len(kept) - len(pinned - drop)
+    top = sorted(why.items(), key=lambda kv: -kv[1])[:6]
+    print(f"  [authored-ground] A2 (spec §4): {len(target)} core vertices, {len(kept)} kept "
+          f"at the author's height, {len(drop)} soft (our law fails there: {top}), "
+          f"{len(pinned - drop)} already pinned")
     if not kept:
         return rows
     out: list[Row] = []
+    withdrawn = 0
     for r in rows:
         if (isinstance(r, Linear) and r.source.generator == "authored_ground"
                 and r.terms[0][0] in kept):
             out.append(Pin(r.terms[0][0], float(r.lo),
                            Source("authored_ground", KEPT, r.source.inputs)))
+        elif (isinstance(r, Linear) and r.source.generator != "authored_ground"
+              and r.source.ruling.split(" (")[0].strip() not in heads
+              and all(v in kept for v, _c in r.terms)):
+            withdrawn += 1         # a preference among kept vertices (spec §4 A1/A2)
         else:
             out.append(r)
+    counts["authored_ground.preferences_withdrawn"] = withdrawn
     return out
 
 
