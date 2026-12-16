@@ -424,8 +424,11 @@ def test_a_capture_predating_the_clusters_derives_them_at_replay():
     # the replay's PRELUDE is ``replay_problem`` since lane ``v2stagepop``
     # (§20b (3)): ``--replay`` and ``--stage1-dump`` share one copy of it,
     # so the claim is read over the path, not over one function
+    # (and ``_replay_prelude`` since lane ``lperfjudge``: the prelude the
+    # judge read shares)
     src = (inspect.getsource(mod.replay)
-           + inspect.getsource(mod.replay_problem))
+           + inspect.getsource(mod.replay_problem)
+           + inspect.getsource(mod._replay_prelude))
     assert "capture predates Airport.clusters" in src
     assert "_derive_clusters(airport, law)" in src
     # and it is guarded on the capture NOT already carrying them

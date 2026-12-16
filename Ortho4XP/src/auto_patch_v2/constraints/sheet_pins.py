@@ -36,7 +36,7 @@ def sheet_pins(planar: _t.Any, law: _t.Any, seats: _t.Sequence[_t.Any],
     bank, spec §6), the sheet's own vertices beside it hold the sheet."""
     from .pads import rigid_roles
     from ..geom.terrain_deck import UNDER_M
-    from ..model.planar import SHEET_KIND, SHEET_SUFFIX, face_vertex_set
+    from ..model.planar import SHEET_KIND, SHEET_SUFFIX, face_vertex_set, is_bank_ref
     lands = getattr(planar.registries, "landings", None) or {}
     recs = {ref + SHEET_SUFFIX: rec for ref, rec in lands.items()
             if rec.get("kind") == SHEET_KIND}
@@ -46,8 +46,11 @@ def sheet_pins(planar: _t.Any, law: _t.Any, seats: _t.Sequence[_t.Any],
     rigid = frozenset(rigid_roles(law))
 
     def own(v: int) -> bool:
-        return v not in skip and v not in out and all(
-            planar.faces[q].role in rigid for q in planar.vertices[v].incident_faces)
+        # a vertex a flat pad of the group shares (a ramp's landing, 15f
+        # (1)) is the pad's: its plane holds it, the sheet meets it
+        fs = [planar.faces[q] for q in planar.vertices[v].incident_faces]
+        return v not in skip and v not in out and all(f.role in rigid for f in fs) and all(
+            str(f.ref) in recs or is_bank_ref(str(f.ref)) for f in fs)
     out: dict[int, tuple[_t.Any, float, str]] = {}
     for f in sorted(planar.faces.values(), key=lambda f: f.id):
         rec = recs.get(str(f.ref))
@@ -60,6 +63,9 @@ def sheet_pins(planar: _t.Any, law: _t.Any, seats: _t.Sequence[_t.Any],
         if not vs:
             continue
         xy = np.array([planar.vertices[v].xy for v in vs], dtype=float)
-        y = np.maximum(rec["grid"].at(xy[:, 0], xy[:, 1]), yj) - UNDER_M
+        # a RAMP (15f (1)) runs down to its lower level, never clamped up
+        fl = rec.get("y_floor")
+        lo = yj if fl is None else yj - (float(rec["y_join"]) - float(fl))
+        y = np.maximum(rec["grid"].at(xy[:, 0], xy[:, 1]), lo) - UNDER_M
         out.update((v, (s, round(float(z), 3), str(f.ref))) for v, z in zip(vs, y, strict=True))
     return out

@@ -7869,10 +7869,13 @@ from check_grade_lib.families import frontage_level as _fam_frontage_level  # no
 
 
 def _is_platform_collar(w) -> bool:
-    """A pad's 1:3 BANK way: a platform COLLAR (unit-platform spec §1 (3),
-    ref ``<pad>#collar``) or an inter-block terrace STRIP (spec §56 (3),
-    ``<unit>/b<k>#strip``) — ``auto_patch_v2.model.planar.is_bank_ref``."""
-    return str(getattr(w, "ref", "") or "").endswith(("#collar", "#strip"))
+    """A pad's BANK way: a platform COLLAR (unit-platform spec §1 (3),
+    ref ``<pad>#collar``), an inter-block terrace STRIP (spec §56 (3),
+    ``<unit>/b<k>#strip``) or a graded level's SHEET (``#sheet``, 12-09l;
+    pads review 2026-12-15 §4 stage 1 (4)): the one definition,
+    ``auto_patch_v2.model.planar.is_bank_ref``."""
+    from auto_patch_v2.model.planar import is_bank_ref
+    return is_bank_ref(getattr(w, "ref", "") or "")
 
 
 from check_grade_lib.families.unit_platform import (  # noqa: E402,F401,I001

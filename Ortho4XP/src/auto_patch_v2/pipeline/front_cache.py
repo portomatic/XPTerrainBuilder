@@ -108,6 +108,14 @@ def install_classify_side_state(state: _t.Mapping[str, _t.Any]) -> None:
         live.update(copy.deepcopy(dict(state.get(k) or {})))
 
 
+def pack_name(pack: _t.Any, airport: _t.Any) -> str:
+    """The name of a pack reading with no fingerprint: its pickle's digest
+    and the stamps of every resource it resolves to.  A pickle's bytes
+    need not repeat for a REVIVED reading (a set's order), so a caller that
+    keeps one (``tools/replay_judge``'s prelude) keeps its name with it."""
+    return _sha(_store.digest_of(pack), _resource_stamps(airport))
+
+
 def _resource_stamps(airport: _t.Any) -> str:
     """sha256 of ``(path, size, mtime_ns)`` of every resource a placement of
     ``airport`` resolves to (``-1`` for one that is gone)."""
@@ -178,8 +186,7 @@ class FrontCache:
         # placement resolves to the library) is named by what it read: the
         # placements as read (their ``anchor_z`` is the DEM's answer) and
         # the stamps of every resource they resolve to
-        self.pack = (None if self.partition is not None
-                     else _sha(_store.digest_of(pack), _resource_stamps(airport)))
+        self.pack = None if self.partition is not None else pack_name(pack, airport)
 
     # ── the same records from another process ───────────────────────
     def worker_state(self) -> dict[str, _t.Any]:

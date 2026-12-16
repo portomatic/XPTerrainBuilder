@@ -19,7 +19,9 @@ their seams.  Then, per part:
 
 * a body part is in its body's group;
 * a FENCE part links nothing and is in no group (:data:`FREE`, 13a (4));
-* a RAILING part is in the group it stands in (13a, first pass);
+* a RAILING part is in the group it stands in (13a, first pass); a
+  HANGING part (a sunk platform) in its file's group, else the one it
+  stands in, else in none (a fence's);
 * a SHEET part rides the group of its file's bodies when they are all in
   one; else, as a sheet-only file's part, today's contents rule
   (``footprint_view._contents``, ``[placement] contents_min_fraction``);
@@ -372,6 +374,9 @@ class Outline:
     unsplit: tuple = ()
     #: the frame's CRS (``model.frame.Frame.crs``): :meth:`rings_ll`
     crs: str = ""
+    #: what carries each cell: ``outline_support.lift``'s ``(keys, raised,
+    #: carried)`` and the hanging lines' own cells (keys); ``()``: not read
+    support: tuple = ()
 
     def mask(self, gid: int) -> "tuple[int, int, np.ndarray] | None":
         """``(r0, c0, bool mask)`` of group ``gid`` on the link grid."""
@@ -471,6 +476,36 @@ def _railing_points(nd: "_on._Nodes", k: int, comp: int) -> np.ndarray:
     return np.column_stack((e, n))
 
 
+def _hanging_cells(nd: "_on._Nodes", grid: Grid, hang: _t.Sequence[tuple],
+                   rows: np.ndarray, cols: np.ndarray
+                   ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """``(rows, cols, labels)``: the link-grid cells of each HANGING part
+    ``(placement, component, label)`` that rides a group, outside every
+    drawn group's cells (``rows``, ``cols``): its plan joins its group's
+    outline mask -- and so its pad -- and links nothing (owner
+    2026-12-15T13:15Z / RULINGS 2026-12-12m (2): the station's pad takes
+    its platforms)."""
+    from .outline_decks import _cells_of, _key, _rc
+    taken = set(_key(rows, cols).tolist())
+    keys, labs = [], []
+    for k, comp, lb in hang:
+        if k is None:
+            continue
+        pts = _railing_points(nd, k, comp)
+        if not len(pts):
+            continue
+        got = np.array([c for c in _cells_of(pts.reshape(-1, 6), grid).tolist()
+                        if c not in taken], np.int64)
+        keys.append(got)
+        labs.append(np.full(len(got), lb, np.int64))
+    if not keys:
+        return (np.zeros(0, np.int64),) * 3
+    kk, ll = np.concatenate(keys), np.concatenate(labs)
+    kk, i = np.unique(kk, return_index=True)
+    r, c = _rc(kk)
+    return r, c, ll[i]
+
+
 def _light_points(nd: "_on._Nodes", k: int) -> np.ndarray:
     """A light-only placement's anchor and light points (frame)."""
     from ..geom.place_matrix import place
@@ -511,7 +546,7 @@ def labels(airport: _t.Any, units: _t.Sequence[_t.Any], objects: _t.Sequence[_t.
         if fs is None or not fs.same or not 0 <= int(p.comp) < len(fs.kind):
             continue
         kind[i] = fs.kind[int(p.comp)]
-        if kind[i] == _on.RAILING:
+        if kind[i] in (_on.RAILING, _on.HANGING):
             pts = _railing_points(nd, k, int(p.comp))
             qs.append(pts)
             qown.append(np.full(len(pts), i))
@@ -543,6 +578,7 @@ def labels(airport: _t.Any, units: _t.Sequence[_t.Any], objects: _t.Sequence[_t.
             rail[int(blk[0])] = got[got > 0].tolist()
         off += len(blk)
     lone = np.zeros(n, dtype=bool)
+    loose = np.zeros(n, dtype=bool)             # a hanging line no group takes
     for i, (p, m) in enumerate(zip(parts, owners, strict=True)):
         k = at.get(str(m.id))
         kd = int(kind[i])
@@ -555,22 +591,28 @@ def labels(airport: _t.Any, units: _t.Sequence[_t.Any], objects: _t.Sequence[_t.
                 r, c = grid.cells(nd.pick[j:j + 1, 0], nd.pick[j:j + 1, 1], grid.step)
                 cells[i] = (int(r[0]), int(c[0]))
             continue
-        if kd == _on.RAILING:
+        mine = row_labs.get(nd.rows.row[k], set()) if k is not None else set()
+        if kd == _on.HANGING and len(mine) == 1:
+            lab[i] = next(iter(mine))           # its file's group first
+            contents[i] = True
+            continue
+        if kd in (_on.RAILING, _on.HANGING):
             got = rail.get(i, [])
             if got:
                 lab[i] = int(np.bincount(got).argmax())
                 contents[i] = True
+            elif kd == _on.HANGING:
+                loose[i] = True
             continue
         if kd == _on.SHEET:
-            got = row_labs.get(nd.rows.row[k], set()) if k is not None else set()
-            if len(got) == 1:
-                lab[i] = next(iter(got))
+            if len(mine) == 1:
+                lab[i] = next(iter(mine))
                 contents[i] = True
             else:
                 lone[i] = True
             continue
         lab[i] = q_lab[i]                       # a file not read at rest: where it is
-    fence = kind == _on.FENCE
+    fence = (kind == _on.FENCE) | loose
     # a sheet-only file's part: today's contents rule over the outline groups
     if lone.any():
         polys, _r = _fv._outlines(parts, grid.cell)
@@ -595,7 +637,7 @@ def labels(airport: _t.Any, units: _t.Sequence[_t.Any], objects: _t.Sequence[_t.
     flaw = free_law()
     kd = np.full(n, THIN, dtype=np.int8)
     solid = np.fromiter((flaw.solid(p) for p in parts), dtype=bool, count=n)
-    kd[(kind != _on.RAILING) & (kind != _on.SHEET) & solid] = SOLID
+    kd[(kind != _on.RAILING) & (kind != _on.HANGING) & (kind != _on.SHEET) & solid] = SOLID
     kd[kind == _on.SHEET] = SHEET
     kd[fence] = LINE
     gid_of_lab = {int(lb): int(gids[i]) for lb, i in first_of.items() if lb > 0}
@@ -612,8 +654,14 @@ def labels(airport: _t.Any, units: _t.Sequence[_t.Any], objects: _t.Sequence[_t.
             rcells.append((int(r[0]), int(c[0])))
     mlab = final[ras.lab]
     keep = np.isin(mlab, list(gid_of_lab))
+    hr, hc, hl = _hanging_cells(nd, grid, [(at.get(str(m.id)), int(p.comp), int(lab[i]))
+                                           for i, (p, m) in enumerate(zip(parts, owners,
+                                                                          strict=True))
+                                           if kind[i] == _on.HANGING and lab[i] > 0],
+                                ras.rows[keep], ras.cols[keep])
     masks = {gid_of_lab[int(lb)]: v for lb, v in masks_of(
-        ras.rows[keep], ras.cols[keep], mlab[keep]).items()}
+        np.concatenate((ras.rows[keep], hr)), np.concatenate((ras.cols[keep], hc)),
+        np.concatenate((mlab[keep], hl))).items()}
     area: dict[int, float] = {}
     for raw, fin in enumerate(final.tolist()):
         if raw and fin in gid_of_lab:
@@ -621,9 +669,13 @@ def labels(airport: _t.Any, units: _t.Sequence[_t.Any], objects: _t.Sequence[_t.
     n_r = (int(ras.rows.max()) + 1 if len(ras.rows) else 1) // grid.level + 1
     n_c = (int(ras.cols.max()) + 1 if len(ras.cols) else 1) // grid.level + 1
     level = _level(nd, grid, (n_r, n_c), float(og.link_level_piece_max_m2))
+    from .outline_decks import _key
+    from .outline_support import lift
+    hang = np.setdiff1d(_key(hr, hc), _key(ras.rows[keep], ras.cols[keep]))
     out = Outline(grid, masks, area, level.astype(np.float32), cells,
                   np.asarray(rcells, np.int64).reshape(-1, 2),
-                  crs=str(getattr(airport.frame, "crs", "") or ""))
+                  crs=str(getattr(airport.frame, "crs", "") or ""),
+                  support=(*lift(nd, cache, law, grid), hang))
     return FootprintView(pids, gids, kd, np.zeros(n, bool), contents, n_ground,
                          time.perf_counter() - t0, _star(pids, gids), bridged=True,
                          chains=(), outline=out, riders=tuple(riders))
@@ -642,7 +694,9 @@ def split_masks(outline: Outline, gids: _t.Iterable[int], airport: _t.Any, law: 
     of ``gids`` big enough to hold a link (module doc), on ``airport``'s
     DEM."""
     from . import outline_links as _ol
+    from .outline_support import reader
     r = _ol.link_rules(law)
+    support = reader(getattr(outline, "support", ()))
     g = outline.grid
     dem = airport.dem
     many = getattr(dem, "z_many", None)
@@ -661,7 +715,7 @@ def split_masks(outline: Outline, gids: _t.Iterable[int], airport: _t.Any, law: 
         r0, c0, m = got
         if m.sum() <= r.group_min:
             continue
-        lm, links = _ol.split(m, r0, c0, level, ground, r)
+        lm, links = _ol.split(m, r0, c0, level, ground, r, support)
         if links or lm is not None:
             out[int(gid)] = (lm, links)
     return out

@@ -52,9 +52,15 @@ replacing core §3.2):
    median ``DEM - y`` of its contacts).
 3b. ``airside`` by CONTACT -- no door line, no held pad and no groundside
    contact, the group's largest contact touching the airside (12-04b (2)):
-   ``z0`` the median of stage 1's level there less the contact's ``y``; its
+   ``z0`` the median of stage 1's level there less the contact's ``y``,
+   read only at stations of the group's FLOOR (its root level, within
+   ``LEVEL_DZ``) that stand on a body neither raised nor carried over a
+   storey (``airport/outline_support``: never a pier's foot, a walkway or a
+   hanging line); one such station seats it (owner 2026-12-15T22:25Z: a
+   building touching the apron is seated at the apron's level); its
    pads take it (a pad never re-seats its group: the same seat a pad-less
-   group reads on the solved surface at publication).  A pad-carrying group with no pavement contact is
+   group reads on the solved surface at publication).  A pad-carrying
+   group with no pavement contact is
    placed the same way (lane lb12r2b's reading: pins come only from rules
    1-3, and no DEM value may pin).
 4. (gone: architecture review §6 discards the ``authored`` source.)
@@ -381,14 +387,38 @@ def _floor_door(door: tuple, rec: _t.Any, f: float) -> "tuple | None":
     return None if abs(a - y - f) > _FLOOR_DOOR_M else (a - y, *door[1:])
 
 
+def _floor_body(airport: _t.Any, storey: float) -> "_t.Callable | None":
+    """``f(e, n) -> bool`` per frame point: it stands on a body of the
+    footprint view's outline that is neither a hanging line nor raised nor
+    carried over ``storey`` (``airport/outline_support``, read as the link
+    test reads it); ``None`` for a view drawn without the support."""
+    from ..airport.outline_support import reader
+    drawn = getattr(getattr(getattr(airport, "partition", None), "footprint", None),
+                    "outline", None)
+    read = reader(getattr(drawn, "support", ()) or ()) if drawn is not None else None
+    if read is None:
+        return None
+    g = drawn.grid
+
+    def on(e: np.ndarray, n: np.ndarray) -> np.ndarray:
+        rows, cols = g.cells(e, n, g.step)
+        body, raised, carried = read(rows, cols)
+        return body & ~(raised > storey) & ~(carried > storey)
+    return on
+
+
 def _seat_of(surf: _Surface, st: list, cs: list, door: "tuple | None", held: list,
-             paved: bool = False) -> "tuple | None":
+             paved: bool = False, floor: "float | None" = None,
+             body: "_t.Callable | None" = None) -> "tuple | None":
     """``(z0, rule, other witnesses, stations)`` of one group by the
     owner's order (module doc), or ``None`` with no ground under it.
     ``door``: :func:`_door_seat`'s; ``held``: ``[(D - y_k, cells)]`` of its
     held pads; ``paved``: groundside pavement ends on one of its pads (a
     shared vertex) or its perimeter has a pavement stretch, a groundside
-    contact the stations may not reach."""
+    contact the stations may not reach; ``floor``: the y of its root level
+    (``GroupRecord.root_y``; ``None``: its lowest station), the only
+    stations rule 3b reads; ``body(e, n)``: the stations standing on a body
+    of the group's floor (:func:`_floor_body`; ``None``: every station)."""
     held = sorted(held, key=lambda r: -r[1])
     if door is not None:
         return door[0], door[1], [(c, z) for z, c in held], door[2]
@@ -406,7 +436,18 @@ def _seat_of(surf: _Surface, st: list, cs: list, door: "tuple | None", held: lis
         # surface at publication).  Read AFTER the groundside contact: read
         # first, it pinned a pad welded to a sloping apron 1.1 m under its
         # weld (lonepad4 KATL replay: 22 relaxed pad rows)
+        # ... and only where its OWN floor meets the airside: a raised
+        # part over an apron is no contact (lonepad4 OMDB g1935: a rail
+        # deck 11.34 m over its zero hanging over an apron re-seated the
+        # group 12.18 m)
         hit, x, y = surf.touching(e, n, surf.air)
+        fl = float(np.min(h)) if floor is None else float(floor)
+        hit = hit & (np.abs(h - fl) <= LEVEL_DZ)
+        # ... never at a pier's foot, a raised or carried part's (owner
+        # 2026-12-15T22:25Z; OMDB g1940's contacts are pier feet): any
+        # floor station on the apron seats it
+        if body is not None and hit.any():
+            hit = hit & body(e, n)
         got = _contact_seat(e, n, h, hit, x, y, surf.airside_z)
         if got is not None:
             return got[0], "airside", [(c, z) for c, z in got[2]], got[1]
@@ -555,6 +596,7 @@ def seat_groups(planar: PlanarMap, law: Law, airport: _t.Any,
     # one-pad review rows 21/38: pads owned by their stamp, and the voted rest
     rep["pads_stamped"], rep["pads_voted"] = VOTED.get("stamped", 0), VOTED.get("voted", 0)
     floor = _floor_zeros(planar, seat)
+    on_body = _floor_body(airport, storey)
     rep["floor_door"] = 0
     for rec in seat:
         gid = int(rec.gid)
@@ -598,7 +640,8 @@ def seat_groups(planar: PlanarMap, law: Law, airport: _t.Any,
             # rule 3: a group with pads stage 2 places (FREE), its estimate
             # the contact median as R2 read it, else the DEM's
             if gid in cells:
-                got = _seat_of(surf, stations[gid], cells[gid], None, [], paved)
+                got = _seat_of(surf, stations[gid], cells[gid], None, [], paved,
+                               rec.root_y, on_body)
             if got is None:
                 got = (_estimate(rec, surf, to_xy), "groundside" if paved else "ground", (), 0)
             if got[0] is None:

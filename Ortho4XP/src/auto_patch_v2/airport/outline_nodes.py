@@ -8,14 +8,15 @@ THE CLASSES (one per solid component of a file, ``[outline_groups]``):
 * FENCE: line-shaped (``line_object.is_line_shaped``), the whole file
   line-shaped or the component longer than ``fence_min_len_m``, taller than
   ``fence_min_h_m`` and under ``[rebake] line_object_max_h``, its base under
-  ``fence_base_max_m``.  No outline; links nothing (13a (4)).  A component
-  hanging ``fence_base_max_m`` or more under its zero is never a fence or a
-  sheet: it is a structure part -- a sunk station's slab, a platform -- and
-  a BODY (owner 2026-12-15T13:15Z: the station's pad is sliced by the
-  underside elevation map; a fence stands on its ground).
+  ``fence_base_max_m``.  No outline; links nothing (13a (4)).
 * RAILING: the same line standing at or over ``fence_base_max_m`` (on a
   deck).  No outline; it joins the group it stands in (13a, first pass);
   ``railing_links`` true reads it as a BODY, as the prototype drew it.
+* HANGING: the same line hanging ``fence_base_max_m`` or more under its
+  zero -- no fence (a fence stands on its ground): a sunk station's
+  platform.  No outline, links nothing; it rides its FILE's group, else the
+  group it stands in (owner 2026-12-15T13:15Z: the station's pad takes its
+  platforms).
 * SHEET: no thicker than ``[placement] isolated_sheet_max_aspect`` x its
   length (capped at ``sheet_aspect_cap_m``) or than ``sheet_thin_max_m``,
   its top at or under ``sheet_top_max_m``.  No outline (13a (2)).
@@ -40,10 +41,10 @@ import typing as _t
 
 import numpy as np
 
-__all__ = ["BODY", "SHEET", "FENCE", "RAILING", "nodes"]
+__all__ = ["BODY", "SHEET", "FENCE", "RAILING", "HANGING", "nodes"]
 
 #: component classes (module doc)
-BODY, SHEET, FENCE, RAILING = 0, 1, 2, 3
+BODY, SHEET, FENCE, RAILING, HANGING = 0, 1, 2, 3, 4
 
 
 @_dc.dataclass(frozen=True)
@@ -144,12 +145,13 @@ def _classes(g: _t.Any, comps: _t.Sequence[_t.Any], r: _Rules) -> np.ndarray:
     every = bool(comps) and all(line)
     out = np.full(len(comps), BODY, dtype=np.int8)
     for i, (c, (ln, wd, h)) in enumerate(zip(comps, shp, strict=True)):
-        if c.min_y <= -r.fence_base_m:
-            continue                  # hangs under its ground: a structure part
         if (line[i] and (every or ln > r.fence_len_m) and r.fence_h_m < h
                 < r.line.line_object_max_h):
-            if c.min_y < r.fence_base_m:
+            if -r.fence_base_m < c.min_y < r.fence_base_m:
                 out[i] = FENCE
+                continue
+            if c.min_y <= -r.fence_base_m:
+                out[i] = HANGING
                 continue
             if not r.railing_links:
                 out[i] = RAILING
@@ -190,7 +192,7 @@ def _file_shape(path: str, cache: _t.Any, r: _Rules, memo: dict) -> "_FileShape 
         kind = _classes(g, comps, r)
         tris, pick = [], np.zeros((len(comps), 2))
         for i, c in enumerate(comps):
-            if kind[i] in (BODY, RAILING):
+            if kind[i] in (BODY, RAILING, HANGING):
                 t, pick[i] = _plan(g, c, r.face_m2)
                 tris.append(t)
             else:

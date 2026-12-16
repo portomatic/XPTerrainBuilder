@@ -10,7 +10,7 @@ import types
 import numpy as np
 import pytest
 from auto_patch_v2.airport import outline_groups as og
-from auto_patch_v2.airport.footprint_view import FREE
+from auto_patch_v2.airport.footprint_view import FREE, SHEET
 from auto_patch_v2.airport.obj8 import ResourceCache
 from auto_patch_v2.law import Law
 from auto_patch_v2.model.airport import DsfObject
@@ -236,7 +236,7 @@ def test_8_a_light_object_inside_an_outline_rides_it(tmp_path):
 
 def test_9_draped_hidden_and_empty_objects_are_no_node(tmp_path):
     (tmp_path / "empty.obj").write_text("I\n800\nOBJ\n\nPOINT_COUNTS 0 0 0 0\n",
-                                        encoding="utf-8")
+                                        encoding="utf-8", newline="\n")
     ap, units, _w, cache = _scene(tmp_path, [("a", [BLD], (), (0, 0)),
                                              ("b", [BLD], (), (12, 0))])
     rows = ap.dsf_objects + (DsfObject("dsf:obj9", "empty.obj", ap.dsf_objects[0].xy, 0.0,
@@ -367,12 +367,115 @@ def test_a_sunk_link_is_a_trench_and_keeps_its_buildings_one_group(tmp_path):
     assert _cells(out, g[0]) < whole           # the trench's cells left the outline
 
 
-def test_a_line_hanging_under_its_ground_is_a_structure_part(tmp_path):
-    # a fence stands on its ground; a long thin slab hanging 8 m under its
-    # zero (a sunk station's platform) is a body of its group
-    slab = (10.0, 50.0, -8.0, -7.5, -5.05, -4.95)
+def _carried(tmp_path, link, foot_y, top_y):
+    """Two 40 x 40 m buildings 60 m apart, our ground under the second 5 m
+    higher (a storey apart), joined by ``link`` (a box ``(x0, x1, y0, y1,
+    z0, z1)``) standing on 1 x 1 m feet down to ``foot_y`` every 5 m in two
+    rows: the pack's level under the link is its feet's (pads review
+    2026-12-15 §4 stage 1 (1))."""
+    a = (0.0, 40.0, 0.0, 10.0, -40.0, 0.0)
+    b = (100.0, 140.0, 0.0, 10.0, -40.0, 0.0)
+    feet = [(x, x + 1.0, foot_y, top_y, z, z + 1.0)
+            for x in np.arange(45.0, 96.0, 5.0) for z in (-8.0, -3.0)]
+    return _scene(tmp_path, [("a", [a], (), (0, 0)), ("link", [link, *feet], (), (0, 0)),
+                             ("b", [b], (), (0, 0))],
+                  lambda x, y: np.where(x > 70.0, 5.0, 0.0))
+
+
+def _unsupported(airport, v, law):
+    """``v`` split again with the link test blind to what carries a link
+    (the rule before the review): which links read sunk then."""
+    out = _dc.replace(v.outline, support=())
+    if out.split:
+        g0, r0, m0, a0 = out.unsplit
+        v = _dc.replace(v, gids=g0, riders=r0)
+        out = _dc.replace(out, masks=m0, area=a0, links=(), split=False, unsplit=())
+    w, _verdicts = og.split_links(airport, _dc.replace(v, outline=out), law)
+    return [q for _g, q in w.outline.links]
+
+
+def test_a_deck_carried_on_piers_over_its_zero_is_no_trench(tmp_path):
+    # the OMDB viaduct: its piers hang 10 m under its zero (its lowest
+    # bottom reads sunk), its plate 12.5 m over it (elevated_deck, plate
+    # over a storey): it stands over our ground and cuts by the storey
+    law = Law.load()
+    ap, units, _w, cache = _carried(tmp_path, (40.0, 100.0, 2.0, 12.5, -10.0, -1.0), -10.0, 2.0)
+    v, verdicts = _groups(ap, units, cache, law, split=True)
+    g = v.group_of()
+    assert len({g[0], g[1], g[max(g)]}) == 3 and len(verdicts) == 1
+    q = next(q for _g, q in v.outline.links if q.split)
+    assert q.need > 3.0 and q.body_m2[2] > q.body_m2[0] / 2 and not q.sunk
+    assert any(q.sunk for q in _unsupported(ap, v, law))   # the old rule joined it
+
+
+def test_a_raised_walkway_is_no_trench(tmp_path):
+    # the KATL walkway: its bottom 6.7 m over its zero, its posts 4 m under
+    law = Law.load()
+    ap, units, _w, cache = _carried(tmp_path, (40.0, 100.0, 6.7, 9.0, -10.0, -1.0), -4.0, 6.7)
+    v, verdicts = _groups(ap, units, cache, law, split=True)
+    g = v.group_of()
+    assert len({g[0], g[1], g[max(g)]}) == 3 and len(verdicts) == 1
+    q = next(q for _g, q in v.outline.links if q.split)
+    assert q.body_m2[1] > q.body_m2[0] / 2 and not q.sunk
+    assert any(q.sunk for q in _unsupported(ap, v, law))
+
+
+def test_a_trench_whose_floor_reads_as_a_deck_is_still_a_trench(tmp_path):
+    # the LGAV Trench_08 shape: its floor slab reads as a deck on its posts,
+    # the plate within a storey of its zero: not carried, the link is sunk
+    law = Law.load()
+    ap, units, _w, cache = _carried(tmp_path, (40.0, 100.0, -1.0, 1.0, -10.0, -1.0), -8.0, -1.0)
+    v, verdicts = _groups(ap, units, cache, law, split=True)
+    g = v.group_of()
+    assert _same(v, 0, max(g)) and not verdicts
+    assert any(q.sunk for _g, q in v.outline.links)
+    out = v.outline
+    whole = _cells(_dc.replace(out, masks=out.unsplit[2]), next(iter(out.unsplit[2])))
+    assert _cells(out, g[0]) < whole           # the trench's cells left the outline
+
+
+def test_a_link_at_grade_is_no_trench_on_a_high_airport(tmp_path):
+    # a need is our ground (MSL) less a level in the pack's own frame: on an
+    # airport 300 m up every need reads ~300.  A link at its buildings'
+    # level is no trench (KATL g0 / g4226 read sunk under the absolute test):
+    # the buildings join within a storey and the link keeps its cells
+    a = (0.0, 40.0, 0.0, 10.0, -40.0, 0.0)
+    link = (40.0, 100.0, 0.0, 3.0, -10.0, -1.0)
+    b = (100.0, 140.0, 0.0, 10.0, -40.0, 0.0)
+    ap, units, _w, cache = _scene(tmp_path, [("a", [a], (), (0, 0)), ("link", [link], (), (0, 0)),
+                                             ("b", [b], (), (0, 0))],
+                                  lambda x, y: 300.0 + 0.0 * x)
+    v, verdicts = _groups(ap, units, cache, split=True)
+    assert _same(v, 0, 2) and _same(v, 0, 1) and not verdicts
+    assert not any(q.sunk for _g, q in v.outline.links)
+    assert all(q.need > 290.0 for _g, q in v.outline.links)
+
+
+def test_a_line_hanging_under_its_ground_rides_its_group(tmp_path):
+    # a fence stands on its ground; a line hanging 8 m under its zero (a
+    # sunk station's platform edge) is a member of the group it stands in
+    slab = (2.0, 8.0, -8.0, -7.5, -5.05, -4.95)
     ap, units, _w, cache = _scene(tmp_path, [("a", [BLD], (), (0, 0)),
                                              ("slab", [slab], (), (0, 0))])
     v, _ = _groups(ap, units, cache)
     g = v.group_of()
     assert g[1] != FREE and g[0] == g[1]
+
+
+def test_a_line_hanging_beyond_its_files_body_rides_its_files_group(tmp_path):
+    # owner 2026-12-15T13:15Z: the station's pad takes its platforms -- a
+    # platform slab hanging 8 m under the zero OUTSIDE the hall's cells is in
+    # the hall's group, never a group of its own
+    far = (0.0, 30.0, -8.0, -7.5, -25.05, -24.95)
+    ap, units, _w, cache = _scene(tmp_path, [("hall", [BLD, far], (), (0, 0))])
+    v, _ = _groups(ap, units, cache)
+    g = v.group_of()
+    assert g[1] != FREE and g[0] == g[1]
+    assert v.kind[1] != SHEET                  # a line, read as thin: it keeps its floor
+
+
+def test_a_hanging_line_no_group_takes_is_free(tmp_path):
+    far = (0.0, 30.0, -8.0, -7.5, -60.05, -59.95)
+    ap, units, _w, cache = _scene(tmp_path, [("a", [BLD], (), (0, 0)), ("slab", [far], (), (0, 0))])
+    v, _ = _groups(ap, units, cache)
+    assert v.group_of()[1] == FREE

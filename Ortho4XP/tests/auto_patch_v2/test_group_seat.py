@@ -46,12 +46,13 @@ def test_a_contact_on_the_airside_seats_a_padded_group_and_its_pad_never_reseats
     """Owner 2026-12-15T13:33Z, 12-04b (2): a group with pads and no door
     line whose contacts stand on the airside is seated by stage 1's level
     there (rule 3), never by the DEM its pad would be graded to."""
-    e = np.array([0.0, 1.0, 2.0, 50.0])
-    n = np.zeros(4)
-    h = np.array([0.2, 0.2, 0.2, 0.0])
+    k = gp.LEVEL_CELLS_MIN                            # a level's worth of stations
+    e = np.append(np.arange(k, dtype=float) / 10.0, 50.0)
+    n = np.zeros(k + 1)
+    h = np.append(np.full(k, 0.2), 0.0)
     on_air = e < 10.0
 
-    on_gs = np.zeros(4, bool)
+    on_gs = np.zeros(k + 1, bool)
 
     def touching(x, y, kind):
         return (on_air if kind is AIR else on_gs), x, y
@@ -59,15 +60,95 @@ def test_a_contact_on_the_airside_seats_a_padded_group_and_its_pad_never_reseats
     surf = SimpleNamespace(air=AIR, gs=GS, touching=touching,
                            airside_z=lambda x, y: 12.5, ground=lambda x, y: 3.4)
     got = gs._seat_of(surf, [(e, n, h)], [(e, n, h)], None, [])
-    assert got[1] == "airside" and got[0] == pytest.approx(12.3) and got[3] == 3
+    assert got[1] == "airside" and got[0] == pytest.approx(12.3) and got[3] == k
     assert "airside" not in gs.FREE                   # its pads are pinned to it
-    on_gs[3] = True                                   # a groundside contact reads first
+    on_gs[k] = True                                   # a groundside contact reads first
     got = gs._seat_of(surf, [(e, n, h)], [(e, n, h)], None, [])
     assert got[1] == "groundside" and got[0] == pytest.approx(3.4)
     on_gs[:] = False
     on_air[:] = False                                 # nothing on the airside: the DEM
     got = gs._seat_of(surf, [(e, n, h)], [(e, n, h)], None, [])
     assert got[1] == "ground" and got[0] == pytest.approx(3.2)
+
+
+def test_a_raised_part_over_an_apron_is_no_airside_contact():
+    """lonepad5 fix 4 (b): only the group's OWN floor (its root level)
+    meeting the airside seats it; a deck hanging 11.34 m over an apron
+    (lonepad4 OMDB g1935, re-seated +12.18 m) is no contact."""
+    k = gp.LEVEL_CELLS_MIN
+    e = np.append(np.arange(k, dtype=float) / 10.0, 50.0)
+    n = np.zeros(k + 1)
+    h = np.append(np.full(k, 11.34), 0.0)
+    on_air = e < 10.0
+
+    def touching(x, y, kind):
+        return (on_air if kind is AIR else np.zeros(k + 1, bool)), x, y
+    AIR, GS = np.array([True]), np.array([False])
+    surf = SimpleNamespace(air=AIR, gs=GS, touching=touching,
+                           airside_z=lambda x, y: 12.5, ground=lambda x, y: 3.4)
+    got = gs._seat_of(surf, [(e, n, h)], [(e, n, h)], None, [], floor=0.0)
+    assert got[1] == "ground"
+    got = gs._seat_of(surf, [(e, n, h)], [(e, n, h)], None, [], floor=11.3)
+    assert got[1] == "airside" and got[0] == pytest.approx(12.5 - 11.34)
+
+
+@pytest.mark.parametrize("cells", [1, 3, 60])
+def test_any_floor_station_on_an_apron_seats_the_group(cells):
+    """Owner 2026-12-15T22:25Z ("any building touching apron to be seated
+    at the apron level"), reverting stage 1's ``LEVEL_CELLS_MIN`` gate: one
+    root-level station on the airside seats the group there."""
+    e = np.append(np.arange(cells, dtype=float) / 10.0, 50.0)
+    n = np.zeros(cells + 1)
+    h = np.zeros(cells + 1)
+    on_air = e < 10.0
+
+    def touching(x, y, kind):
+        return (on_air if kind is AIR else np.zeros(cells + 1, bool)), x, y
+    AIR, GS = np.array([True]), np.array([False])
+    surf = SimpleNamespace(air=AIR, gs=GS, touching=touching,
+                           airside_z=lambda x, y: 12.5, ground=lambda x, y: 3.4)
+    got = gs._seat_of(surf, [(e, n, h)], [(e, n, h)], None, [], floor=0.0)
+    assert got[1] == "airside" and got[0] == pytest.approx(12.5) and got[3] == cells
+
+
+def test_a_pier_foot_on_an_apron_is_no_floor_contact():
+    """Owner 2026-12-15T22:25Z: rule 3b reads the floor's stations on a
+    body neither raised nor carried over a storey (``outline_support``):
+    a deck's pier feet at the floor's level on an apron (OMDB g1940) do not
+    seat it; the same stations on a plain body do."""
+    e = np.append(np.arange(5, dtype=float), 50.0)
+    n = np.zeros(6)
+    h = np.zeros(6)
+    on_air = e < 10.0
+
+    def touching(x, y, kind):
+        return (on_air if kind is AIR else np.zeros(6, bool)), x, y
+    AIR, GS = np.array([True]), np.array([False])
+    surf = SimpleNamespace(air=AIR, gs=GS, touching=touching,
+                           airside_z=lambda x, y: 12.5, ground=lambda x, y: 3.4)
+    carried = lambda x, y: np.zeros(len(x), bool)       # noqa: E731
+    got = gs._seat_of(surf, [(e, n, h)], [(e, n, h)], None, [], floor=0.0, body=carried)
+    assert got[1] == "ground"
+    plain = lambda x, y: np.ones(len(x), bool)          # noqa: E731
+    got = gs._seat_of(surf, [(e, n, h)], [(e, n, h)], None, [], floor=0.0, body=plain)
+    assert got[1] == "airside"
+
+
+def test_the_floor_body_reads_the_outline_support():
+    """``_floor_body``: raised or carried over a storey, or a hanging line,
+    is no floor body (``outline_support.reader``, the link test's reading)."""
+    from auto_patch_v2.airport.outline_groups import Grid
+    from auto_patch_v2.airport.outline_decks import _key
+    g = Grid(x0=0.0, y1=100.0, cell=1.0, pool=1, level=0)
+    keys = np.sort(_key(np.array([10, 10, 10]), np.array([0, 1, 2])))
+    support = (keys, np.array([0.0, 5.0, 0.0]), np.array([0.0, 0.0, 9.0]),
+               np.array([], dtype=keys.dtype))
+    ap = SimpleNamespace(partition=SimpleNamespace(footprint=SimpleNamespace(
+        outline=SimpleNamespace(support=support, grid=g))))
+    on = gs._floor_body(ap, 3.0)
+    got = on(np.array([0.5, 1.5, 2.5, 3.5]), np.full(4, 89.5))
+    assert got.tolist() == [True, False, False, True]
+    assert gs._floor_body(SimpleNamespace(), 3.0) is None
 
 
 def test_held_pad_seats_first():

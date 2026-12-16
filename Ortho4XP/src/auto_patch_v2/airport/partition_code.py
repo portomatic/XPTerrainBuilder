@@ -139,6 +139,7 @@ CODE_MODULES: tuple[str, ...] = (
     "auto_patch_v2.airport.outline_groups",
     "auto_patch_v2.airport.outline_links",
     "auto_patch_v2.airport.outline_nodes",
+    "auto_patch_v2.airport.outline_support",
     "auto_patch_v2.airport.own_ground_coarsen",
     "auto_patch_v2.airport.pack",
     "auto_patch_v2.airport.pack_art",
