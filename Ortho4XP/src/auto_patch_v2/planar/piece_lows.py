@@ -153,3 +153,35 @@ def split_sheets(mine: list) -> tuple[list, list]:
             got.append((part, up, lo))
         out.append((lv, L, S, E, SE))
     return out, got
+
+
+def level_members(keys: _t.Sequence[str], polys: _t.Sequence, owners: _t.Sequence,
+                  recs: dict, to_xy: _t.Callable, min_m2: float) -> dict[str, str]:
+    """``{member key: the group's pad key}``: ONE PAD, CUT PER LEVEL (owner
+    2026-12-16T02:04Z on the pads review stage 2: "we start with one pad
+    from the group outline, then make cuts to serve each level").  A group
+    whose record holds a LEVEL PIECE is one pad: a member object's own pad
+    cell (``keys[i]``, plan ``polys[i]``, owner ``owners[i]``) lying
+    mostly in one of its level pieces is part of the group's pad -- its
+    largest root pad's key -- so the level is cut ONCE from that pad, one
+    region and one height per level, never one per member ref."""
+    if to_xy is None:
+        return {}
+    by_gid: dict[int, list[int]] = {}
+    for i, g in enumerate(owners):
+        if g is not None and getattr(recs.get(g), "pieces", ()):
+            by_gid.setdefault(g, []).append(i)
+    out: dict[str, str] = {}
+    for g, ix in by_gid.items():
+        if len(ix) < 2:
+            continue
+        plans = [_plan(p.rings, to_xy) for p in recs[g].pieces if p.kind == "level"]
+        plans = [Q for Q in plans if Q.area >= min_m2]
+        if not plans:
+            continue
+        main = max(ix, key=lambda i: (polys[i].area, keys[i]))
+        for i in ix:
+            if i != main and polys[i].area > 0.0 and max(
+                    polys[i].intersection(Q).area for Q in plans) >= 0.5 * polys[i].area:
+                out[keys[i]] = keys[main]
+    return out

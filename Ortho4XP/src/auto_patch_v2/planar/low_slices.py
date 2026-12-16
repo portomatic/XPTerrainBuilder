@@ -331,6 +331,28 @@ def slice_pads(out: list, air_polys: _t.Sequence, airport: _t.Any, law: _t.Any,
               (lambda g, ix: g if len(ix) >= OWN_CELLS_MIN else None)(
                   *max(over[i].items(), key=lambda kv: (len(kv[1]), -kv[0])))
               for i in range(len(keys))]
+    # ONE PAD, CUT PER LEVEL (``piece_lows.level_members``): a member's own
+    # pad cell lying in its group's level piece is the group pad's
+    from ..airport.underside_levels import LEVEL_MIN_M2
+    from .piece_lows import level_members
+    recs = {int(r.gid): r for r in getattr(airport, "group_records", None) or ()}
+    to_xy = (airport.frame.entry()
+             if any(getattr(r, "pieces", ()) for r in recs.values()) else None)
+    merged = level_members(keys, full, owners, recs, to_xy, LEVEL_MIN_M2)
+    if merged:
+        for k, m in merged.items():
+            roots[m] += roots.pop(k)
+            by_block.setdefault(m, []).extend(by_block.pop(k, []))
+        counts["level_member_pads"] = counts.get("level_member_pads", 0) + len(merged)
+        keys = sorted(roots)
+        full = [valid_area(unary_union([r.polygon for r in roots[k]]
+                                       + [r.polygon for r in by_block.get(k, ())]))
+                for k in keys]
+        over = _cells_over(full, contacts)
+        owners = [None if not over.get(i) else
+                  (lambda g, ix: g if len(ix) >= OWN_CELLS_MIN else None)(
+                      *max(over[i].items(), key=lambda kv: (len(kv[1]), -kv[0])))
+                  for i in range(len(keys))]
     cut = _Cut(law, float(grid), airport, all_regs, all_tree, list(air_polys), air_tree,
                ground, ground_tree)
     # graded levels only for a group holding a wall-enclosed pocket
@@ -345,11 +367,7 @@ def slice_pads(out: list, air_polys: _t.Sequence, airport: _t.Any, law: _t.Any,
                      {g: s for g, s in shade_cells(airport, by_map).items() if g in plan})
     # the PIECE TABLE (``planar/piece_lows``): the owner record's levels,
     # what rides them and the ramps between them
-    from ..airport.underside_levels import LEVEL_MIN_M2
     from .piece_lows import split_sheets, table_lows
-    recs = {int(r.gid): r for r in getattr(airport, "group_records", None) or ()}
-    to_xy = (airport.frame.entry()
-             if any(getattr(r, "pieces", ()) for r in recs.values()) else None)
     skw = sheet_law(law)
     shades = shade_cells(airport, by_map)
     done: dict[str, list] = {}

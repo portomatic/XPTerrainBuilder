@@ -49,3 +49,22 @@ def test_the_floorless_ramps_join_the_shade_extra():
     ap.sunken_ramps = Point(0.0, 0.0).buffer(2.0)
     both = pad_shade_extra(ap)
     assert both.contains(Point(100.0, 100.0)) and both.contains(Point(0.0, 0.0))
+
+
+def test_a_member_pad_in_its_group_level_is_the_group_pad():
+    """One pad, cut per level (owner 2026-12-16T02:04Z): the member pads
+    lying in a level piece join the group's largest pad; the rest stay."""
+    import types
+
+    from shapely.geometry import box
+
+    from auto_patch_v2.model.group_record import Piece
+    from auto_patch_v2.planar.piece_lows import level_members
+    ring = ((0.0, 0.0), (0.0, 0.5), (0.5, 0.5), (0.5, 0.0), (0.0, 0.0))     # lat/lon
+    rec = types.SimpleNamespace(pieces=(Piece("level", -7.7, -7.7, 1.0, (ring,), (0, 0)),))
+    to_xy = lambda lo, la: (lo * 100.0, la * 100.0)
+    keys = ["b34", "b162", "b163", "b9"]
+    polys = [box(0, 0, 200, 200), box(5, 5, 20, 20), box(30, 30, 45, 45), box(100, 100, 120, 120)]
+    got = level_members(keys, polys, [7, 7, 7, 7], {7: rec}, to_xy, 10.0)
+    assert got == {"b162": "b34", "b163": "b34"}
+    assert level_members(keys, polys, [7, 8, 7, None], {7: rec}, to_xy, 10.0) == {"b163": "b34"}
