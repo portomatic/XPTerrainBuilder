@@ -354,7 +354,7 @@ def _deck_paths(db, decks, airport, law, lines=None, tree=None, main=None) -> De
     return DeckCarve(tuple(evidence), direction, (cp,))
 
 
-def _group_spans(airport, law) -> tuple[list, "_t.Callable | None"]:
+def _group_spans(airport, law, decks=()) -> tuple[list, "_t.Callable | None"]:
     """THE GROUP'S ROAD SPANS OVER A CUT (owner D1 2026-12-16T15:33Z: "a road
     deck that needs clearance", spec lgav-cut-architecture 3.4): every 12-15e
     span (``classify/pad_span_cut``) under an underside map, as a stretch
@@ -363,7 +363,11 @@ def _group_spans(airport, law) -> tuple[list, "_t.Callable | None"]:
     path nor set its width -- and ``under(x, y)``: the lowest underside over
     the point, ``z0 + low`` of a map cell with the deck's slab over it
     (``[deck_gen] thickness_m``), ``z0`` its group's pre-solve zero
-    (``GroupRecord.z0_est``, the group most of the map's parts are in)."""
+    (``GroupRecord.z0_est``, the group most of the map's parts are in).  A
+    map of a placement ``decks`` hide (``deck_takeover.hidden_ids``) is not
+    drawn and is no underside (MEASURED LGAV: Trench_01's pier, hidden with
+    the frame, read as a 67.18 underside on rail -6999 beside -379's deck).
+    """
     import math
     from collections import Counter
 
@@ -376,14 +380,17 @@ def _group_spans(airport, law) -> tuple[list, "_t.Callable | None"]:
     pids_of = {str(c.id): tuple(getattr(c, "pids", ()) or ())
                for c in getattr(airport, "clusters", None) or ()}
     slab = float(law.tables.structures.deck_gen.thickness_m)
+    gone = _hidden_pids(airport, decks)
     reach = unary_union(fps) if fps else None
     cand = []
     for m in maps.values():
         g = m.layers
         box = Polygon.from_bounds(g.e0, g.n0, g.e0 + g.step * g.low.shape[1],
                                   g.n0 + g.step * g.low.shape[0])
-        votes = Counter(gid_of[p] for u in str(m.unit).split("+") for p in pids_of.get(u, ())
-                        if p in gid_of)
+        pids = [p for u in str(m.unit).split("+") for p in pids_of.get(u, ())]
+        if any(p in gone for p in pids):
+            continue
+        votes = Counter(gid_of[p] for p in pids if p in gid_of)
         z0 = z0_of[votes.most_common(1)[0][0]] if votes else None
         if reach is not None and z0 is not None and box.intersects(reach):
             cand.append((box, g, float(z0)))
@@ -400,6 +407,17 @@ def _group_spans(airport, law) -> tuple[list, "_t.Callable | None"]:
                     best = z0 + low if best is None else min(best, z0 + low)
         return best
     return spans, (under if spans else None)
+
+
+def _hidden_pids(airport, decks) -> set:
+    """The part ids of the placements ``decks`` hide (``deck_takeover.
+    hidden_ids``), read through the partition's member join."""
+    from .deck_takeover import hidden_ids
+    hid, part = hidden_ids(decks), getattr(airport, "partition", None)
+    if not hid or part is None:
+        return set()
+    return {q.pid for ui, u in enumerate(part.units) for mi, m in enumerate(u.members)
+            if str(part.member_object.get((ui, mi), (m.id,))[0]) in hid for q in m.parts}
 
 
 def _with_ceilings(p: CarvePath, under) -> CarvePath:
@@ -824,7 +842,7 @@ def deck_carve(classification, decks, airport, law, tunnels=()
     if not gen or classification is None or getattr(airport, "dem", None) is None:
         return classification, tuple(decks), []
     lines, tree = _road_lines(airport)
-    spans, under = _group_spans(airport, law)
+    spans, under = _group_spans(airport, law, gen)
     carves = {d.object_id: _deck_paths(d, [*gen, *spans], airport, law, lines, tree)
               for d in gen}
     by_id = {d.object_id: d for d in gen}
