@@ -306,12 +306,19 @@ def _contact_seat(e, n, h, hit, x, y, read
 def _held(planar: PlanarMap, law: Law, levels: _t.Mapping[int, float]) -> dict[int, float]:
     """``face id -> D``: every pad face holding a held block's datum column
     (``model.platform.datum_vertices``), at stage 1's level of it -- the
-    pavement solve's weld of that pad to the airside (09-30f), kept."""
-    from ..model.planar import face_vertex_set
+    pavement solve's weld of that pad to the airside (09-30f), kept.  A
+    bank (``model.planar.is_bank_ref``: a level's riser strip, a collar, a
+    sheet) is no flat level and holds none: a riser strip sharing the
+    column's vertex spans down to the lower level, whose pads it would
+    leave unpinned (KATL lane llevelkatl: ``building131/p1#strip`` under
+    ``building39``'s column left the 290 m level to stage 2 as a riser)."""
+    from ..model.planar import face_vertex_set, is_bank_ref
     from ..model.platform import datum_vertices
     col = {int(v) for v in datum_vertices(planar, law).values() if int(v) in levels}
     out: dict[int, float] = {}
     for fid, f in (getattr(planar, "faces", None) or {}).items():
+        if is_bank_ref(f.ref):
+            continue
         hit = col & face_vertex_set(planar, f)
         if hit:
             out[int(fid)] = float(levels[min(hit)])
