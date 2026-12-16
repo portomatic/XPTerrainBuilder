@@ -129,38 +129,47 @@ def _floors(cut, pm, law, z0: _t.Mapping[int, float], levels,
     return out, rows
 
 
-def _vertex_kinds(pm, law, vids, frame=None) -> tuple[np.ndarray, np.ndarray]:
-    """``(road, kept)`` per vertex of ``vids``: it stands on a road ribbon
-    and every ribbon it stands on runs with the path (``frame``; a road
-    crossing the cut is no way of the corridor: it keeps its ground and the
-    cut yields to it); it stands on a face the cut never takes -- a pad (a
-    riser strip ``#strip`` is not a pad here: it is the ground between two
-    levels), a structure, or a road ribbon crossing the path."""
+def _vertex_kinds(pm, law, vids, frame=None, in_band=None) -> tuple[np.ndarray, np.ndarray]:
+    """``(corridor, kept)`` per vertex of ``vids``.  ``corridor``: it stands
+    on road ribbons only of the corridor's ways -- a ribbon heading with the
+    path (``frame``) that the band touches (``in_band(xy)``) is the
+    corridor's WHOLE, its every vertex on the floor (a ribbon never splits
+    at the band's edge).  ``kept``: it stands on a face the cut never takes
+    -- a pad (a riser strip ``#strip`` is not a pad here: it is the ground
+    between two levels), a structure, or a road ribbon that is not the
+    corridor's (one crossing the path, or one running beside the band: it
+    keeps its ground and the cut yields to it)."""
     from ..law.tables import family, is_structure_role
     from ..model.planar import STRIP_SUFFIX
     roads = set(family(law, "road_cross_section").roles)
-    road, kept = np.zeros(len(vids), bool), np.zeros(len(vids), bool)
-    runs: dict[int, bool] = {}
+    corridor, kept = np.zeros(len(vids), bool), np.zeros(len(vids), bool)
+    mine: dict[int, bool] = {}
+
+    def _corridor(i, f) -> bool:
+        if i not in mine:
+            vs = [pm.vertices[v].xy for v in pm.ring_vertices(f.ring)]
+            mine[i] = (frame is None or _runs_with(vs, frame)) and (
+                in_band is None or any(in_band(xy) for xy in vs))
+        return mine[i]
+
     for k, v in enumerate(vids):
         fs = [(f, pm.faces[f]) for f in pm.vertices[v].incident_faces if f in pm.faces]
         rs = [(i, f) for i, f in fs if f.role in roads]
-        road[k] = bool(rs)
-        cross = frame is not None and not all(
-            runs.setdefault(i, _runs_with(pm, f, frame)) for i, f in rs)
-        kept[k] = cross or any((f.role == "building" and not str(f.ref).endswith(STRIP_SUFFIX))
-                               or (f.role in law.tables.precedence.roles
-                                   and is_structure_role(law, f.role))
-                               for _i, f in fs)
-    return road, kept
+        hard = any((f.role == "building" and not str(f.ref).endswith(STRIP_SUFFIX))
+                   or (f.role in law.tables.precedence.roles and is_structure_role(law, f.role))
+                   for _i, f in fs)
+        ours = bool(rs) and all(_corridor(i, f) for i, f in rs)
+        corridor[k] = ours and not hard
+        kept[k] = hard or (bool(rs) and not ours)
+    return corridor, kept
 
 
-def _runs_with(pm, f, frame) -> bool:
-    """Whether road ribbon ``f`` heads with the path where it stands (its
-    long side within ``planar/station_cut``'s parallel test of the path's
-    tangent there)."""
+def _runs_with(xy, frame) -> bool:
+    """Whether the ribbon ring ``xy`` heads with the path where it stands
+    (its long side within ``planar/station_cut``'s parallel test of the
+    path's tangent there)."""
     from shapely.geometry import Polygon
     from ..planar.station_cut import _PARALLEL_COS
-    xy = [pm.vertices[v].xy for v in pm.ring_vertices(f.ring)]
     if len(xy) < 3:
         return True
     box = Polygon(xy).minimum_rotated_rectangle
@@ -252,12 +261,17 @@ def station_cut_levels(pm, law, cs, levels: _t.Mapping[int, float],
         sv, nv = frame.project_signed(xs[idx], ys[idx])
         fz = np.interp(sv, s, z)
         lo, hi = np.interp(sv, bs, blo) - _SNAP_M, np.interp(sv, bs, bhi) + _SNAP_M
-        lev = fz + bank * np.maximum(0.0, np.maximum(nv - hi, lo - nv))
-        on_band = (nv >= lo) & (nv <= hi)
-        road, kept = _vertex_kinds(pm, law, near, frame)
+        def in_band(xy) -> bool:
+            sq, nq = frame.project_signed(np.array([xy[0]]), np.array([xy[1]]))
+            return bool(np.interp(sq[0], bs, blo) - _SNAP_M <= nq[0]
+                        <= np.interp(sq[0], bs, bhi) + _SNAP_M)
+
+        corridor, kept = _vertex_kinds(pm, law, near, frame, in_band)
+        on_band = ((nv >= lo) & (nv <= hi)) | corridor
+        lev = np.where(on_band, fz, fz + bank * np.maximum(0.0, np.maximum(nv - hi, lo - nv)))
         dem = np.array([math.inf if pm.vertices[v].dem_z is None else float(pm.vertices[v].dem_z)
                         for v in near])
-        take = np.array([v not in skip for v in near]) & ~kept & ~(road & ~on_band) \
+        take = np.array([v not in skip for v in near]) & ~kept \
             & (np.minimum(dem, lev) < dem - _UNDER_M)
         # the kerbs: every vertex near the cut it does not take, at the level
         # it stands at (module doc)
