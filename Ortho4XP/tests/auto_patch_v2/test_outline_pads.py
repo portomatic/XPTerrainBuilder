@@ -23,7 +23,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 from auto_patch_v2.model import outline_pad as ARM  # noqa: E402
 from auto_patch_v2.geom import cluster_outline as CO  # noqa: E402
 from auto_patch_v2.geom.outline_pads import (COVER, GroupOutline, OutlineArm,  # noqa: E402
-                                             is_addition, outline_polygon)
+                                             is_addition, keep_off_cells, outline_polygon)
 
 from test_v2padcluster import _Cl, _sq  # noqa: E402
 
@@ -250,10 +250,10 @@ def test_r3_an_addition_keeps_off_every_classified_airside_cell():
     never cut; a piece under the least area is dropped."""
     pads = [("building1", box(0, 0, 50, 30)), ("building2", box(60, 0, 120, 30))]
     taxi = [box(100, -50, 140, 80)]
-    got, dropped = ARM.keep_off_cells(pads, {"building2"}, taxi, K, 50.0)
+    got, dropped = keep_off_cells(pads, {"building2"}, taxi, K, 50.0)
     assert got[0] == pads[0]
     assert got[1][0] == "building2" and got[1][1].distance(taxi[0]) >= K - 1e-6
-    got, dropped = ARM.keep_off_cells(pads, {"building2"}, [box(61, -50, 140, 80)], K, 50.0)
+    got, dropped = keep_off_cells(pads, {"building2"}, [box(61, -50, 140, 80)], K, 50.0)
     assert len(got) == 1 and dropped == 1
 
 

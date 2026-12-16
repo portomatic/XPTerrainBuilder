@@ -135,7 +135,7 @@ def test_a_pier_foot_on_an_apron_is_no_floor_contact():
 
 
 def test_the_floor_body_reads_the_outline_support():
-    """``group_floor.floor_body``: raised or carried over a storey, or a hanging line,
+    """``group_floor._floor_body``: raised or carried over a storey, or a hanging line,
     is no floor body (``outline_support.reader``, the link test's reading)."""
     from auto_patch_v2.airport import group_floor as _gf
     from auto_patch_v2.airport.outline_decks import _key
@@ -146,10 +146,10 @@ def test_the_floor_body_reads_the_outline_support():
                np.array([], dtype=keys.dtype))
     ap = SimpleNamespace(partition=SimpleNamespace(footprint=SimpleNamespace(
         outline=SimpleNamespace(support=support, grid=g))))
-    on = _gf.floor_body(ap, 3.0)
+    on = _gf._floor_body(ap, 3.0)
     got = on(np.array([0.5, 1.5, 2.5, 3.5]), np.full(4, 89.5))
     assert got.tolist() == [True, False, False, True]
-    assert _gf.floor_body(SimpleNamespace(), 3.0) is None
+    assert _gf._floor_body(SimpleNamespace(), 3.0) is None
 
 
 def test_held_pad_seats_first():

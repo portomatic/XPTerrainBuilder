@@ -379,7 +379,7 @@ def _seat_of(surf: _Surface, st: list, cs: list, door: "tuple | None", held: lis
     contact the stations may not reach; ``floor``: the y of its root level
     (``GroupRecord.root_y``; ``None``: its lowest station), the only
     stations rule 3b reads; ``body(e, n)``: the stations standing on a body
-    of the group's floor (``airport/group_floor.floor_body``; ``None``: every station)."""
+    of the group's floor (``airport/group_floor._floor_body``; ``None``: every station)."""
     held = sorted(held, key=lambda r: -r[1])
     if door is not None:
         return door[0], door[1], [(c, z) for z, c in held], door[2]

@@ -15,18 +15,18 @@ from . import object_floor as _of
 from . import terrain_shaped as _ts
 from .outline_support import reader
 
-__all__ = ["floor_body", "floor_reads", "floor_zeros"]
+__all__ = ["floor_reads"]
 
 
 def floor_reads(planar: _t.Any, airport: _t.Any, law: _t.Any) -> tuple:
-    """``(floor_zeros, floor_body)`` of ``airport``'s seated (non-excepted)
+    """``(_floor_zeros, _floor_body)`` of ``airport``'s seated (non-excepted)
     group records over ``planar``, the seat's ``floor_reads``."""
     from ..law.tables import storey_m
     seat = [r for r in getattr(airport, "group_records", None) or () if not r.excepted]
-    return floor_zeros(planar, seat), floor_body(airport, storey_m(law))
+    return _floor_zeros(planar, seat), _floor_body(airport, storey_m(law))
 
 
-def floor_zeros(planar: PlanarMap, recs: _t.Sequence[_t.Any]) -> dict[int, float]:
+def _floor_zeros(planar: _t.Any, recs: _t.Sequence[_t.Any]) -> dict[int, float]:
     """``gid -> F``: the zero the pack cut of an object floor was read from,
     ``E - offset``, of every group owning a row written whole at it (module
     doc, rule 1; a row cut between groups is its largest group's), the
@@ -48,7 +48,7 @@ def floor_zeros(planar: PlanarMap, recs: _t.Sequence[_t.Any]) -> dict[int, float
     return {g: max(c.items(), key=lambda kv: (kv[1], kv[0]))[0] for g, c in votes.items()}
 
 
-def floor_body(airport: _t.Any, storey: float) -> "_t.Callable | None":
+def _floor_body(airport: _t.Any, storey: float) -> "_t.Callable | None":
     """``f(e, n) -> bool`` per frame point: it stands on a body of the
     footprint view's outline that is neither a hanging line nor raised nor
     carried over ``storey`` (``airport/outline_support``, read as the link

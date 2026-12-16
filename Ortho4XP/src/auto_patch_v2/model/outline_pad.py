@@ -32,7 +32,7 @@ import typing as _t
 from collections import Counter
 
 __all__ = ["OUTLINE_PAD_KEY", "armed", "outline_arm", "group_outlines", "fronting",
-           "keep_off_cells", "cut_off", "keep_off_m", "apart_m"]
+           "keep_off_m", "apart_m"]
 
 #: the cell evidence key of an outline addition's pad cell
 OUTLINE_PAD_KEY = "outline_pad"
