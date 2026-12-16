@@ -129,23 +129,53 @@ def _floors(cut, pm, law, z0: _t.Mapping[int, float], levels,
     return out, rows
 
 
-def _vertex_kinds(pm, law, vids) -> tuple[np.ndarray, np.ndarray]:
-    """``(road, kept)`` per vertex of ``vids``: it stands on a road ribbon;
-    it stands on a face the cut never takes -- a pad (a riser strip
-    ``#strip`` is not a pad here: it is the ground between two levels) or a
-    structure that is not the cut's own (``deck_carve._untouched``)."""
+def _vertex_kinds(pm, law, vids, frame=None) -> tuple[np.ndarray, np.ndarray]:
+    """``(road, kept)`` per vertex of ``vids``: it stands on a road ribbon
+    and every ribbon it stands on runs with the path (``frame``; a road
+    crossing the cut is no way of the corridor: it keeps its ground and the
+    cut yields to it); it stands on a face the cut never takes -- a pad (a
+    riser strip ``#strip`` is not a pad here: it is the ground between two
+    levels), a structure, or a road ribbon crossing the path."""
     from ..law.tables import family, is_structure_role
     from ..model.planar import STRIP_SUFFIX
     roads = set(family(law, "road_cross_section").roles)
     road, kept = np.zeros(len(vids), bool), np.zeros(len(vids), bool)
+    runs: dict[int, bool] = {}
     for k, v in enumerate(vids):
-        fs = [pm.faces[f] for f in pm.vertices[v].incident_faces if f in pm.faces]
-        road[k] = any(f.role in roads for f in fs)
-        kept[k] = any((f.role == "building" and not str(f.ref).endswith(STRIP_SUFFIX))
-                      or (f.role in law.tables.precedence.roles
-                          and is_structure_role(law, f.role))
-                      for f in fs)
+        fs = [(f, pm.faces[f]) for f in pm.vertices[v].incident_faces if f in pm.faces]
+        rs = [(i, f) for i, f in fs if f.role in roads]
+        road[k] = bool(rs)
+        cross = frame is not None and not all(
+            runs.setdefault(i, _runs_with(pm, f, frame)) for i, f in rs)
+        kept[k] = cross or any((f.role == "building" and not str(f.ref).endswith(STRIP_SUFFIX))
+                               or (f.role in law.tables.precedence.roles
+                                   and is_structure_role(law, f.role))
+                               for _i, f in fs)
     return road, kept
+
+
+def _runs_with(pm, f, frame) -> bool:
+    """Whether road ribbon ``f`` heads with the path where it stands (its
+    long side within ``planar/station_cut``'s parallel test of the path's
+    tangent there)."""
+    from shapely.geometry import Polygon
+    from ..planar.station_cut import _PARALLEL_COS
+    xy = [pm.vertices[v].xy for v in pm.ring_vertices(f.ring)]
+    if len(xy) < 3:
+        return True
+    box = Polygon(xy).minimum_rotated_rectangle
+    c = list(getattr(box, "exterior", box).coords)
+    if len(c) < 4:
+        return True
+    e = [(c[i + 1][0] - c[i][0], c[i + 1][1] - c[i][1]) for i in range(2)]
+    dx, dy = max(e, key=lambda q: math.hypot(*q))
+    n = math.hypot(dx, dy)
+    if n < 1e-6:
+        return True
+    p = box.centroid
+    sv, _n = frame.project_signed(np.array([p.x]), np.array([p.y]))
+    _xy, (ux, uy) = frame.at(float(sv[0]))
+    return abs(dx * ux + dy * uy) / n >= _PARALLEL_COS
 
 
 def _kerbs(pm, pts: _t.Mapping[int, float]):
@@ -224,7 +254,7 @@ def station_cut_levels(pm, law, cs, levels: _t.Mapping[int, float],
         lo, hi = np.interp(sv, bs, blo) - _SNAP_M, np.interp(sv, bs, bhi) + _SNAP_M
         lev = fz + bank * np.maximum(0.0, np.maximum(nv - hi, lo - nv))
         on_band = (nv >= lo) & (nv <= hi)
-        road, kept = _vertex_kinds(pm, law, near)
+        road, kept = _vertex_kinds(pm, law, near, frame)
         dem = np.array([math.inf if pm.vertices[v].dem_z is None else float(pm.vertices[v].dem_z)
                         for v in near])
         take = np.array([v not in skip for v in near]) & ~kept & ~(road & ~on_band) \
