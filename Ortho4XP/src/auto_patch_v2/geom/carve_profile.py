@@ -105,13 +105,28 @@ def merged(gap: float, za: float, zb: float, peak: float, cap: float) -> bool:
     return gap < up + down
 
 
+def _rise(s: np.ndarray, cap) -> np.ndarray:
+    """The most the floor may climb from station 0 to each station of ``s``
+    at ``cap`` -- one grade, or one per station (owner RULINGS 2026-12-16b
+    (4): the strictest law of the ways in the cut there; each segment takes
+    the stricter of its two ends)."""
+    c = np.broadcast_to(np.asarray(cap, dtype=np.float64), s.shape)
+    seg = np.minimum(c[:-1], c[1:]) * np.diff(s)
+    return np.concatenate(([0.0], np.cumsum(seg)))
+
+
 def _design(s: np.ndarray, stretches: _t.Sequence[tuple[float, float, float]],
-            cap: float, r: "np.ndarray | None" = None) -> tuple[np.ndarray, np.ndarray]:
+            cap, r: "np.ndarray | None" = None) -> tuple[np.ndarray, np.ndarray]:
     """``(design, inside)``: each deck's floor over its stretch; between two
     stretches straight at full depth where they are one cut (:func:`merged`
     over the ground ``r``), else each ramping out at ``cap``; ``cap``
-    outward past the outermost; ``inside`` marks the stations under a deck."""
+    outward past the outermost; ``inside`` marks the stations under a deck.
+    ``cap``: one grade, or one per station (:func:`_rise`)."""
     st = sorted(stretches)
+    c = _rise(s, cap)
+
+    def at(x: float) -> float:
+        return float(np.interp(x, s, c))
     d = np.full(len(s), np.inf)
     inside = np.zeros(len(s), dtype=bool)
     for s0, s1, zf in st:
@@ -123,25 +138,26 @@ def _design(s: np.ndarray, stretches: _t.Sequence[tuple[float, float, float]],
             continue
         m = (s > a1) & (s < b0)
         peak = float(np.max(r[m])) if r is not None and m.any() else -np.inf
-        if merged(b0 - a1, za, zb, peak, cap):
+        if merged(b0 - a1, za, zb, peak, (at(b0) - at(a1)) / (b0 - a1)):
             d[m] = np.minimum(d[m], za + (zb - za) * (s[m] - a1) / (b0 - a1))
         else:
-            d[m] = np.minimum(d[m], np.minimum(za + cap * (s[m] - a1), zb + cap * (b0 - s[m])))
+            d[m] = np.minimum(d[m], np.minimum(za + c[m] - at(a1), zb + at(b0) - c[m]))
     lo, hi = st[0], st[-1]
     m = s < lo[0]
-    d[m] = np.minimum(d[m], lo[2] + cap * (lo[0] - s[m]))
+    d[m] = np.minimum(d[m], lo[2] + at(lo[0]) - c[m])
     m = s > hi[1]
-    d[m] = np.minimum(d[m], hi[2] + cap * (s[m] - hi[1]))
+    d[m] = np.minimum(d[m], hi[2] + c[m] - at(hi[1]))
     return d, inside
 
 
 def floor_profile(s: _t.Sequence[float], terrain: _t.Sequence[float],
-                  stretches: _t.Sequence[tuple[float, float, float]], cap: float,
+                  stretches: _t.Sequence[tuple[float, float, float]], cap,
                   rate: float, fill_tol: float = 0.3) -> np.ndarray:
     """The floor at stations ``s`` (module doc).  ``terrain``: the ground
     along the path there; ``stretches``: ``(s0, s1, floor)`` under each
-    deck; ``cap``: the grade cap; ``rate``: the vertical curve's grade
-    change per metre."""
+    deck; ``cap``: the grade cap, one or one per station (a cut whose ways
+    change along it, RULINGS 2026-12-16b (4)); ``rate``: the vertical
+    curve's grade change per metre."""
     s = np.asarray(s, dtype=np.float64)
     r = np.asarray(terrain, dtype=np.float64)
     if len(s) < 2 or not stretches:
@@ -155,7 +171,9 @@ def floor_profile(s: _t.Sequence[float], terrain: _t.Sequence[float],
     lower = np.where(inside, design, -np.inf)
     try:
         from O4_Road_Grade import _smooth_grade_changes
-        got = _smooth_grade_changes(s, target, cap, rate, lower=lower, upper=upper)
+        c = np.broadcast_to(np.asarray(cap, dtype=np.float64), s.shape)
+        got = _smooth_grade_changes(s, target, np.minimum(c[:-1], c[1:]), rate,
+                                    lower=lower, upper=upper)
     except Exception:          # noqa: BLE001 -- the LP refines; the capped target stands
         got = None
     return np.minimum(target, upper) if got is None else np.minimum(got, upper)
