@@ -86,3 +86,8 @@ def test_the_skirt_aware_seat_credits_a_foundation_and_refuses_a_float(tmp_path)
     assert rep["regions"]["in-core"]["drawn_pct"] == 75.0 and rep["misses"] == 1
     msl = DA.seat_layer(root, rows, ground, ground, {}, kinds=("OBJECT_MSL",))
     assert msl["regions"]["in-core"]["n"] == 3
+    # a region's "in core" population leaves out a row off every core
+    rows.append(DsfPlacement(flush, LON0 + 300.0 / KX, LAT0, 0.0, 340.0, "OBJECT_MSL"))
+    every = {"all": lambda lat, lon: True}
+    assert DA.seat_layer(root, rows, ground, ground, every)["regions"]["all"]["n"] == 5
+    assert DA.seat_layer(root, rows, ground, ground, every, core_only=True)["regions"]["all"]["n"] == 4

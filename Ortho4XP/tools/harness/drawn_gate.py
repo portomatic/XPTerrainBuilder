@@ -610,7 +610,10 @@ def _authored_seat(args, root, patch, sampler):
         rows = pack_placements(root, os.path.join(os.path.dirname(patch), "authored_seat"))
     except Exception as exc:                      # the gate reports, never dies here
         return {"verdict": "NOT MEASURED", "why": f"{type(exc).__name__}: {exc}"}
-    return seat_layer(root, rows, z, z, regions)
+    # the bar's populations are "in core"; off-core rows stand on the pack's
+    # missing base terrain (msfs-authored-ground addendum) and are not ours
+    return {"in core": seat_layer(root, rows, z, z, regions, core_only=True),
+            "whole": seat_layer(root, rows, z, z, regions)}
 
 
 def parse_site(text):

@@ -155,13 +155,17 @@ def _skirt_ok(d: np.ndarray, y0: float, bar_m: float) -> bool:
 def seat_layer(pack_root: str, placements: _t.Sequence, drawn_z: _t.Callable,
                base_z: _t.Callable, regions: _t.Mapping[str, _t.Callable[[float, float], bool]],
                bar_m: float = BAR_M, top: int = 25,
-               kinds: _t.Collection[str] = ("OBJECT_MSL", "OBJECT")) -> dict | None:
+               kinds: _t.Collection[str] = ("OBJECT_MSL", "OBJECT"),
+               core_only: bool = False) -> dict | None:
     """THE SKIRT-AWARE SEAT (module docstring) of the pack's ``placements``:
     per region (``"in-core"`` -- the anchor in an authored core -- and each
     of ``regions``, ``name -> pred(lat, lon)``), the seated share on the
     drawn ground ``drawn_z(lon[], lat[])`` and on the authored model over
     ``base_z(lon[], lat[])``, and the drawn misses; ``kinds`` the DSF
-    rows measured (``OBJECT_MSL`` alone is the spec prototype's population)."""
+    rows measured (``OBJECT_MSL`` alone is the spec prototype's population);
+    ``core_only`` counts a region's rows only where the anchor is in a core
+    (the bar's "in core" populations; off-core rows stand on the pack's
+    missing base terrain and are reported apart)."""
     from auto_patch_v2.airport import authored_ground as AG
     from auto_patch_v2.airport.obj8 import resolve_resource
     ground = AG.read(AG.path_in(pack_root)) if AG.pack_has_ground(pack_root) else None
@@ -201,7 +205,8 @@ def seat_layer(pack_root: str, placements: _t.Sequence, drawn_z: _t.Callable,
         foot = (float(p.elevation) if msl else float(zd[0])) + y0
         sd, sa = _skirt_ok(zd[1:] - foot, y0, bar_m), _skirt_ok(za[1:] - foot_a, y0, bar_m)
         hit = [n for n in names
-               if (bool(core[0]) if n == "in-core" else regions[n](p.lat, p.lon))]
+               if (bool(core[0]) if n == "in-core"
+                   else regions[n](p.lat, p.lon) and (bool(core[0]) or not core_only))]
         for n in hit:
             seated[n]["drawn"].append(sd)
             seated[n]["authored"].append(sa)
