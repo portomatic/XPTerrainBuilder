@@ -354,6 +354,69 @@ def _deck_paths(db, decks, airport, law, lines=None, tree=None, main=None) -> De
     return DeckCarve(tuple(evidence), direction, (cp,))
 
 
+def _group_spans(airport, law) -> tuple[list, "_t.Callable | None"]:
+    """THE GROUP'S ROAD SPANS OVER A CUT (owner D1 2026-12-16T15:33Z: "a road
+    deck that needs clearance", spec lgav-cut-architecture 3.4): every 12-15e
+    span (``classify/pad_span_cut``) under an underside map, as a stretch
+    pseudo-deck ``span:<k>`` -- a path passing under it is chained past it
+    and floors there at the underside less its clearance; spans never seed a
+    path nor set its width -- and ``under(x, y)``: the lowest underside over
+    the point, ``z0 + low`` of a map cell with the deck's slab over it
+    (``[deck_gen] thickness_m``), ``z0`` its group's pre-solve zero
+    (``GroupRecord.z0_est``, the group most of the map's parts are in)."""
+    import math
+    from collections import Counter
+
+    from ..classify.pad_span_cut import span_footprints
+    maps = getattr(airport, "undersides", None) or {}
+    fps = span_footprints(airport, law) if maps else []
+    recs = getattr(airport, "group_records", None) or ()
+    gid_of = {p: r.gid for r in recs for p in r.pids}
+    z0_of = {r.gid: r.z0_est for r in recs}
+    pids_of = {str(c.id): tuple(getattr(c, "pids", ()) or ())
+               for c in getattr(airport, "clusters", None) or ()}
+    slab = float(law.tables.structures.deck_gen.thickness_m)
+    reach = unary_union(fps) if fps else None
+    cand = []
+    for m in maps.values():
+        g = m.layers
+        box = Polygon.from_bounds(g.e0, g.n0, g.e0 + g.step * g.low.shape[1],
+                                  g.n0 + g.step * g.low.shape[0])
+        votes = Counter(gid_of[p] for u in str(m.unit).split("+") for p in pids_of.get(u, ())
+                        if p in gid_of)
+        z0 = z0_of[votes.most_common(1)[0][0]] if votes else None
+        if reach is not None and z0 is not None and box.intersects(reach):
+            cand.append((box, g, float(z0)))
+    spans = [_RoadSpan(f"span:{k}", tuple(f.exterior.coords)[:-1]) for k, f in enumerate(fps)
+             if f.geom_type == "Polygon" and any(b.intersects(f) for b, _g, _z in cand)]
+
+    def under(x: float, y: float) -> "float | None":
+        best = None
+        for _b, g, z0 in cand:
+            j, i = int(math.floor((x - g.e0) / g.step)), int(math.floor((y - g.n0) / g.step))
+            if 0 <= i < g.low.shape[0] and 0 <= j < g.low.shape[1]:
+                low, top = float(g.low[i, j]), float(g.top[i, j])
+                if math.isfinite(low) and math.isfinite(top) and top - low >= slab:
+                    best = z0 + low if best is None else min(best, z0 + low)
+        return best
+    return spans, (under if spans else None)
+
+
+def _with_ceilings(p: CarvePath, under) -> CarvePath:
+    """``p`` with the underside over each of its span stretches (its lowest
+    read every :data:`STEP_M` along it; :func:`_group_spans`)."""
+    frame, out = PathFrame(p.coords), []
+    for a, b, oid in p.stretches:
+        if not oid.startswith("span:"):
+            continue
+        n = max(2, int((b - a) / STEP_M) + 1)
+        zs = [z for k in range(n) if (z := under(*frame.at(a + (b - a) * k / (n - 1))[0]))
+              is not None]
+        if zs:
+            out.append((oid, round(min(zs), 3)))
+    return _dc.replace(p, ceilings=tuple(out)) if out else p
+
+
 def _cut_groups(gen, carves) -> list[list]:
     """The generated decks that may be ONE cut (owner 2026-11-20T00:33Z):
     each runs under the other's path -- stage 2 decides whether they merge
@@ -761,12 +824,14 @@ def deck_carve(classification, decks, airport, law, tunnels=()
     if not gen or classification is None or getattr(airport, "dem", None) is None:
         return classification, tuple(decks), []
     lines, tree = _road_lines(airport)
-    carves = {d.object_id: _deck_paths(d, gen, airport, law, lines, tree) for d in gen}
+    spans, under = _group_spans(airport, law)
+    carves = {d.object_id: _deck_paths(d, [*gen, *spans], airport, law, lines, tree)
+              for d in gen}
     by_id = {d.object_id: d for d in gen}
     notes: list[str] = []
     mains = _shared_mains(gen, carves, law)
     for oid, main in mains.items():
-        got = _deck_paths(by_id[oid], gen, airport, law, lines, tree, main)
+        got = _deck_paths(by_id[oid], [*gen, *spans], airport, law, lines, tree, main)
         if any(o == oid for p in got.paths for _a, _b, o in p.stretches):
             carves[oid] = got
             notes.append(f"{oid}: one cut with its neighbours -- along their most senior "
@@ -774,7 +839,7 @@ def deck_carve(classification, decks, airport, law, tunnels=()
     road = _road_stretch_decks(gen, carves, airport, law)
     if road:
         # every path read again with the road decks over its cut as stretches
-        with_road = [*gen, *road]
+        with_road = [*gen, *road, *spans]
         for d in gen:
             main = mains.get(d.object_id)
             got = _deck_paths(d, with_road, airport, law, lines, tree, main)
@@ -783,6 +848,9 @@ def deck_carve(classification, decks, airport, law, tunnels=()
                 carves[d.object_id] = got
         notes.append(f"{len(road)} generated road deck(s) over a deck's cut: cut like it, the "
                      f"floor level under them (owner 2026-11-20T15:20Z)")
+    if under is not None:
+        carves = {oid: _dc.replace(dc, paths=tuple(_with_ceilings(p, under) for p in dc.paths))
+                  for oid, dc in carves.items()}
     past = bank_past_m(law)
     regions: list[tuple[str, str, _t.Any]] = []
     for d in gen:

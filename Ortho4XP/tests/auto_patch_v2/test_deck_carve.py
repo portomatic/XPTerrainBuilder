@@ -145,6 +145,28 @@ def test_a_held_lower_level_on_the_path_ends_the_cut_at_its_level():
     assert lv[0]["ref"] == "b1/p1" and lv[0]["level"] == 166.0
 
 
+def test_a_group_road_span_over_the_path_floors_it_at_its_underside_less_clearance():
+    """Spec lgav-cut-architecture 3.4 (owner D1 2026-12-16T15:33Z): a span
+    stretch with a read underside is a stretch at ``underside - clearance``
+    on the path's own grade; one with no underside read is no stretch."""
+    import dataclasses as dc
+
+    from auto_patch_v2.constraints.deck_carve import _profiles
+    from auto_patch_v2.law import Law
+    from auto_patch_v2.planar.deck_carve import _with_ceilings
+    law = Law.load()
+    d = _deck()
+    p = d.carve.paths[0]
+    p = dc.replace(p, stretches=(*p.stretches, (295.0, 305.0, "span:0"), (380.0, 390.0, "span:1")))
+    p = _with_ceilings(p, lambda x, y: 168.5 if 90.0 <= x <= 110.0 else None)
+    assert p.ceilings == (("span:0", 168.5),)
+    d = dc.replace(d, carve=dc.replace(d.carve, paths=(p,)))
+    (_p, _f, s, z, _b), = _profiles([d], {"o4gen_t": _Top()}, law)[0]
+    x = s - 200.0
+    assert np.allclose(z[(x >= 95.0) & (x <= 105.0)], 168.5 - 5.0, atol=0.01)
+    assert np.abs(np.diff(z) / np.diff(s)).max() <= CAP + 1e-6
+
+
 def test_a_path_follows_its_mapped_road_and_runs_straight_on_past_its_end():
     from auto_patch_v2.planar.deck_carve import _extended, _road_lines
     from shapely.geometry import LineString

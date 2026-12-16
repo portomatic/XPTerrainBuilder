@@ -57,6 +57,10 @@ class CarvePath:
     #: ``(lo, hi)``: what the floor must at least carry -- every road under
     #: the deck with its shoulders, as signed offsets
     need: tuple[float, float] = ()
+    #: ``(span id, underside)``: a group's road span over the path (RULINGS
+    #: 2026-12-15e; owner D1 2026-12-16T15:33Z): its stretch's floor is the
+    #: underside less the clearance (``planar/deck_carve._group_spans``)
+    ceilings: tuple[tuple[str, float], ...] = ()
 
 
 @_dc.dataclass(frozen=True)

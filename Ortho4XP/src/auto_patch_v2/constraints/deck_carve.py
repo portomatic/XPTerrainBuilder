@@ -255,6 +255,13 @@ def _profiles(decks, tops, law, levels=()) -> tuple[list, dict]:
             s, r = _path_stations(p)
             lv = _level_runs(p, levels) if levels else []
             st += [(a, b, z) for a, b, z, _r in lv]
+            # a group's road span over the path: its underside less the
+            # clearance, never over the survey there (spec 3.4, owner D1)
+            ceil = dict(p.ceilings)
+            cl = [(a, b, min([ceil[o] - p.clearance_m]
+                             + [float(z) for sk, z in zip(s, r, strict=True) if a <= sk <= b]), o)
+                  for a, b, o in p.stretches if o in ceil]
+            st += [(a, b, z) for a, b, z, _o in cl]
             z = floor_profile(s, r, st, p.cap * _CAP_SHARE, p.rate)
             band = _floor_band(p, tops.get(d.object_id), floors.get(d.object_id), law)
             ra, rb = ramp_lengths(s, z, r, st)
@@ -271,6 +278,9 @@ def _profiles(decks, tops, law, levels=()) -> tuple[list, dict]:
                                   "stretches": stretches,
                                   "levels": [{"ref": r_, "s": [round(a, 1), round(b, 1)],
                                               "level": round(z_, 3)} for a, b, z_, r_ in lv],
+                                  "spans": [{"span": o, "s": [round(a, 1), round(b, 1)],
+                                             "underside": ceil[o], "floor": round(z_, 3)}
+                                            for a, b, z_, o in cl],
                                   "ramp_m": [None if math.isinf(ra) else round(ra, 1),
                                              None if math.isinf(rb) else round(rb, 1)],
                                   "max_grade": round(float(g.max()) if len(g) else 0.0, 4)})
