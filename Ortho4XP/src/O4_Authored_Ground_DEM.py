@@ -27,7 +27,7 @@ import numpy as np
 
 import O4_UI_Utils as UI
 
-__all__ = ["overlay_authored_ground", "tile_grounds", "apply_to_dem"]
+__all__ = ["overlay_authored_ground"]
 
 
 def tile_grounds(tile: _t.Any, xplane_root: str | None = None) -> list:

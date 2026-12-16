@@ -53,8 +53,8 @@ import numpy as np
 
 from ..geom.authored_ground import Feature, compose
 
-__all__ = ["FILENAME", "SCHEMA", "Feature", "Ground", "read", "path_in",
-           "pack_has_ground", "digest", "compose", "log_line"]
+__all__ = ["FILENAME", "SCHEMA", "read", "path_in", "pack_has_ground", "digest",
+           "log_line"]
 
 #: the file a pack ships its authored ground in, at its root
 FILENAME = "msfs_terrain.geojson"

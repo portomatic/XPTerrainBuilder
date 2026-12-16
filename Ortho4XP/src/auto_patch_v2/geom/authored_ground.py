@@ -17,7 +17,7 @@ import typing as _t
 
 import numpy as np
 
-__all__ = ["Feature", "Metric", "compose"]
+__all__ = ["Feature", "compose"]
 
 #: metres per degree of latitude (local metric plane; the blend needs no
 #: geodesy finer than this over an airport)
