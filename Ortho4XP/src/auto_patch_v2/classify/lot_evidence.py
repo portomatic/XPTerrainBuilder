@@ -102,6 +102,11 @@ def class_gap_pieces(cells: list, airport, ev, rules: Rules) -> dict[str, int]:
         role, why = unclassified_groundside_role(
             face, rules, road_reached=road_m > 0.0, lot_evidence=witness, shape=False)
         why.pop(DEFAULT_ROAD_KEY, None)
+        # the mint's §59 (2) verdict stands: ``road_evidence`` is the road
+        # BY EVIDENCE an apron-touching piece was minted on, never the
+        # classifier's "a road reaches it" (which read 0.0 over it)
+        if "road_evidence" in c.evidence:
+            why.pop("road_evidence", None)
         cells[i] = _dc.replace(c, role=role, evidence={**c.evidence, **why})
         stats["gap_pieces_lot" if role == LOT_ROLE else "gap_pieces_default_road"] += 1
     return stats
