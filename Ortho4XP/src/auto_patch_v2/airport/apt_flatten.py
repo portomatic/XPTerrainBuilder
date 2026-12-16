@@ -144,7 +144,7 @@ def _cut(data: bytes, icao: str, regions) -> tuple[bytes, list, list]:
 
 def cut_airport_block(data: bytes, icao: str, regions) -> "list[str] | None":
     """``icao``'s block of the apt.dat bytes ``data`` with every region
-    cut out (what :func:`write_regions` writes; ``deck_line_phase`` reads
+    cut out (what :func:`write_regions` writes; ``deck_line_art.GroundEnds`` reads
     the ground's runs from it), ``None`` when the block or the regions
     are missing."""
     got = _cut_lines(data, icao, regions, block_only=True)

@@ -10,7 +10,7 @@ The deck is two objects at one anchor (#2442):
 * the TOP (:func:`top_obj8_text`): every up-facing face -- the slab's
   top, flagged ``ATTR_hard_deck concrete`` (aircraft roll on it and
   ``airport/obj8.ObjGeometry.hard_deck`` reads it as the deck), and the
-  kerbs' tops -- in ONE texture, the deck's baked top (``deck_bake``:
+  kerbs' tops -- in ONE texture, the deck's baked top (``deck_objects``:
   pavement, the author's pages, every line and mark), and each
   :class:`DeckLight` as a ``LIGHT_NAMED`` a few cm above it;
 * the BODY (:func:`deck_obj8_text` ``with_top=False``): the fascia, the
@@ -509,7 +509,7 @@ def top_obj8_text(ring: Polygon, top_y: _t.Callable[[float, float], float], *,
     ``ring`` (``ATTR_hard_deck surface`` up to ``near_lod_m``, then not
     hard) and the tops of the ``kerbs`` (``deck_structure.Part``), in ONE
     ``texture`` -- the deck's baked top, ``uv(x, z)`` its plan mapping
-    (``deck_bake.Canvas.uv``) -- with the named ``lights``.  ``material``:
+    (``deck_texture.Canvas.uv``) -- with the named ``lights``.  ``material``:
     the header rows after ``TEXTURE``.  The body (:func:`deck_obj8_text`
     ``with_top=False``) draws nothing over these faces."""
     if ring.is_empty or not ring.is_valid or ring.area <= 0:
@@ -537,7 +537,7 @@ def _mesh_tris(m: _Mesh) -> list:
 
 def strip_tris(st: DeckStrip) -> list:
     """The band :class:`DeckStrip` ``st`` lays, as textured triangles
-    ``(x, z, u, v)`` (the bake's input, ``deck_bake.Canvas.mesh``)."""
+    ``(x, z, u, v)`` (the bake's input, ``deck_texture.Canvas.mesh``)."""
     m = _Mesh()
     _strip(m, st, lambda x, z: 0.0)
     return _mesh_tris(m)

@@ -8,13 +8,13 @@ lights all run along the taxiway, #2141 (1)); then:
 
 * the TOP (``deck_obj8.top_obj8_text``): every up-facing face -- the
   slab's top (the hard deck) and the kerbs' tops -- in ONE texture, the
-  deck's paint baked top down in its plan frame (``deck_top`` /
-  ``deck_bake``, #2442, as msfs2xp's decal decks): X-Plane's page for the
+  deck's paint baked top down in its plan frame (:func:`_bake_top` on
+  ``deck_texture``'s canvas, #2442, as msfs2xp's decal decks): X-Plane's page for the
   pavement it carries (``deck_pavement``, ``deck_skin``), the pack
   author's pages at both ends (``deck_author_art``), every dropped apt.dat
   line, the route's centreline and the author's lines in X-Plane's own
   line art phased by the ground beside the deck (``deck_line_art``,
-  ``deck_line_phase``), the expansion joints and the runway's marks
+  phased by the ground), the expansion joints and the runway's marks
   (``deck_runway_marks``) -- and the named lights (``deck_paint``);
 * the BODY (``deck_obj8.deck_obj8_text`` ``with_top=False``): the slab's
   sides and underside, the edge beam, beams, kerbs' sides and piers
@@ -27,7 +27,28 @@ atlas (``deck_texture``) and the stripes of ``deck_paint``.  Nothing here
 names an airport.
 
 Build-time impact: the object stage only -- shapely on a handful of
-rings and one baked texture per deck (``deck_bake``).
+rings and one baked texture per deck (``deck_texture``'s canvas).
+
+WHAT THE TOP SHOWS, IN DRAW ORDER (:func:`_bake_top`):
+
+1. the SLAB: X-Plane's page for the pavement the deck carries
+   (``deck_skin.PageArt``), repeated in plan exactly as the slab's own UVs
+   repeated it (``u`` from the route's centreline, ``v`` along it) -- else
+   the generated atlas's concrete (``deck_texture``);
+2. the pack AUTHOR'S PAGES at both ends (``deck_author_art``, #2183 (2)),
+   in X-Plane's draw order, each over the whole top at its ``SCALE``;
+3. the PAINT: the expansion joints, each dropped apt.dat ``120`` line and
+   the route's centreline (``deck_route_paint``) and the author's
+   painted lines, in X-Plane's own line art (``deck_line_art``, any
+   texture) -- every line's layer 0 (a ``_b`` line's black border) before
+   any layer 1, so a border never crosses another line's colour -- phased
+   by the ground beside the deck (``deck_line_art.phase``); where the install
+   has no line art, ``deck_paint``'s stripes;
+4. the RUNWAY MARKS of a deck over a runway (``deck_runway_marks``).
+
+Grime and wear are the pages' own (the slab page's dirt, the author's
+tire-mark pages, the line art's wear); nothing here adds any.  Nothing
+here names an airport.
 """
 from __future__ import annotations
 
@@ -39,9 +60,19 @@ from shapely.geometry import LineString, MultiPoint, Point, Polygon
 from shapely.ops import transform
 
 from . import deck_paint as _paint
-from .deck_obj8 import DeckFrame, DeckLight, DeckSkin, deck_obj8_text, top_obj8_text
+from . import deck_texture as _tex
+from .deck_line_art import LinePage, phase
+from .deck_obj8 import (
+    DeckFrame,
+    DeckLight,
+    DeckSkin,
+    DeckStrip,
+    decal_tris,
+    deck_obj8_text,
+    strip_tris,
+    top_obj8_text,
+)
 from .deck_structure import Part
-from .deck_top import LinePiece
 
 __all__ = ["install_art", "deck_objects", "ring_polygon", "Authored"]
 
@@ -145,7 +176,7 @@ class _Art(_t.NamedTuple):
     install file) filled as art is linked, ``marks(page) -> marking atlas
     | None`` (cached: a runway page's marking art), ``files`` (pack path
     -> bytes) filled with each deck's baked top, and ``tex`` the decoded
-    textures (``deck_bake.Textures``, read once per write)."""
+    textures (``deck_texture.Textures``, read once per write)."""
 
     slab: _t.Callable[[str], _t.Any]
     lines: dict
@@ -161,7 +192,6 @@ def install_art(g, root: "str | None", resolve) -> _Art:
     from . import deck_line_art as _lines
     from . import deck_runway_marks as _marks
     from . import deck_skin as _skin
-    from .deck_bake import Textures
     resolve = _skin.laminar_first(resolve) if root else resolve
     cache: dict = {}
     mcache: dict = {}
@@ -180,7 +210,7 @@ def install_art(g, root: "str | None", resolve) -> _Art:
             mcache[page] = _marks.read_atlas(pol)
         return mcache[page]
     return _Art(slab, _lines.line_pages(str(g.line_lib), root, resolve) if root else {}, {},
-                marks, {}, Textures())
+                marks, {}, _tex.Textures())
 
 
 def _link(art: _Art, path: str) -> str:
@@ -193,9 +223,9 @@ def _link(art: _Art, path: str) -> str:
     return name
 
 
-def _pieces(dropped, R: Polygon, frame: DeckFrame, ground=None) -> list[LinePiece]:
+def _pieces(dropped, R: Polygon, frame: DeckFrame, ground=None) -> list[_LinePiece]:
     """The dropped apt.dat ``120`` pieces on the deck, in its frame, to
-    its very edge, each with what phases its art (``deck_line_phase``):
+    its very edge, each with what phases its art (``deck_line_art.phase``):
     the ground run ending at its entry and the one starting at its exit
     (``ground``: ``GroundEnds``; ``None`` -- the art from zero)."""
     out = []
@@ -209,7 +239,7 @@ def _pieces(dropped, R: Polygon, frame: DeckFrame, ground=None) -> list[LinePiec
         for piece in getattr(g, "geoms", [g]):
             if not piece.is_empty and piece.geom_type == "LineString" and piece.length >= 0.2:
                 s0 = full.project(Point(piece.coords[0]))
-                out.append(LinePiece(piece, int(d.line or 0), s0, full.length, before, bound))
+                out.append(_LinePiece(piece, int(d.line or 0), s0, full.length, before, bound))
     return out
 
 
@@ -258,13 +288,13 @@ class Authored(_t.NamedTuple):
     lines: tuple = ()
 
 
-def _author_lines(lines, R: Polygon, frame: DeckFrame) -> list[LinePiece]:
+def _author_lines(lines, R: Polygon, frame: DeckFrame) -> list[_LinePiece]:
     """The author's painted lines on the deck, each in its own page
     (#2183 (3)); their art from zero at the piece's start."""
     out = []
     for page, pts in lines:
         g = LineString([frame.to_local(lo, la) for lo, la in pts]).intersection(R)
-        out += [LinePiece(q, 0, page=page) for q in getattr(g, "geoms", [g])
+        out += [_LinePiece(q, 0, page=page) for q in getattr(g, "geoms", [g])
                 if not q.is_empty and q.geom_type == "LineString" and q.length >= 0.2]
     return out
 
@@ -335,12 +365,10 @@ def deck_objects(rec: _t.Mapping, dropped, art: _Art, g, *, surface_code: "int |
     carries, ``runway`` the row-100 runway under it
     (``apt_dat.AptRunway``) or ``None``, ``authored`` the pack author's
     art on it (:class:`Authored`), ``ground`` the ground's runs after the
-    cut (``deck_line_phase.GroundEnds``) or ``None``."""
+    cut (``deck_line_art.GroundEnds``) or ``None``."""
     import time
 
-    from .deck_bake import Textures
     from .deck_obj8 import surface_of
-    from .deck_top import bake_top
     frame = _deck_frame(rec, dropped)
     R = transform(lambda x, y, _z=None: frame.to_local(x, y), ring_polygon(rec["ring"]))
     # the slab and every marking on it read ONE drawn top (lane lcross20)
@@ -372,11 +400,11 @@ def deck_objects(rec: _t.Mapping, dropped, art: _Art, g, *, surface_code: "int |
     decals, atlas = _marks(runway, R, frame, art, stats)
     t0 = time.perf_counter()
     pieces = _pieces(dropped, R, frame, ground)
-    canvas, bst = bake_top(R, slab=pa, origin_x=origin_x, films=films,
+    canvas, bst = _bake_top(R, slab=pa, origin_x=origin_x, films=films,
                            lines=pieces + _author_lines(authored.lines, R, frame),
                            joints=_joints(R, ends, g), joint_m=float(g.joint_m),
                            line_pages=art.lines, marks=decals, mark_atlas=atlas,
-                           tex=art.tex if art.tex is not None else Textures())
+                           tex=art.tex if art.tex is not None else _tex.Textures())
     name = os.path.basename(rel)[:-4] + "_top.png"
     art.files[f"{GENERATED_DIR}/{name}"] = canvas.png()
     stats.update(bst)
@@ -393,3 +421,140 @@ def deck_objects(rec: _t.Mapping, dropped, art: _Art, g, *, surface_code: "int |
                            comments=comments, skin=skin, parts=parts, near_lod_m=near,
                            with_top=False))]
     return out, stats
+
+
+# -- WHAT THE TOP SHOWS, IN DRAW ORDER (#2442) -----------------------------
+class _LinePiece(_t.NamedTuple):
+    """A line to paint on the deck: ``line`` in the deck frame (a piece
+    of the dropped line inside the ring), its apt.dat ``line_type``, and
+    its phase inputs (``deck_line_art.phase``): ``s0`` metres from the
+    dropped line's start to this piece's, ``length_m`` the dropped line's
+    length, ``before_m`` the ground run ending at its entry (``None``:
+    none) and ``bound_out`` (a ground run starts at its exit).  ``page``
+    a line page of its own (an author's line), else the install's page
+    for ``line_type``."""
+
+    line: LineString
+    line_type: int
+    s0: float = 0.0
+    length_m: float = 0.0
+    before_m: "float | None" = None
+    bound_out: bool = False
+    page: LinePage | None = None
+
+
+def _phased(p: _LinePiece, scale_m: float, mirror: bool) -> tuple[float, float]:
+    """``(v0, scale)`` of piece ``p`` for art repeating every ``scale_m``."""
+    t0, sc = phase(p.length_m or p.line.length, scale_m, mirror, p.before_m, p.bound_out)
+    return t0 + p.s0 / sc, sc
+
+
+def _art_strips(p: _LinePiece, page: LinePage) -> list[tuple[int, str, DeckStrip]]:
+    """``(layer, texture, strip)`` of each layer of ``page`` along ``p``."""
+    v0, sc = _phased(p, page.scale_m[1], page.mirror)
+    out = []
+    for k, lay in enumerate(page.layers):
+        left, right = page.span_m(lay)
+        out.append((k, page.texture,
+                    DeckStrip(tuple(p.line.coords), left, right,
+                              (lay[0] / page.tex_width, lay[2] / page.tex_width),
+                              sc, page.mirror, v0)))
+    return out
+
+
+def _stripe_strips(p: _LinePiece, tex: _tex.Textures) -> list[tuple[int, str, DeckStrip]]:
+    """The fallback (no line art): ``deck_paint``'s stripes along ``p``."""
+    out = []
+    for k, (off, w, colour, dash) in enumerate(_paint.stripes_of(p.line_type)):
+        key = f"stripe:{colour}:{dash}"
+        px, period = _paint.stripe_pixels(colour, dash)
+        tex.put(key, px)
+        v0, sc = _phased(p, period, False)
+        out.append((0 if colour == "black" else 1 + k, key,
+                    DeckStrip(tuple(p.line.coords), off + w / 2.0, w / 2.0 - off,
+                              (0.5, 0.5), sc, False, v0)))
+    return out
+
+
+def _slab(cv: _tex.Canvas, slab, origin_x: float, tex: _tex.Textures, box) -> None:
+    """Layer 1 (module doc)."""
+    if slab is not None and cv.tile(tex.get(slab.albedo),
+                                    lambda X, Z: (X - origin_x) / slab.scale_m[0],
+                                    lambda X, Z: -Z / slab.scale_m[1]):
+        return
+    from .deck_texture import CONCRETE_UV
+    from .deck_texture import SIZE as _S
+    atlas = tex.get("generated:concrete")
+    if atlas is None:
+        import io
+
+        import numpy as np
+        from PIL import Image
+
+        from .deck_texture import deck_texture_png
+        with Image.open(io.BytesIO(deck_texture_png())) as im:
+            full = np.asarray(im.convert("RGBA"))
+        u0, v0, u1, v1 = CONCRETE_UV
+        atlas = full[round((1 - v1) * _S):round((1 - v0) * _S), round(u0 * _S):round(u1 * _S)]
+        tex.put("generated:concrete", atlas)
+    x0, z0, x1, z1 = box
+    cv.tile(atlas, lambda X, Z: (X - x0) / max(x1 - x0, 1e-9),
+            lambda X, Z: (Z - z0) / max(z1 - z0, 1e-9))
+
+
+def _bake_top(R: Polygon, *, slab, origin_x: float, films: _t.Sequence = (),
+             lines: _t.Sequence[_LinePiece] = (), joints: _t.Sequence = (), joint_m: float = 0.08,
+             line_pages: "dict[int, LinePage] | None" = None, marks: _t.Sequence = (),
+             mark_atlas=None,
+             tex: "_tex.Textures | None" = None) -> tuple[_tex.Canvas, dict]:
+    """The deck top ``R`` (deck frame) baked (module doc): ``slab`` its
+    ``PageArt`` (``None``: the atlas), ``origin_x`` the slab's ``u = 0``,
+    ``films`` the author's pages, ``lines`` the :class:`_LinePiece`\\ s,
+    ``joints`` the expansion joints (polylines) ``joint_m`` wide,
+    ``line_pages`` the install's line art by type (``{}``: the fallback
+    stripes), ``marks`` the runway marks (``DeckDecal``) on ``mark_atlas``
+    (``deck_runway_marks``).  Returns ``(canvas, stats)``."""
+    tex = tex or _tex.Textures()
+    box = R.bounds
+    texel = None
+    if slab is not None and (px := tex.get(slab.albedo)) is not None:
+        texel = slab.scale_m[0] / px.shape[1]
+    cv = _tex.Canvas(box, _tex.resolution(texel, max(box[2] - box[0], box[3] - box[1])))
+    stats = {"lines": 0, "unpainted": 0}
+    _slab(cv, slab, origin_x, tex, box)
+    for page in films:                                           # layer 2
+        cv.tile(tex.get(page.albedo), lambda X, Z, _w=page.scale_m[0]: X / _w,
+                lambda X, Z, _h=page.scale_m[1]: -Z / _h)
+    pages = line_pages or {}
+    strips: list[tuple[int, str, DeckStrip]] = []
+    black = next((p for t, p in sorted(pages.items()) if t > 50 and len(p.layers) > 1), None)
+    for j in joints:                                             # layer 3
+        piece = _LinePiece(LineString(j), 0)
+        if black is not None:
+            lay = black.layers[0]
+            strips.append((0, black.texture, DeckStrip(
+                tuple(j), joint_m / 2, joint_m / 2,
+                (lay[0] / black.tex_width, lay[2] / black.tex_width), black.scale_m[1])))
+        elif not pages:
+            px, _p = _paint.stripe_pixels("black", None)
+            tex.put("stripe:black:None", px)
+            strips.append((0, "stripe:black:None", DeckStrip(
+                tuple(piece.line.coords), joint_m / 2, joint_m / 2, (0.5, 0.5), 1.0)))
+    for p in lines:
+        page = p.page if p.page is not None else pages.get(p.line_type) if p.line_type else None
+        if page is not None:
+            strips += _art_strips(p, page)
+        elif not pages and _paint.stripes_of(p.line_type):
+            strips += _stripe_strips(p, tex)
+        else:
+            stats["unpainted"] += 1 if p.line_type else 0
+            continue
+        stats["lines"] += 1
+    for _k, key, st in sorted(strips, key=lambda t: t[0]):       # borders under colours
+        cv.mesh(tex.get(key), strip_tris(st))
+    for d in marks:                                              # layer 4
+        cv.mesh(mark_atlas, decal_tris(d))
+    stats["skipped"] = cv.skipped
+    stats["px"] = (cv.w, cv.h)
+    stats["m_per_px"] = cv.res
+    return cv, stats

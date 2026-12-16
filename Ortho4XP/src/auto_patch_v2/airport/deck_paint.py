@@ -83,7 +83,7 @@ def stripes_of(line_type: int) -> tuple[Stripe, ...]:
 def stripe_pixels(colour: str, dash: "tuple[float, float] | None"
                   ) -> "tuple[_t.Any, float]":
     """``(pixels, repeat m)``: one stripe as a texture the deck's bake
-    draws like X-Plane's own line art (``deck_bake``, #2442) -- a column
+    draws like X-Plane's own line art (``deck_objects``, #2442) -- a column
     of ``colour`` (``deck_texture.PAINT_RGB``), painted along the first
     ``on`` metres of each ``on + off`` repeat from ``v`` = 0 (the image's
     bottom row), solid for ``dash`` ``None``."""

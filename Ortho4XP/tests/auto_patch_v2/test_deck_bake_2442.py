@@ -1,7 +1,7 @@
 """Twins of #2442 (owner 2026-12-16T13:45Z): a generated deck's paint is
-baked into ONE texture on its top (``airport/deck_bake``, ``deck_top``),
+baked into ONE texture on its top (``airport/deck_objects._bake_top``),
 its lines continuing the ground's beside it -- position and dash phase
-(``deck_line_phase``) -- and every line page drawn, whatever its texture
+(``deck_line_art.phase``) -- and every line page drawn, whatever its texture
 (``deck_line_art``).  Headless: ``tmp_path``, synthetic art."""
 from __future__ import annotations
 
@@ -10,9 +10,8 @@ import math
 import numpy as np
 import pytest
 from auto_patch_v2.airport import apt_flatten, deck_line_art
-from auto_patch_v2.airport.deck_line_art import LinePage
-from auto_patch_v2.airport.deck_line_phase import GroundEnds, phase
-from auto_patch_v2.airport.deck_top import LinePiece, bake_top
+from auto_patch_v2.airport.deck_line_art import GroundEnds, LinePage, phase
+from auto_patch_v2.airport.deck_objects import _bake_top, _LinePiece
 from PIL import Image
 from shapely.geometry import LineString, box
 
@@ -56,9 +55,9 @@ def test_a_dashed_line_continues_the_ground_at_both_ends(tmp_path):
     # THE GROUND: the run before the deck (from z 27.3 to its entry, art from
     # its own start) and the run the cut starts at its exit (art from zero)
     ground = box(-5.0, -30.0, 5.0, 30.0)
-    runs = [LinePiece(LineString([(0.0, 20.0 + BEFORE), (0.0, 20.0)]), 1, page=page),
-            LinePiece(LineString([(0.0, -20.0), (0.0, -27.0)]), 1, page=page)]
-    gcv, _ = bake_top(ground, slab=None, origin_x=0.0, lines=runs, line_pages={1: page})
+    runs = [_LinePiece(LineString([(0.0, 20.0 + BEFORE), (0.0, 20.0)]), 1, page=page),
+            _LinePiece(LineString([(0.0, -20.0), (0.0, -27.0)]), 1, page=page)]
+    gcv, _ = _bake_top(ground, slab=None, origin_x=0.0, lines=runs, line_pages={1: page})
     gz, gpaint = _painted(gcv)
 
     def before(z):                       # the ground's art, continued over the deck
@@ -70,8 +69,8 @@ def test_a_dashed_line_continues_the_ground_at_both_ends(tmp_path):
     assert _mismatch(gz, gpaint, before, 20.0 + res, 20.0 + BEFORE - res, res) == 0
     assert _mismatch(gz, gpaint, after, -27.0 + res, -20.0 - res, res) == 0
     # THE DECK: the dropped piece, phased by both runs
-    piece = LinePiece(line, 1, 0.0, 40.0, BEFORE, True, page)
-    cv, st = bake_top(R, slab=None, origin_x=0.0, lines=[piece], line_pages={1: page})
+    piece = _LinePiece(line, 1, 0.0, 40.0, BEFORE, True, page)
+    cv, st = _bake_top(R, slab=None, origin_x=0.0, lines=[piece], line_pages={1: page})
     z, paint = _painted(cv)
     assert st["lines"] == 1 and cv.res == pytest.approx(0.04)
     # within 1 px of the ground's art over the first and last repeat's half
@@ -81,7 +80,7 @@ def test_a_dashed_line_continues_the_ground_at_both_ends(tmp_path):
     v0, sc = phase(40.0, SCALE, False, BEFORE, True)
     assert abs(40.0 / sc - 40.0 / SCALE) <= 0.5 and v0 == pytest.approx((BEFORE / SCALE) % 1)
     # the art unphased (each piece from zero, as the films drew it) does not continue
-    bare, _ = bake_top(R, slab=None, origin_x=0.0, lines=[LinePiece(line, 1, page=page)],
+    bare, _ = _bake_top(R, slab=None, origin_x=0.0, lines=[_LinePiece(line, 1, page=page)],
                        line_pages={1: page})
     z2, p2 = _painted(bare)
     assert _mismatch(z2, p2, before, 20.0 - SCALE / 2, 20.0, bare.res) > 5
@@ -126,9 +125,9 @@ def test_a_line_page_on_another_texture_is_drawn(tmp_path):
                                      laminar_first(None))
     assert sorted(pages) == [1, 20] and pages[1].texture != pages[20].texture
     assert pages[1].mirror
-    lines = [LinePiece(LineString([(-2.0, 19.0), (-2.0, -19.0)]), 1),
-             LinePiece(LineString([(2.0, 19.0), (2.0, -19.0)]), 20)]
-    cv, st = bake_top(R, slab=None, origin_x=0.0, lines=lines, line_pages=pages)
+    lines = [_LinePiece(LineString([(-2.0, 19.0), (-2.0, -19.0)]), 1),
+             _LinePiece(LineString([(2.0, 19.0), (2.0, -19.0)]), 20)]
+    cv, st = _bake_top(R, slab=None, origin_x=0.0, lines=lines, line_pages=pages)
     img = cv.rgb * 255
     yellow = (img[..., 0] > 200) & (img[..., 2] < 100)
     white = (img[..., :3] > 240).all(axis=2)

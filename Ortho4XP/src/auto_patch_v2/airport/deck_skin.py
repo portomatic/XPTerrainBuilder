@@ -15,7 +15,7 @@ re-drawn.  A generated deck reads X-Plane's airport pavement pages:
   exactly as an apt.dat concrete taxiway beside it does;
 * the pack author's pages on the taxiway at both ends (#2183 (2),
   ``deck_author_art``), each baked over the slab into the deck's one top
-  texture (``deck_top``, #2442).
+  texture (``deck_objects._bake_top``, #2442).
 
 A page the install does not resolve (no X-Plane beside the pack or in the
 app's settings, a renamed library entry) leaves the deck on the generated

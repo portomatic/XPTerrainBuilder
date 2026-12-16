@@ -11,7 +11,7 @@ applies it in the same write as every other placement edit
 * each DECK becomes two OBJ8s at one anchor (``deck_objects``): its TOP
   (an ``ATTR_hard_deck`` face in ONE baked texture -- the pavement page,
   the pack author's pages, the dropped apt.dat lines phased by the ground
-  beside it, the runway marks, ``deck_top``, #2442 -- and the green
+  beside it, the runway marks, ``deck_objects``, #2442 -- and the green
   centreline lights as ``taxi_g`` / ``taxi_g_rev``) and its BODY (the
   ``thickness_m`` slab's sides and the structure in X-Plane's pavement
   page, LINKED from the install, #2132 ``deck_skin``; else the generated
@@ -102,8 +102,8 @@ def recipe(generated: _t.Mapping, apt_path: str, icao: str, law,
                 _data, _rec, dropped = _af._cut(data, icao, [ring_polygon(d["ring"])])
                 dropped_by_deck[k] = dropped
             # #2442: the ground's runs as the apt.dat write leaves them (every
-            # region cut), which phase each deck's lines (``deck_line_phase``)
-            from .deck_line_phase import GroundEnds
+            # region cut), which phase each deck's lines (``deck_line_art.phase``)
+            from .deck_line_art import GroundEnds
             ground = GroundEnds.of_block(_af.cut_airport_block(data, icao, regions))
         except OSError as exc:
             out["notes"].append(f"apt.dat unreadable ({exc}): no paint redrawn")

@@ -95,7 +95,7 @@ class DeckGenLaw:
     light_spacing_m: float = 15.0
     #: #2132: the X-Plane pavement page whose art (TEXTURE, TEXTURE_NORMAL,
     #: SCALE) draws the slab, linked from the user's install
-    #: (``airport/deck_skin``) and the deck's baked top (``airport/deck_bake``);
+    #: (``airport/deck_skin``) and the deck's baked top (``airport/deck_objects``);
     #: unresolved -> the generated atlas
     concrete_pol: str = "lib/airport/pavement/concrete_4D.pol"
     #: #2141 (3): the first X-Plane line page; its folder's

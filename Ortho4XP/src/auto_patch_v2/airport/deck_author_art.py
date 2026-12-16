@@ -12,7 +12,7 @@ AUTHOR'S look, never one of ours:
   bridge, including nothing": the draped pages that hold the carried
   route's centreline just beyond BOTH end lines (:func:`end_pages`) --
   the taxiway's treatment on either side of the bridge -- each baked
-  over the slab into the deck's top texture (``deck_top``); a page on
+  over the slab into the deck's top texture (``deck_objects``); a page on
   one end only, or none, draws nothing (no default tire marks);
 * (3) the author's painted ``.lin`` lines inside the ring (a taxiway edge
   line drawn in the DSF, not in apt.dat): their pieces

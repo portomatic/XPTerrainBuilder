@@ -18,7 +18,7 @@ THE ART is X-Plane's own: the runway page's ``RUNWAY_MARKINGS`` row (the
 page ``deck_pavement.surface_page`` names for the runway's surface) names
 the marking atlas (``RWY_markings_1`` / ``_2``: 2048 x 1024, the marks as
 a MASK in the red channel) and its tint.  An object cannot read a mask,
-so the deck's bake (``deck_bake``, #2442) reads the atlas re-cast as RGBA
+so the deck's bake (``deck_objects``, #2442) reads the atlas re-cast as RGBA
 (the tint, alpha = the red channel: the paint's wear shows the pavement
 through) -- X-Plane's pixels, never re-drawn.  The
 cells each mark reads are the atlas's own (:data:`CELLS`, read
@@ -100,8 +100,8 @@ def read_atlas(pol_path: "str | None") -> "_MarkAtlas | None":
     """The marking art of the runway page at ``pol_path`` (module doc),
     ``None`` when the page names none or the atlas is not the known
     layout."""
-    from .deck_bake import texture_pixels
     from .deck_skin import texture_file
+    from .deck_texture import texture_pixels
     row = _markings_row(pol_path) if pol_path else None
     if row is None:
         return None
