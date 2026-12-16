@@ -90,4 +90,5 @@ def test_the_skirt_aware_seat_credits_a_foundation_and_refuses_a_float(tmp_path)
     rows.append(DsfPlacement(flush, LON0 + 300.0 / KX, LAT0, 0.0, 340.0, "OBJECT_MSL"))
     every = {"all": lambda lat, lon: True}
     assert DA.seat_layer(root, rows, ground, ground, every)["regions"]["all"]["n"] == 5
-    assert DA.seat_layer(root, rows, ground, ground, every, core_only=True)["regions"]["all"]["n"] == 4
+    inner = DA.seat_layer(root, rows, ground, ground, every, core_only=True)
+    assert inner["regions"]["all"]["n"] == 4
