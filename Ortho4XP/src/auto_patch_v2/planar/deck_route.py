@@ -30,13 +30,16 @@ ROUTE_REACH_M = 600.0
 _STRAIGHT_DEG = 45.0
 
 
-def carried_route(airport, piece: Polygon) -> tuple[str, tuple[XY, ...], str]:
+def carried_route(airport, piece: Polygon, without: tuple[XY, ...] = ()
+                  ) -> tuple[str, tuple[XY, ...], str]:
     """``(family, route, runway id)`` of the deck piece ``piece`` (module
     doc); ``("road", (), "")`` where no apt.dat runway or taxi route crosses
     it — a ROAD (or other) deck, never a taxi bridge (owner 2026-11-03T23:02Z:
     "If its ends touch airside they should stay flush with airside
     pavement, but which part of the object is flush depends on the
-    situation"; KLAX ``Misc/Road_Bridge.obj``, LFPG ``H16.obj``)."""
+    situation"; KLAX ``Misc/Road_Bridge.obj``, LFPG ``H16.obj``).
+    ``without``: a route (its nodes) whose edges never witness a crossing
+    -- the generated deck's own, read against a pack part beside it."""
     best = None
     for rw in getattr(airport, "runways", ()) or ():
         if len(rw.ends) != 2:
@@ -48,18 +51,19 @@ def carried_route(airport, piece: Polygon) -> tuple[str, tuple[XY, ...], str]:
     if best is not None:
         rw = best[1]
         return "runway", (tuple(rw.ends[0].xy), tuple(rw.ends[1].xy)), str(rw.id)
-    route = _taxi_route(airport, piece)
+    route = _taxi_route(airport, piece, frozenset(map(tuple, without)))
     return ("taxi" if route else "road"), route, ""
 
 
-def _taxi_route(airport, piece: Polygon) -> tuple[XY, ...]:
+def _taxi_route(airport, piece: Polygon, without: frozenset = frozenset()) -> tuple[XY, ...]:
     """The taxi edges crossing ``piece`` (the longest crossing first) run on
     :data:`ROUTE_REACH_M` each way along the straightest continuation."""
     nodes = getattr(airport, "taxi_nodes", {}) or {}
     edges = [e for e in getattr(airport, "taxi_edges", ()) or ()
              if not getattr(e, "is_runway", False) and e.a in nodes and e.b in nodes
              and nodes[e.a].xy != nodes[e.b].xy]
-    seed = max(edges, key=lambda e: LineString([nodes[e.a].xy, nodes[e.b].xy])
+    seeds = [e for e in edges if not {tuple(nodes[e.a].xy), tuple(nodes[e.b].xy)} <= without]
+    seed = max(seeds, key=lambda e: LineString([nodes[e.a].xy, nodes[e.b].xy])
                .intersection(piece).length, default=None)
     if seed is None or LineString([nodes[seed.a].xy, nodes[seed.b].xy]) \
             .intersection(piece).length <= 1.0:

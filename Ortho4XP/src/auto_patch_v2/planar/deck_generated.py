@@ -421,7 +421,7 @@ def _tilt(law, ends, roles: CellRoles, at, cap_role: str) -> float:
 
 
 def _blocked(piece: Polygon, taken, blocked, axes=(), packs=(), law=None,
-             why_of=lambda _i: "", roads=(), spans=frozenset()) -> str:
+             why_of=lambda _i: "", roads=(), neighbours=None) -> str:
     from .deck_bridge import deck_polygon
     from .deck_pack_cover import pack_refusal
     for db in taken:
@@ -434,7 +434,30 @@ def _blocked(piece: Polygon, taken, blocked, axes=(), packs=(), law=None,
         except Exception:                      # an invalid pack outline
             continue
     return pack_refusal(piece, axes, packs, law, why_of, roads,
-                        _approach_run_m(law), spans) if packs else ""
+                        _approach_run_m(law), neighbours) if packs else ""
+
+
+def _span_parts_off(packs, spans, airport, piece: Polygon) -> list:
+    """``packs`` as (c) of ``deck_pack_cover`` reads them beside ``piece``:
+    a hard deck less each part that carries a mapped road or rail bridge
+    (RULINGS 2026-12-15e spans) and no taxi route but ``piece``'s own (the
+    22n witness, part by part) -- a road deck models no TAXIWAY crossing,
+    and the route being decided never witnesses its neighbour (lane lspan8,
+    spec lgav-cut-architecture 3.2; MEASURED LGAV ``Trench_07``: its road
+    strip beside ``-379`` read "taxi" off ``-379``'s own edge H, 1.3 m)."""
+    import dataclasses as _dcl
+    if spans.is_empty:
+        return list(packs)
+    own, out = carried_route(airport, piece)[1], []
+    for p in packs:
+        parts = list(getattr(p.plan, "geoms", [p.plan])) if p.kind == "hard_deck" else []
+        keep = [g for g in parts if not (g.is_valid and g.intersection(spans).area > 1.0
+                                         and carried_route(airport, g, own)[0] == "road")]
+        if len(keep) == len(parts):
+            out.append(p)
+        elif keep:
+            out.append(_dcl.replace(p, plan=unary_union(keep)))
+    return out
 
 
 def _approach_run_m(law) -> float:
@@ -570,13 +593,8 @@ def generated_decks(classification, airport, law, taken: _t.Sequence = (),
     # road within the approach run, refuses it too (``deck_pack_cover``)
     packs = pack_decks_near(objects, cache, law, R,
                             deck_region=R.buffer(_approach_run_m(law)))
-    # ... never a pack deck carrying a mapped road or rail bridge and no taxi
-    # route (12-15e spans, the 22n witness): it models no taxiway crossing
     from ..classify.pad_span_cut import span_footprints
-    sp = unary_union(span_footprints(airport, law))
-    spans = frozenset(p.object_id for p in packs if p.kind == "hard_deck" and p.plan.is_valid
-                      and not sp.is_empty and p.plan.intersection(sp).area > 1.0
-                      and carried_route(airport, p.plan)[0] == "road")
+    spans = unary_union(span_footprints(airport, law))
 
     def why_of(oid: str) -> str:
         own = re.compile(re.escape(oid) + r"(?![0-9])")
@@ -612,7 +630,8 @@ def generated_decks(classification, airport, law, taken: _t.Sequence = (),
         why = _blocked(core, [d for d in taken if not (over & {d.object_id, *d.members})],
                        blocked, [r.line for r in under],
                        [p for p in packs if p.object_id not in over], law,
-                       why_of, [r.parent or r.line for r in under], spans) or refused_pack
+                       why_of, [r.parent or r.line for r in under],
+                       _span_parts_off(packs, spans, airport, core)) or refused_pack
         if over and not why:
             clear = float(law.tables.structures.bridge.clearance_minimum_m)
             notes.append(f"{where}: the pack's {', '.join(sorted(over))} stand(s) over the "

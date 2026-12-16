@@ -194,3 +194,32 @@ def test_a_cover_no_face_of_which_comes_near_the_region_is_never_read(monkeypatc
     near = dpc._cover_plan(o, g, LAW, 2.0, region=box(25, 0, 35, 10))
     assert len(calls) == 1
     assert near.wkb_hex == dpc._cover_plan(o, g, LAW, 2.0).wkb_hex
+
+
+def test_a_road_span_part_beside_it_crossed_only_by_its_own_route_is_no_neighbour():
+    """Spec lgav-cut-architecture 3.2 (lane lspan8): the 17n witness read
+    part by part -- a hard deck's part that carries a mapped road bridge
+    (a 12-15e span) and no taxi route but the piece's own is no neighbour
+    (MEASURED LGAV ``Trench_07`` beside ``-379``); another taxi route across
+    that part keeps the refusal, and a part with no span is still read."""
+    from auto_patch_v2.planar.deck_generated import _span_parts_off
+    part = box(23, -40, 60, 40)                          # abuts PIECE at 3.0 m
+    span = box(30, -40, 50, 40)                          # the road bridge over it
+    o, g = _obj("hd", _geom([_quad(0.0, 5.0)]), hard_deck=part)
+    o.plan_bbox = part.envelope
+    packs = pack_decks_near([o], types.SimpleNamespace(geometry=lambda _r: g), LAW,
+                            PIECE.buffer(120.0))
+
+    def why(*edges):
+        nodes = {k: types.SimpleNamespace(xy=xy) for k, xy in
+                 {1: (-100.0, 10.0), 2: (100.0, 10.0), 3: (40.0, -100.0), 4: (40.0, 100.0)}.items()}
+        ap = types.SimpleNamespace(runways=(), taxi_nodes=nodes, taxi_edges=[
+            types.SimpleNamespace(a=a, b=b, is_runway=False) for a, b in edges])
+        return pack_refusal(PIECE, [ROAD], packs, LAW, lambda _i: "", [ROAD], 120.0,
+                            _span_parts_off(packs, span, ap, PIECE))
+    assert why((1, 2)) == ""                             # its own route only
+    assert "abuts it (3.0 m" in why((1, 2), (3, 4))      # another taxiway across it
+    assert "abuts it (3.0 m" in pack_refusal(            # no span: 17n as before
+        PIECE, [ROAD], packs, LAW, lambda _i: "", [ROAD], 120.0,
+        _span_parts_off(packs, box(500, 500, 501, 501), types.SimpleNamespace(
+            runways=(), taxi_nodes={}, taxi_edges=[]), PIECE))

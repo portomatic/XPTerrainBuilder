@@ -287,17 +287,15 @@ def faked_cuts(piece: Polygon, packs: _t.Sequence[_PackDeck], law) -> list[_Pack
 def pack_refusal(piece: Polygon, axes: _t.Sequence, packs: _t.Sequence[_PackDeck],
                  law, why_of: _t.Callable[[str], str] = lambda _i: "",
                  roads: _t.Sequence = (), reach: float = 0.0,
-                 spans: _t.AbstractSet[str] = frozenset()) -> str:
+                 neighbours: "_t.Sequence[_PackDeck] | None" = None) -> str:
     """Why the pack's own crossing refuses ``piece`` (module doc), or
     ``""``.  ``axes``: the covered roads' lines; ``why_of(object id)``:
     the reason ``deck_bridges`` refused that hard deck as a bridge;
     ``roads`` / ``reach``: the covered roads' MAPPED lines and the cut's
-    approach run, for (c); ``spans``: the hard decks carrying a mapped road
-    or rail bridge (RULINGS 2026-12-15e) and no taxi route -- a road deck
-    models no TAXIWAY crossing, so (c) never reads them (lane lspan8)."""
+    approach run, for (c); ``neighbours``: the packs (c) reads, if not ``packs``
+    (less their road-span parts, ``deck_generated._span_parts_off``)."""
     g = law.tables.structures.deck_gen
-    beside = _beside(piece, [p for p in packs if p.object_id not in spans], law, roads,
-                     reach)
+    beside = _beside(piece, packs if neighbours is None else neighbours, law, roads, reach)
     if beside:
         return beside
     inside = [a.intersection(piece) for a in axes]
