@@ -243,6 +243,17 @@ def test_an_aeroway_bridge_over_a_road_seeds_a_bore(law):
     assert parents[id(sw)].length == pytest.approx(400.0)
 
 
+def test_a_generated_deck_bores_the_rail_under_it(law):
+    """``rail``: a railway under the bridge is bored only on a generated
+    deck's reading (owner RULINGS 2026-12-16f, LGAV -379 over -6999)."""
+    deck, _road = _underpass_ways()
+    rail = OsmWay(-12, "railways", ((0.0, -200.0), (0.0, 200.0)), False, {"railway": "rail"})
+    airport = _airport(law, ways=[deck, rail])
+    assert _su.underpass_bores(airport, law, [], [])[0] == []
+    ways = _su.underpass_bores(airport, law, [], [], rail=True)[0]
+    assert [w.id for w in ways] == [-12]
+
+
 def test_layer_zero_and_a_clip_state_no_crossing(law):
     """§34 (5): ``layer >= underpass_min_layer`` is OSM's own statement
     that the aeroway is ABOVE what it crosses, and a road merely clipping
