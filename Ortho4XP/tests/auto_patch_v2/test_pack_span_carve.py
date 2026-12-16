@@ -153,13 +153,13 @@ def test_railways_are_profiled_and_never_answer_a_road_vertex():
 
 
 def test_a_sheet_laid_on_the_ground_is_no_deck_over_the_way():
-    """A map whose low IS its top (no slab under the crossing) witnesses no
+    """A map with no deck slab over the crossing (low within the law's slab of its top) witnesses no
     underside: no span (LGAV's -35 over a pack trench sheet)."""
     from auto_patch_v2.planar.deck_pack_span import span_decks
     law = _law()
     ap = _airport()
     m = ap.undersides[("dsf:obj1",)]
-    m.layers.top = m.layers.low.copy()
+    m.layers.top = m.layers.low + 0.5      # under the 1.0 m slab
     got, _notes = span_decks(ap, law)
     assert got == ()
 

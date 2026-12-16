@@ -49,16 +49,17 @@ _CLIP_M = 50.0
 _OWNED_SHARE = 0.1
 
 
-def _cell(m: _t.Any, x: float, y: float) -> "tuple[float, float] | None":
+def _cell(m: _t.Any, x: float, y: float, slab: float) -> "tuple[float, float] | None":
     """``(top, low)`` of map ``m``'s cell under ``(x, y)``; ``None`` off it
-    and where the cell stands no slab (its low IS its top: a sheet laid on
-    the ground, never a deck with an underside)."""
+    and where the cell stands no deck's slab (``slab``: the law's deck
+    thickness, ``[deck_gen] thickness_m``) -- a sheet laid on the ground
+    (its low at or near its top) is never a deck with an underside."""
     g = m.layers
     j, i = int(math.floor((x - g.e0) / g.step)), int(math.floor((y - g.n0) / g.step))
     if not (0 <= i < g.low.shape[0] and 0 <= j < g.low.shape[1]):
         return None
     low, top = float(g.low[i, j]), float(g.top[i, j])
-    return (top, low) if math.isfinite(low) and math.isfinite(top) and top > low else None
+    return (top, low) if math.isfinite(low) and math.isfinite(top) and top - low >= slab else None
 
 
 def _crossings(bridge: LineString, under: _t.Sequence[LineString]) -> list[Point]:
@@ -69,14 +70,14 @@ def _crossings(bridge: LineString, under: _t.Sequence[LineString]) -> list[Point
     return out
 
 
-def _witness(maps: _t.Mapping, pts: _t.Sequence[Point], dem: _t.Any
+def _witness(maps: _t.Mapping, pts: _t.Sequence[Point], dem: _t.Any, slab: float
              ) -> "tuple[tuple, str, float, float] | None":
     """``(map key, unit, lowest low, z0 estimate)`` of the underside the
     crossing points ``pts`` read; ``None`` where no map stands over one."""
     best, zeros = None, []
     for p in pts:
         for key, m in maps.items():
-            got = _cell(m, p.x, p.y)
+            got = _cell(m, p.x, p.y, slab)
             if got is None:
                 continue
             top, low = got
@@ -134,7 +135,7 @@ def span_decks(airport: _t.Any, law: _t.Any, decks: _t.Sequence = ()
             continue
         bridge = LineString(bw.points)
         unders = [(w, LineString(w.points)) for i in sp.under if (w := ways.get(i)) is not None]
-        got = _witness(maps, _crossings(bridge, [ln for _w, ln in unders]), dem)
+        got = _witness(maps, _crossings(bridge, [ln for _w, ln in unders]), dem, slab)
         if got is None:
             continue
         key, unit, low, z0 = got
