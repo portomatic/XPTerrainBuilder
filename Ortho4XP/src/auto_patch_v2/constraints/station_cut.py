@@ -34,6 +34,7 @@ Nothing here names an airport.
 """
 from __future__ import annotations
 
+import functools
 import math
 import typing as _t
 
@@ -186,6 +187,13 @@ def _runs_with(xy, frame) -> bool:
     return abs(dx * ux + dy * uy) / n >= PARALLEL_COS
 
 
+def _in_band(frame, bs, blo, bhi, xy) -> bool:
+    """Whether ``xy`` stands on the band ``(bs, blo, bhi)`` along ``frame``."""
+    sq, nq = frame.project_signed(np.array([xy[0]]), np.array([xy[1]]))
+    return bool(np.interp(sq[0], bs, blo) - _SNAP_M <= nq[0]
+                <= np.interp(sq[0], bs, bhi) + _SNAP_M)
+
+
 def _kerbs(pm, pts: _t.Mapping[int, float]):
     """``(KD tree, z)`` over ``pts`` (vertex -> the level it stands at), or
     ``None``."""
@@ -260,12 +268,8 @@ def station_cut_levels(pm, law, cs, levels: _t.Mapping[int, float],
         sv, nv = frame.project_signed(xs[idx], ys[idx])
         fz = np.interp(sv, s, z)
         lo, hi = np.interp(sv, bs, blo) - _SNAP_M, np.interp(sv, bs, bhi) + _SNAP_M
-        def in_band(xy) -> bool:
-            sq, nq = frame.project_signed(np.array([xy[0]]), np.array([xy[1]]))
-            return bool(np.interp(sq[0], bs, blo) - _SNAP_M <= nq[0]
-                        <= np.interp(sq[0], bs, bhi) + _SNAP_M)
-
-        corridor, kept = _vertex_kinds(pm, law, near, frame, in_band)
+        corridor, kept = _vertex_kinds(pm, law, near, frame,
+                                       functools.partial(_in_band, frame, bs, blo, bhi))
         on_band = ((nv >= lo) & (nv <= hi)) | corridor
         lev = np.where(on_band, fz, fz + bank * np.maximum(0.0, np.maximum(nv - hi, lo - nv)))
         dem = np.array([math.inf if pm.vertices[v].dem_z is None else float(pm.vertices[v].dem_z)

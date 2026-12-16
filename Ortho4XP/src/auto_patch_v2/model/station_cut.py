@@ -15,7 +15,8 @@ from __future__ import annotations
 
 import dataclasses as _dc
 
-__all__ = ["PARALLEL_COS", "cut_bank_slope", "CutStretch", "StationCut", "STATION", "DECK", "BRIDGE"]
+__all__ = ["PARALLEL_COS", "cut_bank_slope", "CutStretch", "StationCut", "STATION", "DECK",
+           "BRIDGE"]
 
 #: the stretch kinds: the station's own level, a pack road deck's underside
 #: (its underside map, ``Airport.undersides``) and a taxiway bridge's
