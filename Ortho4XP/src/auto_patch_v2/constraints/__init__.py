@@ -15,7 +15,8 @@ from ..law.tables import airside_stage_roles
 from ..model.airport import Airport
 from ..model.constraints import ConstraintSet, Row
 from ..model.planar import PlanarMap
-from . import (agp_plate, apron, cluster_pad, deck_anchor, eat, edge_deck, fill_bank,
+from . import (agp_plate, apron, authored_ground,
+               cluster_pad, deck_anchor, eat, edge_deck, fill_bank,
                flat_site, foot_rows, groundside, hard_plane, helipad, door_pad,
                junction_mesh, kerb_frontage,
                deck_stack, no_step, object_floor, pad_frontage_gs, pad_fronting,
@@ -118,6 +119,8 @@ GENERATORS: tuple[tuple[str, Generator], ...] = (
     ("walled_plate_under", walled_plate.under_plate_rows),
     # issue #1730: the patch under a terrain-shaped hard deck meets the deck
     ("terrain_shaped_deck", terrain_shaped.deck_surface_rows),
+    # owner 2026-12-16: the patch inside a pack's authored ground meets it
+    ("authored_ground", authored_ground.authored_ground_rows),
     ("strip_longitudinal", strips.strip_longitudinal),
     ("strip_arc", strips.strip_arc),
     ("resa_transverse", strips.resa_transverse),

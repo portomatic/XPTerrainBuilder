@@ -558,6 +558,7 @@ STEP_FETCH_SUBSYSTEMS = {
         # The declared cold neighbour frames step 1 warms (§D.2 of
         # insets-follow-patch-set-spec): ``module:predicate`` names a
         # predicate other than the module's ``is_cached``.
+        "O4_Authored_Ground_DEM",
         "O4_Vector_Map:boundary_frames_are_cached",
         "O4_DEM_Utils",
         "O4_Airport_Elevation_Insets",

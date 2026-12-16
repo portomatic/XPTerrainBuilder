@@ -721,7 +721,8 @@ def _scenery_pack_state(apt_dat_path: str | None) -> str:
     in X-Plane, so a patch built from its airport definition is no longer the
     right patch — and one built while it was off must be rebuilt when it comes
     back.  Comparing the STATE (rather than only rejecting "disabled") covers
-    both directions and settles after exactly one rebuild.
+    both directions and settles after exactly one rebuild.  A pack shipping
+    its authored ground (``authored_ground``) appends ``|ag:<sha>``.
 
     The ini is located from the apt.dat's own path — the pack lives at
     ``<Custom Scenery>/<pack>/Earth nav data/apt.dat`` — so a Custom Scenery
@@ -737,7 +738,12 @@ def _scenery_pack_state(apt_dat_path: str | None) -> str:
     from . import provenance as _prov
     # Same percent-encoding every other stamp uses: a pack name can carry
     # spaces and quotes, and the value rides in a single-quoted XML attribute.
-    return f"{_prov._quote(pack)}|{state}"
+    # owner 2026-12-16: the pack's AUTHORED GROUND shapes the airport's
+    # ground and keeps its objects; a new export rebuilds the patch once.
+    # Appended only when present, so no other pack's stamp moves.
+    from auto_patch_v2.airport.authored_ground import digest as _ag_digest
+    shaped = _ag_digest(os.path.dirname(os.path.dirname(str(apt_dat_path))))
+    return f"{_prov._quote(pack)}|{state}" + (f"|ag:{shaped}" if shaped else "")
 
 
 # ──────────────────────────────────────────────────────────────────────────────

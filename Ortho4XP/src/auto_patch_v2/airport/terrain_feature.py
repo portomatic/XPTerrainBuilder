@@ -90,12 +90,17 @@ def file_is_terrain_feature(path: str) -> bool:
 def feature_rows(dump: _t.Any, pack_root: str) -> frozenset[int]:
     """The dump rows (ordinals) a terrain feature holds: every row of a
     pack resource that is one, and every row sharing its origin (lat,
-    lon, heading, elevation)."""
+    lon, heading, elevation) -- and every row of a pack that ships its
+    authored ground (``authored_ground.pack_has_ground``)."""
     from .msl_feet import origin_of_row
     from .obj8 import is_stock_library_resource
     rows = list(getattr(dump, "placements", ()) or ())
     if not pack_root or not rows:
         return frozenset()
+    # owner 2026-12-16: a pack shipping its authored ground keeps every row
+    from .authored_ground import pack_has_ground
+    if pack_has_ground(pack_root):
+        return frozenset(range(len(rows)))
     seeds = {origin_of_row(p) for p in rows
              if getattr(p, "def_path", "")
              and not is_stock_library_resource(p.def_path)

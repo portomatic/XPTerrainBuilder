@@ -278,6 +278,13 @@ def gate(args):
         patch_nodes(patch), lambda x, y: DC.mesh_z(sampler, x, y),
         (int(tile[:3]), int(tile[3:])), set(pavement_roles(Law.for_airport(args.icao))))
     rep["objects"] = _objects(args, sampler, dsfs)
+    # owner 2026-12-16: a pack shipping its authored ground -- the drawn
+    # ground under its kept objects against the author's
+    from drawn_authored import authored_layer
+    _root = rep["objects"].get("pack_root")
+    _authored = authored_layer(_root, lambda x, y: DC.mesh_z(sampler, x, y)) if _root else None
+    if _authored is not None:
+        rep["authored"] = _authored
     _agp_joins(rep, tile, sampler,
                [parse_site(t) for t in getattr(args, "site", None) or ()])
     sites = [parse_site(t) for t in getattr(args, "site", None) or ()]
@@ -529,7 +536,7 @@ def judge(rep, sites=(), base=None):
         rep["moved"] = _moved(rep, base)
     layers = [rep["mesh"]["verdict"], rep["patch_to_drawn"]["verdict"],
               rep["objects"]["verdict"]] + ([rep["roads"]["verdict"]] if "roads" in rep else []) \
-        + [rep[k]["verdict"] for k in ("lidar", "walls") if k in rep]
+        + [rep[k]["verdict"] for k in ("lidar", "walls", "authored") if k in rep]
     rep["verdict"] = ("FAIL" if "FAIL" in layers or rep.get("moved") else
                       "INCOMPLETE" if "NOT MEASURED" in layers or rep["incomplete"]
                       else "PASS")
@@ -563,7 +570,11 @@ def summary_line(rep):
             + (f"; lidar {rep['lidar']['verdict']} ({rep['lidar'].get('failed', '-')} "
                f"site(s))" if rep.get("lidar") else "")
             + (f"; walls {rep['walls']['verdict']} ({rep['walls']['failed']} cut(s))"
-               if rep.get("walls") else ""))
+               if rep.get("walls") else "")
+            + (f"; authored ground {rep['authored']['verdict']} "
+               f"({rep['authored'].get('failed', '-')} of {rep['authored'].get('measured', '-')} "
+               f"rows over {rep['authored'].get('bar_m', '-')} m, median "
+               f"{rep['authored'].get('median_off_m')} m)" if rep.get("authored") else ""))
 
 
 def print_gate(rep, top=20):
