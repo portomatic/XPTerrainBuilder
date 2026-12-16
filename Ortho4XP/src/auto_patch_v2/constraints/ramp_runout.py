@@ -434,8 +434,11 @@ def landing_runout_rows(planar: PlanarMap, law: Law, airport=None) -> list:
             if lv is None:
                 from .platform import landing_vertices
                 lv = landing_vertices(planar)
-            got = level_vertex(planar, rec.get("level") or rec["landing"],
-                                   None if rec.get("design") is not None else lv)
+            # a span floor climbs off its level piece; a landing run-out
+            # off its registered landing's vertices only, as ever
+            got = (level_vertex(planar, rec.get("level") or rec["landing"])
+                   if rec.get("design") is not None else
+                   (int(sorted(lv[rec["landing"]])[0]) if lv.get(rec["landing"]) else None))
             dv, y_rec = (got, 0.0) if got is not None else (None, y_rec)
         if dv is None:
             n_none += 1
@@ -499,7 +502,6 @@ def landing_runout_rows(planar: PlanarMap, law: Law, airport=None) -> list:
     STATS["landing_runout_rows"] = {"runouts": n, "runouts_no_datum": n_none,
                                     "rows": len(rows)}
     return rows
-
 
 
 def _row_vs(row) -> tuple[int, ...]:
