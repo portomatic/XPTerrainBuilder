@@ -54,7 +54,8 @@ def test_object_floor_faces_take_densified_parts():
     tri = np.array([[[*face.exterior.coords[0], 0.0], [*face.exterior.coords[1], 0.0],
                      [*face.exterior.coords[2], 0.0]]])
     fl = types.SimpleNamespace(faces=tri)
-    ob = types.SimpleNamespace(wall_sample_m=2.0, crease_deg=5.0, hollow_m=0.1)
+    ob = types.SimpleNamespace(wall_sample_m=2.0, crease_deg=5.0, hollow_m=0.1,
+                               floor_plane_fit_m=0.025)
     law = types.SimpleNamespace(tables=types.SimpleNamespace(
         structures=types.SimpleNamespace(tunnel=types.SimpleNamespace(object=ob))))
     faces = ofc._floor_faces(fl, face, [face], law)

@@ -151,3 +151,89 @@ def test_a_floors_frame_is_what_touches_it_not_every_co_placed_row(tmp_path):
     floors, notes = OF.read_object_floors(objs, cache, LAW, {})
     assert len(floors) == 1, notes
     assert {pid for pid, _r, _z in floors[0].seats} == {"dsf:obj1", "dsf:obj2", "dsf:obj3"}
+
+
+# --- lfloorsimple (owner 2026-12-16T19:52Z "simpler creation"; RULINGS
+# 2026-10-08e (B)): a face that is one plane carries its corners only
+
+
+def _ofc_law(fit=0.025):
+    import types
+    ob = types.SimpleNamespace(wall_sample_m=2.0, crease_deg=0.5, hollow_m=1.0,
+                               floor_plane_fit_m=fit)
+    return types.SimpleNamespace(tables=types.SimpleNamespace(
+        structures=types.SimpleNamespace(tunnel=types.SimpleNamespace(object=ob))))
+
+
+def _tri_floor(foot, z_of, step=2.0):
+    """The floor's own triangulation of ``foot`` (its ring sampled every
+    ``step``, as ``airport/walled_trench._faces`` makes it), each corner at
+    ``z_of(x, y)``."""
+    import numpy as np
+    import shapely
+    tri = shapely.constrained_delaunay_triangles(shapely.segmentize(foot, step))
+    return np.asarray([[(x, y, z_of(x, y)) for x, y in np.asarray(t.exterior.coords)[:3]]
+                       for t in shapely.get_parts(tri)], float)
+
+
+def _n_vertices(faces) -> int:
+    return sum(len(q.exterior.coords) - 1 for q in faces)
+
+
+def test_a_one_plane_floor_is_not_densified():
+    import types
+
+    from auto_patch_v2.planar import object_floor_cells as ofc
+    from shapely.geometry import box
+    foot = box(0.0, 0.0, 60.0, 15.0)
+    fl = types.SimpleNamespace(faces=_tri_floor(foot, lambda x, y: 100.0 - 0.01 * x))
+    faces = ofc._floor_faces(fl, foot, [foot], _ofc_law())
+    assert len(faces) == 1 and _n_vertices(faces) == 4
+    assert faces[0].equals(foot)
+
+
+def test_feet_wandering_within_the_fit_are_one_face():
+    """A flat floor read off its walls' feet a centimetre apart is ONE face
+    with its four corners, never a sliver per station."""
+    import types
+
+    from auto_patch_v2.planar import object_floor_cells as ofc
+    from shapely.geometry import box
+    foot = box(0.0, 0.0, 60.0, 15.0)
+    fl = types.SimpleNamespace(faces=_tri_floor(
+        foot, lambda x, y: 100.0 + 0.01 * ((int(x) % 4 == 0) - 0.5)))
+    faces = ofc._floor_faces(fl, foot, [foot], _ofc_law())
+    assert len(faces) == 1 and _n_vertices(faces) == 4
+
+
+def test_a_floor_and_its_ramp_are_two_faces_of_their_corners():
+    """A flat floor and the 5 % ramp up to its open end: one face per plane,
+    each with its corners only (the crease line's two ends among them)."""
+    import types
+
+    from auto_patch_v2.planar import object_floor_cells as ofc
+    from shapely.geometry import box
+    foot = box(0.0, 0.0, 60.0, 15.0)
+    import numpy as np
+
+    def z(x, y):
+        return 100.0 + max(0.0, 0.05 * (x - 40.0))
+    fl = types.SimpleNamespace(faces=np.concatenate([
+        _tri_floor(box(0.0, 0.0, 40.0, 15.0), z), _tri_floor(box(40.0, 0.0, 60.0, 15.0), z)]))
+    faces = ofc._floor_faces(fl, foot, [foot], _ofc_law())
+    assert len(faces) == 2 and _n_vertices(faces) == 8
+    assert abs(sum(q.area for q in faces) - foot.area) < 1e-6
+
+
+def test_a_floor_that_is_no_plane_keeps_its_profile():
+    """A floor bowed past the fit (20 cm over 60 m) stays densified: its
+    ring carries the floor's own profile."""
+    import types
+
+    from auto_patch_v2.planar import object_floor_cells as ofc
+    from shapely.geometry import box
+    foot = box(0.0, 0.0, 60.0, 15.0)
+    fl = types.SimpleNamespace(faces=_tri_floor(
+        foot, lambda x, y: 100.0 - 0.2 * (1.0 - ((x - 30.0) / 30.0) ** 2)))
+    faces = ofc._floor_faces(fl, foot, [foot], _ofc_law(fit=0.025))
+    assert _n_vertices(faces) > 4 * 8

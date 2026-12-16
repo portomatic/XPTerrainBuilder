@@ -287,6 +287,13 @@ shell_raster_cells    = 40000
 # shell (O4_Mesh_Utils.interpolate_free_interior_altitudes reproduces a
 # planar ring exactly).  LGAV Trench_06: 855 planes at 0.5 deg.
 crease_deg            = 0.5
+# ONE PLANE WITHIN A FIT (owner 2026-12-16T19:52Z "simpler creation";
+# RULINGS 2026-10-08e (B)): neighbouring planes whose corners lie within this
+# of one plane are one face, and a face within it carries its corners only
+# (never densified).  HALF the 12y pavement bar (0.05 m): the ring stands
+# within this of the plane and the floor within this of it, so the mesh
+# stands within the bar of the floor everywhere.
+floor_plane_fit_m     = 0.025
 # A7 (#1914, owner 2026-11-06T16:13Z "Yes, let's hide cut shells"): a shell
 # that is the deepest stated surface, its rim within shell_rim_ground_m of the
 # design ground over shell_rim_ground_share of its outline, is left out of the

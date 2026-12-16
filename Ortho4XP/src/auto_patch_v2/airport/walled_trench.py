@@ -63,6 +63,10 @@ __all__ = ["walled_trench_floors"]
 _STEP_M = 1.0
 #: the ground is read at every this-many walled ring samples
 _GROUND_EVERY = 5
+#: the walls' plan is read as a slab this thick (m) round their triangles,
+#: and a floor-ring vertex this near the line through its neighbours stands
+#: on it (the materiality floor: a face's triangles meet it to rounding)
+_FACE_M = 0.01
 
 
 def _all_solids(o, g):
@@ -90,22 +94,40 @@ def _deep_solids(o, g, law):
 
 def _between(xy, law):
     """The plan between the deep walls: their hull less their plan, the
-    largest part (``None`` where none), its ring simplified within a tenth
-    of the margin it keeps off the walls (#2237: the ring traced every wall
-    triangle's buffered corner -- MEASURED CYYZ ``Tx_A`` 179 points, 42 so,
-    1.2 m2 off its 4,587)."""
-    tk = float(law.tables.structures.tunnel.object.wall_face_max_thickness_m)
+    largest part (``None`` where none), its edge ON the walls' inner faces
+    -- a straight wall gives a straight edge with its real corners only
+    (owner 2026-12-16T19:52Z "simpler creation"; RULINGS 2026-11-15j /
+    2026-10-19p: the floor is cut to its walls, never short of their face,
+    or the ground rises in front of the wall's foot).  The walls' plan is
+    their triangles and edges as a :data:`_FACE_M` slab, its cracks under
+    half a ``wall_face_max_thickness_m`` closed with mitred joins (a
+    closing keeps a straight face straight); the hull, and so an open end,
+    stands a quarter thickness past the walls' ends, as it stood.  MEASURED
+    CYYZ ``Tx_A`` (lfloorsimple): the round-joined quarter-thickness margin
+    this replaced stood the ring 0.5 m inside the faces with a 0.25-0.5 m
+    zig-zag (124 corners)."""
+    r = 0.25 * float(law.tables.structures.tunnel.object.wall_face_max_thickness_m)
     tris = shapely.polygons(xy)
     segs = shapely.linestrings(np.concatenate([xy, xy[:, :1]], axis=1))
     walls = unary_union([g for g in (*tris[shapely.area(tris) > 1e-6], *segs)
-                         if not g.is_empty]).buffer(0.25 * tk)
-    rest = walls.convex_hull.difference(walls)
+                         if not g.is_empty]).buffer(_FACE_M, join_style="mitre")
+    grown = walls.buffer(r, join_style="mitre")
+    hull = grown.convex_hull
+    rest = hull.difference(grown)
     parts = [p for p in getattr(rest, "geoms", [rest])
              if p.geom_type == "Polygon" and not p.is_empty]
     if not parts:
         return None
-    best = max(parts, key=lambda p: p.area)
-    thin = best.simplify(0.025 * tk)
+    # the part between the walls a quarter thickness off them, grown back
+    # onto their faces (never round a wall's end: the hull stops it)
+    best = max(parts, key=lambda p: p.area).buffer(r, join_style="mitre").intersection(hull)
+    best = best.difference(grown.buffer(-r, join_style="mitre")).buffer(
+        _FACE_M, join_style="mitre")
+    if best.geom_type != "Polygon":
+        best = max(shapely.get_parts(best), key=lambda p: p.area, default=None)
+        if best is None or best.is_empty:
+            return None
+    thin = shapely.simplify(best, _FACE_M)
     return thin if thin.is_valid and thin.geom_type == "Polygon" and not thin.is_empty else best
 
 
@@ -297,8 +319,7 @@ def _reach_road_ends(floor, ends, tk: float):
     ``TrenchObject.ends``: ``(xy, way id)``) standing outside it within
     ``tk`` (a wall's plan thickness: the end stands in the wall's opening,
     never past the wall) -- a strip from the ring's nearest point to the end
-    ``0.25 * tk`` either side (the margin :func:`_between` keeps off the
-    walls), so the road's last vertex stands on the floor and not on the
+    ``0.25 * tk`` either side, so the road's last vertex stands on the floor and not on the
     wall face falling to it.  MEASURED CYYZ ``Tx_A``: the bore end of
     the tunnel and of the road continuing it stood 0.1 m outside the
     floor's ring, in the headwall's face -- the drawn road stepped 162.47 to
