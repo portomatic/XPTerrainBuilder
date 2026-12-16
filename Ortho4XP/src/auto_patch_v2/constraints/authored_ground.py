@@ -7,7 +7,7 @@ it into the raster (``O4_Authored_Ground_DEM``); the build reads every
 core sharp (``airport/authored_ground.AuthoredDem``).
 
 * A2 (OWNER CALL 1): every map vertex inside a feature's CORE whose faces
-  are none of the runway family's (:data:`RUNWAY_FAMILY`) takes ONE soft target at
+  are none of the runway's (:data:`RUNWAY_ROLES`) takes ONE soft target at
   the authored height there (:func:`authored_ground_rows`).  Where the
   authored heights pass our law -- every row among the targeted vertices
   under a ``[design] hard_rulings`` / ``apron_hard_rulings`` /
@@ -35,13 +35,12 @@ import numpy as np
 
 from ..geom.authored_ground import Surface
 from ..law import Law
-from ..law.tables import role_family
 from ..model.airport import Airport
 from ..model.constraints import Flat, Linear, Pin, Row, Source, row_vertices, row_violation_m
 from ..model.planar import PlanarMap
 from .terrain_shaped import _ground
 
-__all__ = ["RULING", "KEPT", "KEEP_TOL_M", "RUNWAY_FAMILY", "REPORT_KEY",
+__all__ = ["RULING", "KEPT", "KEEP_TOL_M", "RUNWAY_ROLES", "REPORT_KEY",
            "authored_ground_rows", "keep_legal", "released_under_structures"]
 
 #: the ruling head of the target (soft: in no ``[design]`` register)
@@ -52,14 +51,10 @@ KEPT = "authored_ground kept (legal core, spec msfs-authored-ground §4 A2)"
 #: "within 0.05 m" (OWNER CALL 1): the pavement visibility bar (RULINGS
 #: 2026-10-15, 12y) -- a core whose hard rows hold to this is our law
 KEEP_TOL_M = 0.05
-#: the role family that never takes an authored row (OWNER CALL 1: "runways
-#: never take authored rows"; CIFP wins, OWNER CALL 6).  The strips and
-#: clearances take one and keep it only where their own law holds (A2)
-RUNWAY_FAMILY = "runway"
-
-
-def _runway(planar: PlanarMap, law: Law, v: int) -> bool:
-    return any(role_family(law, r) == RUNWAY_FAMILY for r in planar.roles_at(v))
+#: the roles that never take an authored row: the runway, its crossing, and
+#: the runway-centred grounds the runway's own law shapes
+RUNWAY_ROLES = frozenset({"runway", "runway_crossing", "runway_clearance",
+                          "graded_strip", "ols_cut"})
 #: the stage-2 report key of :func:`released_under_structures`
 REPORT_KEY = "authored_released"
 
@@ -89,7 +84,7 @@ def authored_ground_rows(planar: PlanarMap, law: Law, airport: Airport) -> list[
         return []
     ids = [v for v in planar.vertices
            if planar.vertices[v].incident_faces
-           and not _runway(planar, law, v)]
+           and not RUNWAY_ROLES.intersection(planar.roles_at(v))]
     if not ids:
         return []
     z, core = _core_z(planar, airport, surf, ids)
@@ -171,7 +166,7 @@ def released_under_structures(planar: PlanarMap, law: Law, airport: Airport,
     if surf is None or not levels:
         return {}, rep
     ids = [int(v) for v in levels if int(v) in planar.vertices
-           and not _runway(planar, law, int(v))]
+           and not RUNWAY_ROLES.intersection(planar.roles_at(int(v)))]
     if not ids:
         return {}, rep
     z, core = _core_z(planar, airport, surf, ids)
