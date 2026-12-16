@@ -431,7 +431,8 @@ _ALONE_LIVE = max(1, min(4, os.cpu_count() or 1))
 #: ``DeckBridge`` (an input of the map, never a row) keyed within ONE call
 #: (``constraints/deck_lines._rim_seats``, ``constraints/walled_floor._pieces``).
 _ID_OF = frozenset({"planar", "pm", "law", "airport", "airside", "ps.stations",
-                    "out[1]", "rep_y", "p", "row.source", "x", "db", "e.deck"})
+                    "out[1]", "rep_y", "p", "row.source", "x", "db", "e.deck",
+                    "outline"})   # cluster_pad memo key (lonepad3)
 
 
 def test_t6_no_reader_keys_a_row_by_its_identity():

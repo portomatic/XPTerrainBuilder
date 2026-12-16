@@ -4578,7 +4578,12 @@ CODE_MODULES["jetway_strip"] = tuple(sorted(
 # lonepad7/8 (pads review 2026-12-15 stage 2): the piece table
 # (airport/group_pieces) the level pieces and the slicer read, with the
 # level reader it imports (after the emit carve-out above: the emit reaches
-# airport/underside_levels again through the piece table)
+# airport/underside_levels again through the piece table); the basin pass
+# reads the level pieces too (planar/basin_level)
+for _stage, _mods_of in list(CODE_MODULES.items()):
+    if "auto_patch_v2.planar.basins" in _mods_of:
+        CODE_MODULES[_stage] = tuple(sorted({*CODE_MODULES[_stage], *_mods(
+            "planar.basin_level planar.piece_lows")}))
 for _stage, _mods_of in list(CODE_MODULES.items()):
     if {"auto_patch_v2.classify.level_pieces", "auto_patch_v2.planar.piece_lows"} & set(_mods_of):
         CODE_MODULES[_stage] = tuple(sorted({*CODE_MODULES[_stage], *_mods(
