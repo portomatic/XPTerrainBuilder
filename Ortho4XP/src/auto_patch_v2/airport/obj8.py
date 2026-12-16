@@ -1463,11 +1463,6 @@ def read_placed_objects(placements: _t.Sequence[tuple[str, str, XY, float, float
     out: list = []
     jobs: list[tuple[int, PlacementJob]] = []
     seen: set[str] = set()
-    # owner 2026-12-16: a pack that ships its AUTHORED GROUND stands its
-    # objects on it as authored -- every placement kept, none read
-    from . import authored_ground as _ag
-    if _ag.pack_has_ground(pack_root):
-        return _kept_on_authored_ground(placements, pack_root, index, dem_z, rep), rep
     # §18 (5): the lift is ONE decision per ANCHOR FAMILY — grouped here,
     # before any placement is screened
     lifted = []
@@ -1598,29 +1593,6 @@ def read_placed_objects(placements: _t.Sequence[tuple[str, str, XY, float, float
         _absorb(rep, sub)
     return [_gs.off_the_shell(_msl_frame(o, msl_lift, floor)) if o.id in riders
             else _msl_frame(o, msl_lift, floor) for o in out], rep
-
-
-def _kept_on_authored_ground(placements: _t.Sequence, pack_root: str | None,
-                             index: _t.Mapping[str, str] | None,
-                             dem_z: _t.Callable[[float, float], float],
-                             rep: ObjReport) -> list:
-    """Every placement of a pack with authored ground (``authored_ground``):
-    kept as authored and never read -- the terrain-feature path (RULINGS
-    2026-10-20aq), no witness, no feet, nothing the patch grades to."""
-    out: list = []
-    for oid, dpath, xy, heading, elev, kind in placements:
-        agl = float(elev) if kind == "OBJECT_AGL" and elev is not None else 0.0
-        phys = resolve_resource(dpath, pack_root, index)
-        if phys is None:
-            rep.unresolved += 1
-            rep.unresolved_paths.append(dpath)
-        else:
-            rep.resolved += 1
-        out.append(PlacedObject(oid, dpath, phys, xy, heading, agl, kind,
-                                float(dem_z(xy[0], xy[1])),
-                                None, None, None, None, None, None,
-                                terrain_feature=True))
-    return out
 
 
 def _msl_frame(o: PlacedObject, lifts: _t.Mapping[str, "float | None"],

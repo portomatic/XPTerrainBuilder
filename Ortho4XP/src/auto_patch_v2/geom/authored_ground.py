@@ -17,7 +17,7 @@ import typing as _t
 
 import numpy as np
 
-__all__ = ["Feature", "compose"]
+__all__ = ["Feature", "Metric", "Surface", "compose"]
 
 #: metres per degree of latitude (local metric plane; the blend needs no
 #: geodesy finer than this over an airport)
@@ -61,6 +61,11 @@ class Metric:
         return ((np.asarray(lon, dtype=float) - self.lon0) * self.kx,
                 (np.asarray(lat, dtype=float) - self.lat0) * _M_PER_DEG)
 
+    def ll(self, x: _t.Any, y: _t.Any) -> tuple[np.ndarray, np.ndarray]:
+        """The inverse of :meth:`xy`."""
+        return (np.asarray(x, dtype=float) / self.kx + self.lon0,
+                np.asarray(y, dtype=float) / _M_PER_DEG + self.lat0)
+
 
 def _smooth(s: np.ndarray) -> np.ndarray:
     s = np.clip(s, 0.0, 1.0)
@@ -77,44 +82,115 @@ def _weight(d_past_core: np.ndarray, falloff_m: float) -> np.ndarray:
     return w
 
 
-def _flatten(f: Feature, m: Metric, x: np.ndarray, y: np.ndarray
-             ) -> tuple[np.ndarray, np.ndarray]:
-    import shapely
-    rings = [np.column_stack(m.xy([p[0] for p in r], [p[1] for p in r])) for r in f.rings]
-    poly = shapely.Polygon(rings[0], rings[1:])
-    if not poly.is_valid:
-        poly = shapely.make_valid(poly)
-    inside = shapely.contains_xy(poly, x, y)
-    d = np.zeros_like(x)
-    out = ~inside
-    if out.any() and f.falloff_m > 0.0:
-        d[out] = shapely.distance(poly, shapely.points(x[out], y[out]))
-    elif out.any():
-        d[out] = np.inf
-    return np.full_like(x, f.z_m), _weight(d, f.falloff_m)
+class _Shape:
+    """One feature in a fixed metric plane: its plate (prepared) or its
+    line, ready to be asked at many points."""
+
+    def __init__(self, f: Feature, m: Metric) -> None:
+        import shapely
+        self.f = f
+        if f.kind == "flatten":
+            rings = [np.column_stack(m.xy([p[0] for p in r], [p[1] for p in r]))
+                     for r in f.rings]
+            poly = shapely.Polygon(rings[0], rings[1:])
+            self.poly = poly if poly.is_valid else shapely.make_valid(poly)
+            shapely.prepare(self.poly)
+        else:
+            line = f.rings[0]
+            self.px, self.py = m.xy([p[0] for p in line], [p[1] for p in line])
+            self.pz = np.array([p[2] for p in line], dtype=float)
+
+    def at(self, x: np.ndarray, y: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """``(height, weight)`` at metric points."""
+        return (self._flatten(x, y) if self.f.kind == "flatten" else self._ribbon(x, y))
+
+    def _flatten(self, x, y):
+        import shapely
+        f = self.f
+        inside = shapely.contains_xy(self.poly, x, y)
+        d = np.zeros_like(x)
+        out = ~inside
+        if out.any() and f.falloff_m > 0.0:
+            d[out] = shapely.distance(self.poly, shapely.points(x[out], y[out]))
+        elif out.any():
+            d[out] = np.inf
+        return np.full_like(x, f.z_m), _weight(d, f.falloff_m)
+
+    def _ribbon(self, x, y):
+        px, py, pz = self.px, self.py, self.pz
+        best_d = np.full_like(x, np.inf)
+        best_z = np.full_like(x, np.nan)
+        for k in range(len(px) - 1):
+            ax, ay, bx, by = px[k], py[k], px[k + 1], py[k + 1]
+            dx, dy = bx - ax, by - ay
+            ll = dx * dx + dy * dy
+            t = (np.zeros_like(x) if ll <= 0.0
+                 else np.clip(((x - ax) * dx + (y - ay) * dy) / ll, 0.0, 1.0))
+            d = np.hypot(x - (ax + t * dx), y - (ay + t * dy))
+            closer = d < best_d
+            best_d[closer] = d[closer]
+            best_z[closer] = pz[k] + t[closer] * (pz[k + 1] - pz[k])
+        return best_z, _weight(best_d - self.f.width_m / 2.0, self.f.falloff_m)
 
 
-def _ribbon(f: Feature, m: Metric, x: np.ndarray, y: np.ndarray
-            ) -> tuple[np.ndarray, np.ndarray]:
-    line = f.rings[0]
-    px, py = m.xy([p[0] for p in line], [p[1] for p in line])
-    pz = np.array([p[2] for p in line], dtype=float)
-    best_d = np.full_like(x, np.inf)
-    best_z = np.full_like(x, np.nan)
-    for k in range(len(line) - 1):
-        ax, ay, bx, by = px[k], py[k], px[k + 1], py[k + 1]
-        dx, dy = bx - ax, by - ay
-        ll = dx * dx + dy * dy
-        t = (np.zeros_like(x) if ll <= 0.0
-             else np.clip(((x - ax) * dx + (y - ay) * dy) / ll, 0.0, 1.0))
-        d = np.hypot(x - (ax + t * dx), y - (ay + t * dy))
-        closer = d < best_d
-        best_d[closer] = d[closer]
-        best_z[closer] = pz[k] + t[closer] * (pz[k + 1] - pz[k])
-    return best_z, _weight(best_d - f.width_m / 2.0, f.falloff_m)
+class Surface:
+    """THE AUTHORED SURFACE, prepared once about ``(lon0, lat0)`` and asked
+    at many points (:meth:`at`); :func:`compose` is one ask of a surface
+    prepared about the points themselves."""
 
+    def __init__(self, features: _t.Iterable[Feature], lon0: float, lat0: float) -> None:
+        self.features = tuple(features)
+        self.metric = Metric(lon0, lat0)
+        self._shapes: dict[int, _Shape] = {}
+        self._boxes = np.array([self._box(f) for f in self.features]).reshape(-1, 4)
 
-_SHAPES = {"flatten": _flatten, "ribbon": _ribbon}
+    def _box(self, f: Feature) -> tuple[float, float, float, float]:
+        x0, y0, x1, y1 = f.bounds()
+        rx = f.reach_m() / (self.metric.kx or _M_PER_DEG) + 1e-9
+        ry = f.reach_m() / _M_PER_DEG + 1e-9
+        return (x0 - rx, y0 - ry, x1 + rx, y1 + ry)
+
+    def _shape(self, k: int) -> _Shape:
+        got = self._shapes.get(k)
+        if got is None:
+            got = self._shapes[k] = _Shape(self.features[k], self.metric)
+        return got
+
+    def at(self, lon: _t.Any, lat: _t.Any, base: _t.Any, which: bool = False
+           ) -> tuple[np.ndarray, ...]:
+        """``(z, core)`` at ``(lon, lat)`` over the ground ``base``
+        (:func:`compose`'s contract); ``which``: ``(z, core, order)``, the
+        file ``order`` of the feature holding each core point (-1 none)."""
+        lon = np.atleast_1d(np.asarray(lon, dtype=float))
+        lat = np.atleast_1d(np.asarray(lat, dtype=float))
+        z = np.array(np.broadcast_to(np.asarray(base, dtype=float), lon.shape))
+        core = np.zeros(lon.shape, dtype=bool)
+        top = np.full(lon.shape, -1, dtype=int)
+        if not self.features or not lon.size:
+            return (z, core, top) if which else (z, core)
+        b = self._boxes
+        hit = ((b[:, 0] <= lon.max()) & (b[:, 2] >= lon.min())
+               & (b[:, 1] <= lat.max()) & (b[:, 3] >= lat.min()))
+        for k in np.flatnonzero(hit):
+            x0, y0, x1, y1 = b[k]
+            near = (lon >= x0) & (lon <= x1) & (lat >= y0) & (lat <= y1)
+            if not near.any():
+                continue
+            x, y = self.metric.xy(lon[near], lat[near])
+            fz, w = self._shape(int(k)).at(x, y)
+            sub = z[near]
+            ok = w > 0.0
+            sub[ok] = sub[ok] + w[ok] * (fz[ok] - sub[ok])
+            full = w >= 1.0
+            sub[full] = fz[full]                   # the author's, whatever lies below
+            z[near] = sub
+            c = core[near]
+            c[ok] = w[ok] >= 1.0
+            core[near] = c
+            t = top[near]
+            t[ok] = np.where(full[ok], self.features[k].order, -1)
+            top[near] = t
+        return (z, core, top) if which else (z, core)
 
 
 def compose(features: _t.Iterable[Feature], lon: _t.Any, lat: _t.Any,
@@ -126,29 +202,7 @@ def compose(features: _t.Iterable[Feature], lon: _t.Any, lat: _t.Any,
     weight (its height is the author's, whatever ``base`` is)."""
     lon = np.atleast_1d(np.asarray(lon, dtype=float))
     lat = np.atleast_1d(np.asarray(lat, dtype=float))
-    z = np.array(np.broadcast_to(np.asarray(base, dtype=float), lon.shape))
-    core = np.zeros(lon.shape, dtype=bool)
-    feats = tuple(features)
-    if not feats or not lon.size:
-        return z, core
-    m = Metric(float(np.mean(lon)), float(np.mean(lat)))
-    for f in feats:
-        reach_deg = f.reach_m() / (m.kx or _M_PER_DEG) + 1e-9
-        x0, y0, x1, y1 = f.bounds()
-        near = ((lon >= x0 - reach_deg) & (lon <= x1 + reach_deg)
-                & (lat >= y0 - f.reach_m() / _M_PER_DEG - 1e-9)
-                & (lat <= y1 + f.reach_m() / _M_PER_DEG + 1e-9))
-        if not near.any():
-            continue
-        x, y = m.xy(lon[near], lat[near])
-        fz, w = _SHAPES[f.kind](f, m, x, y)
-        sub = z[near]
-        ok = w > 0.0
-        sub[ok] = sub[ok] + w[ok] * (fz[ok] - sub[ok])
-        full = w >= 1.0
-        sub[full] = fz[full]                   # the author's, whatever lies below
-        z[near] = sub
-        c = core[near]
-        c[ok] = w[ok] >= 1.0
-        core[near] = c
-    return z, core
+    if not lon.size:
+        return np.array(np.broadcast_to(np.asarray(base, dtype=float), lon.shape)), \
+            np.zeros(lon.shape, dtype=bool)
+    return Surface(features, float(np.mean(lon)), float(np.mean(lat))).at(lon, lat, base)

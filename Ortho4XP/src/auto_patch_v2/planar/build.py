@@ -82,6 +82,7 @@ from .road_yield import road_cut_ground, road_cut_outlines, road_yield_records
 from .structure_approach import wall_field
 from .structure_road import mouth_pair_roads
 from ..airport.tunnel_objects import TunnelObjectStats
+from ..airport.authored_ground import STRUCTURES_OFF, objects_authored
 from ..airport.door_wells import DoorStats
 from ..airport.sunken_roads import SunkenRoadStats
 from .pack_reads import held_read, pack_reads, ring_reads, wall_corridor_reads
@@ -335,6 +336,11 @@ def build(airport: Airport, classification: Classification, law: Law,
     # again without them
     objects, classification, _tk_notes = full_hidden(objects, classification, cache, law,
                                                      airport)
+    # G2 (spec msfs-authored-ground §1, owner 2026-12-16 19:09Z "our bridge
+    # code doesn't run"): a pack whose objects stand on its authored ground
+    # brings its own bridges -- no deck is generated, no bore, channel or
+    # basin is cut, no bridge ground is read (G1 left no pack object to read)
+    off = objects_authored(getattr(airport, "authored_ground", None))
     takes: tuple = ()
     from .deck_span_cut import at_grade_cells
     for _tk_pass in (0, 1):
@@ -413,7 +419,7 @@ def build(airport: Airport, classification: Classification, law: Law,
                                                                objects, cache))
     shells, shell_notes = list(shells), list(shell_notes)
     shell_ids = pit_skip(shells)
-    channels, chstats = channels_after_basins(
+    channels, chstats = ([], ChannelStats()) if off else channels_after_basins(
         airport, classification, law, objects, corridors, extra, plates, cache, orep,
         hard_claims, frozenset(tstats.shell_claimed), synth_claims, reads=rings,
         skip_split=shell_ids, floor_group=pit_group(floors, objects))
@@ -456,7 +462,7 @@ def build(airport: Airport, classification: Classification, law: Law,
         # the pack bridge bodies over every crossing we generated are hidden,
         # a combined frame a generated deck takes is dropped whole and never
         # refuses our decks (``deck_takeover.decide_crossings``)
-        decks, gen_notes = decide_crossings(
+        decks, gen_notes = (decks, [STRUCTURES_OFF]) if off else decide_crossings(
             decks, takes, objects, cache, classification, airport, law,
             [c.footprint for c in corridors] + [f.footprint for f in floors], deck_notes,
             covered=roads_under([b for t in takes for b in t.bridges], airport, law))
@@ -496,7 +502,8 @@ def build(airport: Airport, classification: Classification, law: Law,
                   *(f"level seed: {n}" for n in seed_notes), *deck_notes, *group_notes]
     cl_read = classification   # the roles before the cuts (``planar/cut_frame``)
     laps.lap("decks")
-    classification, tunnels, sstats = build_structures(airport, classification, law, objects,
+    classification, tunnels, sstats = (classification, [], StructureStats()) if off \
+        else build_structures(airport, classification, law, objects,
                                                        corridors, extra, plates, channels,
                                                        portals=tstats.portals,
                                                        edge_bridges=bridges,
@@ -573,7 +580,8 @@ def build(airport: Airport, classification: Classification, law: Law,
     classification, mroad_notes = mouth_pair_roads(airport, classification,
                                                    law, tunnels)
     sstats.mouth_roads.extend(mroad_notes)
-    classification, basins, bstats = build_basins(airport, classification, law, tunnels,
+    classification, basins, bstats = (classification, [], BasinStats()) if off \
+        else build_basins(airport, classification, law, tunnels,
                                                   objects, cache, report=orep,
                                                   channels=channels,
                                                   claimed=frozenset(tstats.shell_claimed),
@@ -772,8 +780,10 @@ def build(airport: Airport, classification: Classification, law: Law,
     in_cut = tuple(getattr(airport, "cut_portals", ()) or ())
     for _line in _cp_lines(airport.icao, in_cut):
         print(f"  [planar] {_line}")
-    zs, stats.covered_ground = covered_ground(airport, classification, law, xs, ys, zs,
-                                              objects, bridges, (*decks, *held_back), in_cut)
+    if not off:
+        zs, stats.covered_ground = covered_ground(airport, classification, law, xs, ys, zs,
+                                                  objects, bridges, (*decks, *held_back),
+                                                  in_cut)
     if stats.covered_ground.rings:
         print(f"  [planar] {stats.covered_ground.line()}")
     # 19ad / 39 (#951): a band vertex beside a road cut out of zone 2 reads
@@ -788,7 +798,7 @@ def build(airport: Airport, classification: Classification, law: Law,
     # #1935: under a mapped bridge the DEM's deck is not the ground — the
     # vertices no airside face carries read the ground beside the deck
     # (``airport/bridge_ground``; ramp targets still win below)
-    bruns = bridge_runs(airport, law)
+    bruns = () if off else bridge_runs(airport, law)
     if bruns:
         zs, stats.bridge_ground = bridge_ground(bruns, xs, ys, zs,
                                                 _airside_vertices(faces, face_vs),

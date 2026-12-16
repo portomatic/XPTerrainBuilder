@@ -14,7 +14,7 @@ import typing as _t
 
 import numpy as np
 
-from ..model.constraints import ConstraintSet
+from ..model.constraints import ConstraintSet, row_metre_scale
 from .api import Residual
 from .project import ProjectionReport, ZoneClampReport
 from .project_strip import StripReport
@@ -34,19 +34,6 @@ __all__ = ["DesignReport", "residual", "settled_flip", "hard_exceeds",
 #: readers rounding opposite ways; ONE derivation ends that.  Absolute, not
 #: relative to the row: it is the solver's floor, not the surface's.
 HARD_READ_EPS = 1e-9
-
-
-def row_metre_scale(terms: _t.Iterable[tuple[int, float]]) -> float:
-    """THE METRE SCALE OF ONE LAW ROW: ``2 / Σ|c|`` over the row's OWN
-    terms — every vertex it names, pinned or free (1 for a two-vertex Δz
-    row, ``≈ d/2`` for a vertical-curve row).  The ONE derivation the
-    design report, its infeasibility certificate and ``v2_solve_replay
-    --why-hard`` read a hard row's violation in (lane ``surfacesettle``,
-    issues #21/#22): scaled by the REDUCED sum instead, a row with a pinned
-    side read double and one whose free term was a 0.097 interpolation
-    weight read 20x (GEML 3.5369 m reported, 0.1719 m on the surface)."""
-    s = sum(abs(float(c)) for _v, c in terms)
-    return 2.0 / s if s > 0.0 else 1.0
 
 
 def hard_metres(one: list, hard_i: np.ndarray, raw: np.ndarray) -> np.ndarray:

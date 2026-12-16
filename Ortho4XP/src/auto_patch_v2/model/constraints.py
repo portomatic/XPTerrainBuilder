@@ -18,7 +18,7 @@ import math
 import typing as _t
 
 __all__ = [
-    "pinned_vertices", "row_vertices", "Source", "Pin", "Diff", "Flat", "Band", "Offset", "Linear",
+    "pinned_vertices", "row_vertices", "row_metre_scale", "row_violation_m", "Source", "Pin", "Diff", "Flat", "Band", "Offset", "Linear",
            "Row", "ConstraintSet", "REACH_GENERATOR"]
 
 #: The generator name of the ROUTE-REACH bands (RULINGS 2026-09-04o: the
@@ -312,3 +312,43 @@ def pinned_vertices(rows, generator: str) -> set[int]:
     already holds."""
     return {r.v for r in rows
             if isinstance(r, Pin) and r.source.generator == generator}
+
+
+def row_metre_scale(terms: _t.Iterable[tuple[int, float]]) -> float:
+    """THE METRE SCALE OF ONE LAW ROW: ``2 / Σ|c|`` over the row's OWN
+    terms — every vertex it names, pinned or free (1 for a two-vertex Δz
+    row, ``≈ d/2`` for a vertical-curve row).  The ONE derivation the
+    design report, its infeasibility certificate and ``v2_solve_replay
+    --why-hard`` read a hard row's violation in (lane ``surfacesettle``,
+    issues #21/#22): scaled by the REDUCED sum instead, a row with a pinned
+    side read double and one whose free term was a 0.097 interpolation
+    weight read 20x (GEML 3.5369 m reported, 0.1719 m on the surface)."""
+    s = sum(abs(float(c)) for _v, c in terms)
+    return 2.0 / s if s > 0.0 else 1.0
+
+
+def row_violation_m(r: "Row", z: _t.Any) -> float:
+    """The row's violation at ``z`` (any vertex-indexed heights) in METRES
+    of surface (``<= 0`` held); ``-inf`` for a ``Pin`` or ``Flat``."""
+    if isinstance(r, Diff):
+        return (abs(float(z[r.a]) - float(z[r.b]) - float(r.rel))
+                - r.cap * r.d)
+    if isinstance(r, Band):
+        v = float(z[r.v])
+        out = -math.inf
+        if r.lo is not None:
+            out = max(out, r.lo - v)
+        if r.hi is not None:
+            out = max(out, v - r.hi)
+        return float(out)
+    if isinstance(r, Offset):
+        return r.min_delta - (float(z[r.a]) - float(z[r.b]))
+    if isinstance(r, Linear):
+        s = sum(c * float(z[v]) for v, c in r.terms)
+        out = -math.inf
+        if r.hi is not None:
+            out = max(out, s - r.hi)
+        if r.lo is not None:
+            out = max(out, r.lo - s)
+        return float(out) * row_metre_scale(r.terms)
+    return -math.inf

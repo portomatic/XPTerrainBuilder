@@ -58,13 +58,14 @@ import typing as _t
 
 import numpy as np
 
+from ..model.constraints import row_violation_m as _violation_m
 from ..model.constraints import (Band, ConstraintSet, Diff, Flat, Linear,
                                  Offset, Pin, Row)
 from ..law import Law
 from ..law.tables import design as design_law
 from ..model.planar import PlanarMap
 from .api import Solution
-from .design_report import DesignReport, row_metre_scale
+from .design_report import DesignReport
 from .design_roles import hard_rulings, ruling_head
 
 __all__ = ["row_vertices", "hard_violated", "release_pins", "stage1_read_pins",
@@ -79,32 +80,6 @@ def row_vertices(r: Row) -> tuple[int, ...]:
     if isinstance(r, Flat):
         return tuple(r.group)
     return tuple(v for v, _c in r.terms)
-
-
-def _violation_m(r: Row, z: np.ndarray) -> float:
-    """The row's violation at ``z`` in METRES of surface (``<= 0`` held)."""
-    if isinstance(r, Diff):
-        return (abs(float(z[r.a]) - float(z[r.b]) - float(r.rel))
-                - r.cap * r.d)
-    if isinstance(r, Band):
-        v = float(z[r.v])
-        out = -np.inf
-        if r.lo is not None:
-            out = max(out, r.lo - v)
-        if r.hi is not None:
-            out = max(out, v - r.hi)
-        return float(out)
-    if isinstance(r, Offset):
-        return r.min_delta - (float(z[r.a]) - float(z[r.b]))
-    if isinstance(r, Linear):
-        s = sum(c * float(z[v]) for v, c in r.terms)
-        out = -np.inf
-        if r.hi is not None:
-            out = max(out, s - r.hi)
-        if r.lo is not None:
-            out = max(out, r.lo - s)
-        return float(out) * row_metre_scale(r.terms)
-    return -np.inf
 
 
 def hard_violated(cs: ConstraintSet, z: _t.Sequence[float],

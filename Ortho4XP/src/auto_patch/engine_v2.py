@@ -263,11 +263,16 @@ def fresh_pack_dump(xplane_root: str, icao: str, lat: int, lon: int) -> str | No
     # crashed on a stock Global Airports tile, six airports refused twice).
     cache_dir = _dsf2.mod_cache_dir(FNAMES.airport_mod_cache_root(), sel.name)
     try:
-        dump = _DSFR.ensure_dsf_text_path(dsf_path, cache_dir,
-                                          raise_on_failure=True)
+        # spec msfs-authored-ground §1 G1: a pack whose objects stand on its
+        # own authored ground is never read, so never dumped
+        from auto_patch_v2.airport import authored_ground as _ag
+        authored = _ag.pack_has_ground(sel.root) and _ag.objects_authored(
+            _ag.read(_ag.path_in(sel.root)))
+        dump = None if authored else _DSFR.ensure_dsf_text_path(
+            dsf_path, cache_dir, raise_on_failure=True)
         if dump:
             fresh_object_footprints(dsf_path, cache_dir, xplane_root)
-        if getattr(sel, "pages_from", ""):   # #1630: the pages' pack (Global Airports)
+        if getattr(sel, "pages_from", "") and not authored:   # #1630: the pages' pack
             fresh_dumps([sel.pages_root], lat, lon)
         _fresh_companion_dumps(sel.root, lat, lon, icao)
         _fresh_mesh_dumps(sel.root, lat, lon)

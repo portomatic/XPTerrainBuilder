@@ -308,6 +308,7 @@ def gate(args):
     _authored = authored_layer(_root, lambda x, y: DC.mesh_z(sampler, x, y)) if _root else None
     if _authored is not None:
         rep["authored"] = _authored
+        rep["authored"]["seat"] = _authored_seat(args, _root, patch, sampler)
     _agp_joins(rep, tile, sampler,
                [parse_site(t) for t in getattr(args, "site", None) or ()])
     sites = [parse_site(t) for t in getattr(args, "site", None) or ()]
@@ -592,6 +593,24 @@ def judge(rep, sites=(), base=None):
                       "INCOMPLETE" if "NOT MEASURED" in layers or rep["incomplete"]
                       else "PASS")
     return rep
+
+
+def _authored_seat(args, root, patch, sampler):
+    """The skirt-aware seat of an authored-ground pack's objects on the
+    drawn mesh (``drawn_authored.seat_layer``), per ``--site`` (a box of
+    half-side R) and in-core."""
+    import numpy as np
+    from drawn_authored import pack_placements, seat_layer
+    z = np.vectorize(lambda x, y: DC.mesh_z(sampler, float(x), float(y)), otypes=[float])
+    regions = {}
+    for name, lat, lon, r in (parse_site(t) for t in getattr(args, "site", None) or ()):
+        regions[name] = (lambda la, lo, a=lat, b=lon, rr=r: abs(la - a) * 111_320.0 < rr
+                         and abs(lo - b) * 111_320.0 * math.cos(math.radians(a)) < rr)
+    try:
+        rows = pack_placements(root, os.path.join(os.path.dirname(patch), "authored_seat"))
+    except Exception as exc:                      # the gate reports, never dies here
+        return {"verdict": "NOT MEASURED", "why": f"{type(exc).__name__}: {exc}"}
+    return seat_layer(root, rows, z, z, regions)
 
 
 def parse_site(text):

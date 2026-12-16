@@ -1,9 +1,10 @@
 """A pack's AUTHORED GROUND (its shipped terraforming, the MSFS port, owner
 2026-12-16): read from ``<pack>/msfs_terrain.geojson``, composed in layer
 order over the ground, written into the tile raster, drawn into the patch
-on groundside and apron vertices only, and every object of the pack kept
-as authored and never read.  Synthetic files in ``tmp_path``; no airport,
-no corpus, no network."""
+on every vertex but the runway's (kept exactly where our law holds it), and
+every object of the pack kept as authored and never read (spec
+msfs-authored-ground-design-20261216 §1/§2/§4/§0.5, twins T1-T8).
+Synthetic files in ``tmp_path``; no airport, no corpus, no network."""
 from __future__ import annotations
 
 import json
@@ -121,44 +122,29 @@ def test_dem_prep_shapes_only_the_posts_the_ground_reaches(tmp_path):
     assert dem.alt_dem[0, 0] == pytest.approx(300.0)      # ~1.3 km out: untouched
 
 
-def test_every_row_of_a_shaped_pack_is_kept_as_authored(tmp_path):
-    from auto_patch_v2.airport import terrain_feature as TF
-    rows = [types.SimpleNamespace(def_path="objects/a.obj"),
-            types.SimpleNamespace(def_path="objects/b.obj")]
-    dump = types.SimpleNamespace(placements=rows)
-    assert TF.feature_rows(dump, _pack(tmp_path, [_square(50, 1.0, 0)])) == frozenset({0, 1})
+def _planar(roles, xy):
+    return types.SimpleNamespace(
+        vertices={v: types.SimpleNamespace(xy=xy[v], incident_faces=(v,)) for v in xy},
+        roles_at=lambda v: (roles[v],))
 
 
-def test_the_object_read_reads_nothing_of_a_shaped_pack(tmp_path):
-    from auto_patch_v2.airport import obj8 as O
-    root = _pack(tmp_path, [_square(50, 1.0, 0)])
-    objs, rep = O.read_placed_objects(
-        [("dsf:obj0", "objects/missing.obj", (0.0, 0.0), 90.0, 2.5, "OBJECT_AGL"),
-         ("dsf:obj1", "objects/missing.obj", (5.0, 0.0), 0.0, 341.0, "OBJECT_MSL")],
-        root, None, lambda x, y: 300.0, 2.5, 0.2, 1.0, floor_plate_normal_y_min=0.9)
-    assert [o.terrain_feature for o in objs] == [True, True]
-    assert objs[0].agl_m == 2.5 and objs[1].agl_m == 0.0
-    assert not any(o.witnesses for o in objs) and rep.placements == 2
+def _airport(g, base=300.0):
+    from auto_patch_v2.model.frame import Frame
+    return types.SimpleNamespace(
+        authored_ground=g, frame=Frame("ZZZZ", (LAT0, LON0), 7),
+        dem=types.SimpleNamespace(z_many=lambda xs, ys: np.full(len(xs), base)))
 
 
-def test_the_patch_takes_the_ground_on_groundside_and_apron_only(tmp_path):
+def test_the_patch_takes_the_ground_everywhere_but_the_runway(tmp_path):
     from auto_patch_v2.constraints import authored_ground as CA
     from auto_patch_v2.law.tables import load_default
-    from auto_patch_v2.model.frame import Frame
     g = AG.read(AG.path_in(_pack(tmp_path, [_square(100, 340.0, 50)])))
-    frame = Frame("ZZZZ", (LAT0, LON0), 7)
     roles = {0: "apron", 1: "service_road", 2: "primary_parallel", 3: "runway",
              4: "apron", 5: "groundside_pavement"}
     xy = {0: (0.0, 0.0), 1: (20.0, 0.0), 2: (40.0, 0.0), 3: (60.0, 0.0),
           4: (120.0, 0.0), 5: (500.0, 0.0)}              # 4: in the falloff; 5: outside
-    planar = types.SimpleNamespace(
-        vertices={v: types.SimpleNamespace(xy=xy[v], incident_faces=(v,)) for v in xy},
-        roles_at=lambda v: (roles[v],))
-    airport = types.SimpleNamespace(
-        authored_ground=g, frame=frame,
-        dem=types.SimpleNamespace(z_many=lambda xs, ys: np.full(len(xs), 300.0)))
-    rows = CA.authored_ground_rows(planar, load_default(), airport)
-    assert sorted(r.terms[0][0] for r in rows) == [0, 1]
+    rows = CA.authored_ground_rows(_planar(roles, xy), load_default(), _airport(g))
+    assert sorted(r.terms[0][0] for r in rows) == [0, 1, 2]     # the taxiway too (A2)
     assert all(r.lo == r.hi == pytest.approx(340.0) for r in rows)
 
 
@@ -166,3 +152,158 @@ def test_no_ground_no_rows():
     from auto_patch_v2.constraints import authored_ground as CA
     airport = types.SimpleNamespace(authored_ground=None)
     assert CA.authored_ground_rows(types.SimpleNamespace(vertices={1: None}), None, airport) == []
+
+
+# ── T1: the switch (spec §1) ─────────────────────────────────────────────
+@pytest.mark.parametrize("top,authored", [
+    ({}, True), ({"source": "msfs", "objects": "authored"}, True),
+    ({"source": "xplane_mesh"}, False), ({"source": "msfs", "objects": "graded"}, False)])
+def test_the_switch_reads_the_contract(tmp_path, top, authored):
+    g = AG.read(AG.path_in(_pack(tmp_path, [_square(50, 1.0, 0)], **top)))
+    assert AG.objects_authored(g) is authored
+    assert not AG.objects_authored(None)
+    assert ("none read" in AG.log_line("ZZZZ", g)) is authored
+
+
+def test_an_authored_pack_feeds_no_inset_footprint(tmp_path):
+    """G4 (OWNER CALL 4): the lidar inset mask reads no MSFS pack's DSF."""
+    import O4_File_Names as FNAMES
+    import O4_Airport_Elevation_Insets as INS
+    cs = tmp_path / "Custom Scenery"
+    pack = cs / "ZZZZ pack"
+    nav = pack / "Earth nav data"
+    dsf = nav / (FNAMES.long_latlon(33, -112) + ".dsf")
+    dsf.parent.mkdir(parents=True)
+    dsf.write_bytes(b"")
+    (nav / "apt.dat").write_text("I\n", encoding="utf-8")
+    box = (-112.01, 33.42, -111.99, 33.44)
+    assert INS._airport_pack_dsf_paths(str(tmp_path), box) == [str(dsf)]
+    _pack(pack, [_square(50, 1.0, 0)])
+    assert INS._airport_pack_dsf_paths(str(tmp_path), box) == []
+
+
+# ── schema tolerance (spec §7.2) ─────────────────────────────────────────
+def test_the_v10_fields_are_tolerated(tmp_path):
+    hm = _heightmap()
+    hm["properties"].update(line=[[LON0, LAT0], [LON0 + 0.001, LAT0]], line_width_m=30.0,
+                            line_profile=[1.0, 2.0], falloff_m=12.0)
+    plate = _square(50, 340.0, 10)
+    plate["properties"].update(need={"type": "MultiPolygon", "coordinates": []},
+                               need_margin_m=0)
+    g = AG.read(AG.path_in(_pack(tmp_path, [plate, hm], geoid_undulation_m=-30.2)))
+    assert len(g.features) == 1 and g.skipped == {"heightmap (footprint unconfirmed)": 1}
+    assert g.source == "msfs" and g.clipped == ()
+
+
+# ── T6/T7: the shortcut repair (spec §0.5 S2, OWNER CALL 7) ──────────────
+def _need(plate, *boxes):
+    polys = [[[_ll(x0, y0), _ll(x1, y0), _ll(x1, y1), _ll(x0, y1), _ll(x0, y0)]]
+             for x0, y0, x1, y1 in boxes]
+    plate["properties"]["need"] = {"type": "MultiPolygon", "coordinates": polys}
+    return plate
+
+
+def test_a_lazy_plate_shrinks_to_the_union_of_every_need(tmp_path):
+    """Plate A (400 m) needs a 20 m pad at its west end; plate B, over A's
+    east end, needs a pad there too: A keeps BOTH pads (the union strands
+    none), each widened by ``need_margin_m``, and gives the rest back."""
+    a = _need(_square(200, 340.0, 10), (-190, -10, -170, 10))
+    b = _need(_square(30, 340.0, 10, layer=1), (150, -10, 170, 10))
+    b["geometry"]["coordinates"] = [[_ll(140, -30), _ll(200, -30), _ll(200, 30),
+                                     _ll(140, 30), _ll(140, -30)]]
+    g = AG.read(AG.path_in(_pack(tmp_path, [a, b])))
+    assert [c.order for c in g.clipped] == [0]
+    assert g.clipped[0].kept_m2 < 0.5 * g.clipped[0].area_m2
+    a_parts = [f for f in g.features if f.order == 0]
+    z, core = _at(a_parts, [(-180, 0), (-180 - 14, 0), (160, 0), (0, 0), (-100, 100)],
+                  base=300.0)
+    assert core.tolist() == [True, True, True, False, False]
+    assert z[3] < 340.0
+
+
+def test_a_plate_with_no_need_or_enough_need_is_kept_whole(tmp_path):
+    whole = _square(100, 340.0, 0)                                   # no need: kept
+    busy = _need(_square(30, 341.0, 0), (-30, -30, 30, 10))           # 2/3 covered: kept
+    busy["geometry"]["coordinates"] = [[_ll(300, -30), _ll(360, -30), _ll(360, 30),
+                                        _ll(300, 30), _ll(300, -30)]]
+    busy["properties"]["need"]["coordinates"] = [[[_ll(300, -30), _ll(360, -30),
+                                                   _ll(360, 10), _ll(300, 10),
+                                                   _ll(300, -30)]]]
+    g = AG.read(AG.path_in(_pack(tmp_path, [whole, busy])))
+    assert g.clipped == () and len(g.features) == 2
+
+
+def test_dem_prep_embanks_a_clipped_edge_within_the_ramp_law(tmp_path):
+    a = _need(_square(200, 310.0, 5), (-190, -10, -170, 10))
+    g = AG.read(AG.path_in(_pack(tmp_path, [a])))
+    e = AG.embanked(g, lambda lo, la: np.full(np.shape(lo), 300.0), 0.05)
+    assert [f.falloff_m for f in e.features] == [pytest.approx(200.0)]   # 10 m / 5 %
+    assert AG.embanked(g, lambda lo, la: np.full(np.shape(lo), 310.0), 0.05) \
+        .features[0].falloff_m == 5.0
+
+
+# ── T2: the sharp sampler (spec §2) ──────────────────────────────────────
+class _FlatDem:
+    posting_m = 30.0
+
+    def z_many(self, xs, ys):
+        return np.full(len(xs), 300.0)
+
+
+def test_the_sampler_reads_the_cores_sharp_and_the_raster_elsewhere(tmp_path):
+    import pickle
+    from auto_patch_v2.model.frame import Frame
+    g = AG.read(AG.path_in(_pack(tmp_path, [_ribbon(330.0, 340.0, 100.0, 10.0, 10.0)])))
+    frame = Frame("ZZZZ", (LAT0, LON0), 7)
+    inner = _FlatDem()
+    dem = AG.sampler(inner, g, frame)
+    to_xy, _ll2 = frame.transformers()
+    pts = [to_xy(*_ll(25, 0)), to_xy(*_ll(50, 30))]
+    xs, ys = zip(*pts, strict=True)
+    assert dem.z_many(xs, ys).tolist() == pytest.approx([332.5, 300.0], abs=0.05)
+    assert dem.z(*pts[0]) == pytest.approx(332.5, abs=0.05)
+    assert dem.posting_m == 30.0
+    assert AG.sampler(inner, None, frame) is inner
+    back = pickle.loads(pickle.dumps(dem))              # a pool worker's copy
+    assert back._surface is None
+    assert back.z_many(xs, ys).tolist() == pytest.approx([332.5, 300.0], abs=0.05)
+
+
+# ── T3/T4: kept where our law holds, soft where it does not (A2) ─────────
+def test_a_legal_core_is_kept_and_an_illegal_one_stays_soft():
+    from auto_patch_v2.constraints import authored_ground as CA
+    from auto_patch_v2.law.tables import load_default
+    from auto_patch_v2.model.constraints import Diff, Linear, Pin, Source
+    law = load_default()
+    head = "rulesets.taxi.longitudinal centreline"
+    assert head in law.tables.emit.design.hard_rulings
+    tgt = Source("authored_ground", CA.RULING, ("sha",))
+    law_src = Source("taxi", head + " (test)", ())
+    rows = [Linear(((v, 1.0),), z, z, tgt)
+            for v, z in ((0, 340.0), (1, 340.2), (2, 345.0), (3, 341.0), (4, 341.0))]
+    rows += [Diff(0, 1, 0.015, 20.0, law_src),     # 0.2 m over 20 m at 1.5 %: holds
+             Diff(1, 2, 0.015, 20.0, law_src),     # 4.8 m over 20 m: fails
+             Pin(3, 341.0, Source("seam", "seam (test)", ())),
+             Pin(4, 342.0, Source("seam", "seam (test)", ()))]
+    counts: dict = {}
+    out = CA.keep_legal(rows, law, counts)
+    kept = {r.v for r in out if isinstance(r, Pin) and r.source.ruling == CA.KEPT}
+    assert kept == {0}
+    soft = {r.terms[0][0] for r in out if isinstance(r, Linear)}
+    assert soft == {1, 2, 3, 4}
+    assert counts["authored_ground.kept"] == 1
+    assert "authored_ground kept" in law.tables.emit.design.yielding_pin_rulings
+
+
+# ── T5: released under the pack's structures (R2) ────────────────────────
+def test_the_airside_over_a_pack_structure_takes_the_authored_ground(tmp_path):
+    from auto_patch_v2.constraints import authored_ground as CA
+    from auto_patch_v2.law.tables import load_default
+    g = AG.read(AG.path_in(_pack(tmp_path, [_square(100, 330.0, 20)])))
+    roles = {0: "primary_parallel", 1: "apron", 2: "runway", 3: "apron"}
+    xy = {0: (0.0, 0.0), 1: (10.0, 0.0), 2: (20.0, 0.0), 3: (400.0, 0.0)}
+    fixed, rep = CA.released_under_structures(
+        _planar(roles, xy), load_default(), _airport(g),
+        {0: 336.0, 1: 331.0, 2: 336.0, 3: 336.0})
+    assert fixed == {0: pytest.approx(330.0)}
+    assert rep["vertices"] == 1 and rep["max_drop_m"] == pytest.approx(6.0)

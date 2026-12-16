@@ -14,6 +14,13 @@ load_order``), the LOWEST first, so a pack drawn above another shapes the
 ground last.  Every feature on the tile is applied, whichever airport it
 belongs to (a pack's plate 22 km from its runways is still its ground).
 
+A plate the shortcut repair clipped (``authored_ground.read``: its core
+shrunk to what its objects need) falls to the real terrain this raster
+holds no steeper than the groundside ramp law (``[terrace]
+groundside_ramp_max``): its edge is widened into an embankment here, the
+one reader that holds the real terrain under it (``authored_ground.
+embanked``).
+
 Records one ``authored_ground_provenance`` entry per pack on the DEM
 object.  Never takes a build down: a failure leaves the surface as it
 was and says so at verbosity 0.
@@ -27,7 +34,7 @@ import numpy as np
 
 import O4_UI_Utils as UI
 
-__all__ = ["overlay_authored_ground"]
+__all__ = ["overlay_authored_ground", "raster_z"]
 
 
 def tile_grounds(tile: _t.Any, xplane_root: str | None = None) -> list:
@@ -94,6 +101,23 @@ def apply_to_dem(dem: _t.Any, tile_lat: float, tile_lon: float,
     return moved
 
 
+def raster_z(dem: _t.Any, tile_lat: float, tile_lon: float,
+             lon: np.ndarray, lat: np.ndarray) -> np.ndarray:
+    """``dem.alt_dem`` read bilinear at WGS84 points (NaN off the tile)."""
+    nx, ny = int(dem.nxdem), int(dem.nydem)
+    c = (np.asarray(lon, float) - tile_lon - dem.x0) / ((dem.x1 - dem.x0) / max(nx - 1, 1))
+    r = (dem.y1 - (np.asarray(lat, float) - tile_lat)) / ((dem.y1 - dem.y0) / max(ny - 1, 1))
+    out = np.full(c.shape, np.nan)
+    ok = (c >= 0) & (r >= 0) & (c <= nx - 1) & (r <= ny - 1)
+    c0 = np.clip(np.floor(c[ok]).astype(int), 0, nx - 2)
+    r0 = np.clip(np.floor(r[ok]).astype(int), 0, ny - 2)
+    fc, fr = c[ok] - c0, r[ok] - r0
+    a = np.asarray(dem.alt_dem, dtype=float)
+    out[ok] = ((1 - fr) * ((1 - fc) * a[r0, c0] + fc * a[r0, c0 + 1])
+               + fr * ((1 - fc) * a[r0 + 1, c0] + fc * a[r0 + 1, c0 + 1]))
+    return out
+
+
 def overlay_authored_ground(tile: _t.Any) -> None:
     """THE DEM-ASSEMBLY STEP (module docstring)."""
     dem = getattr(tile, "dem", None)
@@ -106,8 +130,14 @@ def overlay_authored_ground(tile: _t.Any) -> None:
                   str(error), ") - DEM prep left as it was.")
         return
     stamped = list(getattr(dem, "authored_ground_provenance", None) or [])
+    if grounds:
+        from auto_patch_v2.airport import authored_ground as AG
+        from auto_patch_v2.law.tables import load_default
+        grade = float(load_default().tables.emit.terrace.groundside_ramp_max)
     for name, ground in grounds:
         try:
+            ground = AG.embanked(ground, lambda lo, la: raster_z(
+                dem, float(tile.lat), float(tile.lon), lo, la), grade)
             moved = apply_to_dem(dem, float(tile.lat), float(tile.lon), ground.features)
         except Exception as error:
             UI.vprint(0, "   ERROR: authored ground of", name, "not applied (",
@@ -115,7 +145,8 @@ def overlay_authored_ground(tile: _t.Any) -> None:
             continue
         stamped.append({"pack": name, "sha256": ground.sha256,
                         "features": len(ground.features), "posts": moved,
-                        "skipped": dict(ground.skipped)})
+                        "skipped": dict(ground.skipped),
+                        "clipped": [c.order for c in ground.clipped]})
         UI.vprint(1, "   [authored-ground] %s: %d features, %d DEM posts shaped%s"
                   % (name, len(ground.features), moved,
                      "; skipped " + ", ".join("%d %s" % (n, k) for k, n in

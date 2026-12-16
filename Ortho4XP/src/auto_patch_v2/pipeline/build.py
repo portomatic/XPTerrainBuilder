@@ -394,12 +394,10 @@ def pack_stage(icao: str, airport, law: Law, inputs: Inputs, lrep,
     airport = _dc.replace(airport, terrain_decks=tuple(
         o.terrain_fit for o in pack_objects if getattr(o, "terrain_fit", None) is not None))
     _say("  " + _terrain_shaped.log_line(icao, airport.terrain_decks), out)
-    # owner 2026-12-16: the pack's authored ground (its shipped terraforming)
-    from ..airport import authored_ground as _authored
-    _pack_root = getattr(airport.pack, "pack_root", "")
-    if _authored.pack_has_ground(_pack_root):
-        airport = _dc.replace(airport, authored_ground=_authored.read(
-            _authored.path_in(_pack_root)))
+    # owner 2026-12-16: the pack's authored ground (its shipped terraforming),
+    # read at load (``airport/load``, spec §1.2)
+    if airport.authored_ground is not None:
+        from ..airport import authored_ground as _authored
         _say("  " + _authored.log_line(icao, airport.authored_ground), out)
     # owner RULINGS 2026-11-13i: the terrain models' origin sets
     from ..airport import terrain_model as _terrain_model
@@ -682,9 +680,12 @@ def _build(icao: str, inputs: Inputs, out_dir: str | Path, config: Config | None
     # drapes as pavement is generated as an X-Plane road, its span out of
     # the pavement sources -- read once, before the stage cache keys them
     from ..planar.road_bridge_gen import attach_road_bridges
+    from ..airport.authored_ground import objects_authored as _objects_authored
     _rb_notes: list[str] = []
-    airport = attach_road_bridges(airport, law, _rb_notes, pack_objects, ocache,
-                                  inputs.mod_cache_root)
+    # spec msfs-authored-ground §1 G2: the pack's own bridges stand
+    if not _objects_authored(airport.authored_ground):
+        airport = attach_road_bridges(airport, law, _rb_notes, pack_objects, ocache,
+                                      inputs.mod_cache_root)
     for _n in _rb_notes:
         if "GENERATED" in _n or "REFUSED" in _n:
             _say(f"[{icao}] {_n}", out)
@@ -875,6 +876,15 @@ def _build(icao: str, inputs: Inputs, out_dir: str | Path, config: Config | None
             _say(f"[{icao}] walled apron (RULINGS 2026-12-09n): {rep[_WA]}", out)
         if bands:
             cs2 = _dc.replace(cs2, bands=(*cs2.bands, *bands))
+        # spec msfs-authored-ground §4 R2: under a pack structure the
+        # airside takes the authored ground (``constraints/authored_ground``)
+        from ..constraints.authored_ground import REPORT_KEY as _AR
+        from ..constraints.authored_ground import released_under_structures
+        ag_fixed, rep[_AR] = released_under_structures(pm, law, airport, lv1)
+        if ag_fixed:
+            rep["stage2_fixed"] = {**(rep.get("stage2_fixed") or {}), **ag_fixed}
+            _say(f"[{icao}] authored ground under pack structures (spec §4 R2, "
+                 f"apt.dat pavement there is the pack's): {rep[_AR]}", out)
         # RULINGS 2026-12-12a-n: the roads, the lots and the pack pieces are
         # one network (``pipeline/connected_pavement``)
         cs2, lot_z, rep[_CP] = connected_pavement_rewrite(

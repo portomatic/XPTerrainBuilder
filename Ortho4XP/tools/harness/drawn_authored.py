@@ -29,12 +29,19 @@ import typing as _t
 
 import numpy as np
 
-__all__ = ["BAR_M", "CSV_NAME", "expected_ground", "authored_layer"]
+__all__ = ["BAR_M", "CSV_NAME", "RING_BAND_M", "ELEVATED_M", "expected_ground",
+           "authored_layer", "base_ring", "pack_placements", "seat_layer"]
 
 #: the port plan's bar: drawn ground within this of the author's
 BAR_M = 0.3
 #: the converter's per-placement record, at the pack root
 CSV_NAME = "msfs2xp_placements.csv"
+#: the base ring: an object's vertices this close to its lowest one
+RING_BAND_M = 0.3
+#: a row whose authored ground lies (median) more than this under its base
+#: is elevated by design -- not a ground contact (the spec §0.3 correction)
+ELEVATED_M = 2.0
+_M_PER_DEG = 111_320.0
 
 
 def _num(row: _t.Mapping[str, str], key: str) -> float:
@@ -90,3 +97,105 @@ def authored_layer(pack_root: str, mesh_z: _t.Callable[[float, float], float],
             "median_off_m": (round(float(np.median(off[measured])), 2)
                              if measured.any() else None),
             "sites": sites}
+
+
+def base_ring(path: str, max_points: int = 64) -> "tuple[float, np.ndarray] | None":
+    """``(y0, ring)`` of the OBJ at ``path``: its lowest vertex height and
+    the plan ``(x, z)`` of the vertices within :data:`RING_BAND_M` of it
+    (at most ``max_points``, evenly picked); ``None`` for an unreadable or
+    draped object (it lies on whatever ground is drawn)."""
+    from auto_patch_v2.airport.obj8 import parse_obj8
+    try:
+        g = parse_obj8(path)
+    except (OSError, ValueError):
+        return None
+    if len(g.draped) or not len(g.vertices):
+        return None
+    v = np.asarray(g.vertices, dtype=float)
+    y0 = float(v[:, 1].min())
+    ring = v[v[:, 1] <= y0 + RING_BAND_M][:, [0, 2]]
+    if len(ring) > max_points:
+        ring = ring[np.linspace(0, len(ring) - 1, max_points).astype(int)]
+    return y0, ring
+
+
+def pack_placements(pack_root: str, cache_dir: str) -> list:
+    """Every ``OBJECT*`` row of the pack's tile DSFs
+    (``auto_patch_v2.airport.dsf.DsfPlacement``), dumped into
+    ``cache_dir``."""
+    import glob
+    from auto_patch.dsf_reader import ensure_dsf_text_path
+    from auto_patch_v2.airport.dsf import read_dump
+    out: list = []
+    for dsf in sorted(glob.glob(os.path.join(pack_root, "Earth nav data", "*", "*.dsf"))):
+        dump = ensure_dsf_text_path(dsf, cache_dir, raise_on_failure=True)
+        out.extend(read_dump(dump, accept_polygon=lambda _p: False).placements)
+    return out
+
+
+def seat_layer(pack_root: str, placements: _t.Sequence, drawn_z: _t.Callable,
+               base_z: _t.Callable, regions: _t.Mapping[str, _t.Callable[[float, float], bool]],
+               bar_m: float = BAR_M, top: int = 25) -> dict | None:
+    """THE SKIRT-AWARE SEAT (module docstring) of the pack's ``placements``:
+    per region (``"in-core"`` -- the anchor in an authored core -- and each
+    of ``regions``, ``name -> pred(lat, lon)``), the seated share on the
+    drawn ground ``drawn_z(lon[], lat[])`` and on the authored model over
+    ``base_z(lon[], lat[])``, and the drawn misses."""
+    from auto_patch_v2.airport import authored_ground as AG
+    from auto_patch_v2.airport.obj8 import resolve_resource
+    ground = AG.read(AG.path_in(pack_root)) if AG.pack_has_ground(pack_root) else None
+    if ground is None:
+        return None
+    rings: dict[str, _t.Any] = {}
+    names = ("in-core", *regions)
+    seated = {n: {"drawn": [], "authored": []} for n in names}
+    misses: list[dict] = []
+    for p in placements:
+        if p.kind != "OBJECT_MSL" or p.elevation is None:
+            continue
+        if p.def_path not in rings:
+            phys = resolve_resource(p.def_path, pack_root, None)
+            rings[p.def_path] = base_ring(phys) if phys else None
+        br = rings[p.def_path]
+        if br is None:
+            continue
+        y0, xz = br
+        h = math.radians(p.heading_deg)
+        kx = _M_PER_DEG * math.cos(math.radians(p.lat))
+        east = xz[:, 0] * math.cos(h) - xz[:, 1] * math.sin(h)
+        north = -xz[:, 1] * math.cos(h) - xz[:, 0] * math.sin(h)
+        lon = np.r_[p.lon, p.lon + east / kx]
+        lat = np.r_[p.lat, p.lat + north / _M_PER_DEG]
+        base = np.asarray(base_z(lon, lat), dtype=float)
+        if not np.isfinite(base).all():
+            continue
+        za, core = AG.compose(ground.features, lon, lat, base)
+        foot = float(p.elevation) + y0
+        if float(np.median(za[1:] - foot)) < -ELEVATED_M:
+            continue                                  # elevated by design
+        zd = np.asarray(drawn_z(lon, lat), dtype=float)
+        lo, hi = -bar_m, bar_m - min(y0, 0.0)
+
+        def ok(z):
+            d = z[1:] - foot
+            return bool(np.isfinite(d).all() and d.min() >= lo and d.max() <= hi)
+        sd, sa = ok(zd), ok(za)
+        hit = [n for n in names
+               if (bool(core[0]) if n == "in-core" else regions[n](p.lat, p.lon))]
+        for n in hit:
+            seated[n]["drawn"].append(sd)
+            seated[n]["authored"].append(sa)
+        if hit and not sd:
+            d = zd[1:] - foot
+            misses.append({"obj": os.path.basename(p.def_path), "lat": round(p.lat, 7),
+                           "lon": round(p.lon, 7), "regions": hit,
+                           "min_m": round(float(np.nanmin(d)), 2),
+                           "max_m": round(float(np.nanmax(d)), 2),
+                           "authored_seated": sa})
+    misses.sort(key=lambda m: -max(-m["min_m"], m["max_m"]))
+    share = {n: {"n": len(v["drawn"]),
+                 "drawn_pct": round(100.0 * float(np.mean(v["drawn"])), 1) if v["drawn"] else None,
+                 "authored_pct": (round(100.0 * float(np.mean(v["authored"])), 1)
+                                  if v["authored"] else None)}
+             for n, v in seated.items()}
+    return {"bar_m": bar_m, "regions": share, "misses": len(misses), "worst": misses[:top]}

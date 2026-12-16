@@ -521,6 +521,16 @@ def load_with_report(icao: str, inputs: Inputs, law: Law | None = None
               "--refresh-data osm_layers (never a build side effect).")
     rep.buildings_by_source["osm"] = len(buildings)
 
+    # ── THE PACK'S AUTHORED GROUND (owner 2026-12-16; spec §1.2) ──────
+    # read HERE, before the DSF: where its objects are authored on it
+    # (``authored_ground.objects_authored``) the pack's DSF is never read --
+    # no placement, facade, page or footprint (G1, "we completely skip even
+    # looking at the packs objects")
+    from . import authored_ground as _authored
+    ground = (_authored.read(_authored.path_in(sel.root), law)
+              if _authored.pack_has_ground(sel.root) else None)
+    objects_off = _authored.objects_authored(ground)
+
     # ── DSF: facades, object footprints, placements ────────────────
     dsf_objects: list[DsfObject] = []
     # THE READ FRAME (RULINGS 2026-09-11m): the PRISTINE DSF — the
@@ -538,9 +548,10 @@ def load_with_report(icao: str, inputs: Inputs, law: Law | None = None
     split = sel.pages_root != sel.root
     reads = []                  # (tile, mark, dump path, pages path)
     for t in _airport_tiles(apt, (lat0, lon0)):
-        dp = (_dump_override(inputs.dsf_dump_path, t, tile)
-              or _pack_dump(icao, inputs, rep, sel.name, sel.root, t))
-        pp = (_pack_dump(icao, inputs, rep, sel.pages_name, sel.pages_root, t)
+        dp = None if objects_off else (_dump_override(inputs.dsf_dump_path, t, tile)
+                                       or _pack_dump(icao, inputs, rep, sel.name, sel.root, t))
+        pp = (None if objects_off
+              else _pack_dump(icao, inputs, rep, sel.pages_name, sel.pages_root, t)
               if split else dp)
         reads.append((t, None if t == tile else t, dp, pp))
     dump_path = reads[0][2]
@@ -654,7 +665,7 @@ def load_with_report(icao: str, inputs: Inputs, law: Law | None = None
     # that file's stem: ``+30+031`` before the object stage first writes
     # the pack, ``+30+031.dsf`` (the ``.anchor_bak``'s) after
     # (#1645: one sidecar per tile DSF read, the origin's first)
-    for t, mark, _dp, _pp in reads:
+    for t, mark, _dp, _pp in (() if objects_off else reads):
         pack_dsf = pristine_dsf_path(_dsf.dsf_path_in_pack(sel.root, *t))
         cache_path = (inputs.footprint_cache_path if mark is None else None) or (
             os.path.join(_dsf.mod_cache_dir(inputs.mod_cache_root, sel.name),
@@ -791,12 +802,15 @@ def load_with_report(icao: str, inputs: Inputs, law: Law | None = None
     rep.dem_provenance = dict(dem.provenance)
 
     pack = _pack.signature(sel, block, *tile, also=[t for t, *_r in reads[1:]])
+    # spec §2: every ground reader reads the authored cores sharp
+    dem = _authored.sampler(dem, ground, frame)
     airport = Airport(
         icao, apt.name, frame, apt.elevation_ft * _apt.FT_TO_M,
         tuple(runways), pavements, lines, taxi_nodes, taxi_edges, routes,
         boundaries, startups, tuple(osm_ways), tuple(buildings),
         tuple(dsf_objects), pack, dem, law.ruleset_key,
-        gap_sheets=tuple(gap_sheets), edge_lines=tuple(polys.edge_lines))
+        gap_sheets=tuple(gap_sheets), edge_lines=tuple(polys.edge_lines),
+        authored_ground=ground)
     airport = _dc.replace(airport, neighbours=_neighbour_ground.neighbour_grounds(
         icao, inputs.xplane_root, to_xy, law.tables.emit.cockpit.approach_km * 1000.0))
     # THE THRESHOLD WITNESS (#1359; owner RULINGS 2026-10-26q / 26v): a CIFP

@@ -28,6 +28,7 @@ import typing as _t
 import numpy as np
 from pyproj import Transformer
 
+from .authored_ground import AuthoredDem
 from .dem_production import ProductionDem, _BakedTile
 from .old_dem_fill import FillDem
 from .pool import SharedArrays, attach
@@ -67,6 +68,9 @@ def share(dem) -> tuple[SharedArrays | None, tuple]:
     if isinstance(dem, FillDem):        # the old-DEM fill rides on the shared pages
         shared, inner = share(dem.inner)
         return shared, ("fill", inner, dem.model)
+    if isinstance(dem, AuthoredDem):    # so do the authored cores (spec §2)
+        shared, inner = share(dem.inner)
+        return shared, ("authored", inner, dem.features, dem.crs, dem.origin)
     if not isinstance(dem, ProductionDem):
         return None, ("as_is", dem)
     tiles = dict(dem._tiles)
@@ -81,6 +85,8 @@ def revive(token: tuple) -> _t.Any:
         return token[1]
     if token[0] == "fill":
         return FillDem(revive(token[1]), token[2])
+    if token[0] == "authored":
+        return AuthoredDem(revive(token[1]), *token[2:])
     _kind, frame, icao, rows, spec = token
     arrays = attach(spec) if spec else {}
     tiles = {k: None if r is None else _BakedTile(k[0], k[1], arrays[_name(k)], *r)
@@ -91,7 +97,8 @@ def revive(token: tuple) -> _t.Any:
 def _production(dem) -> "ProductionDem | None":
     """The ``ProductionDem`` under ``dem`` (a recorder, the old-DEM fill)."""
     dem = getattr(dem, "_o4r_dem", dem)
-    dem = dem.inner if isinstance(dem, FillDem) else dem
+    while isinstance(dem, (FillDem, AuthoredDem)):
+        dem = dem.inner
     return dem if isinstance(dem, ProductionDem) else None
 
 

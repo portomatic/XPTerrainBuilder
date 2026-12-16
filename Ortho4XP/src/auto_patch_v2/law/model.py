@@ -63,7 +63,7 @@ __all__ = ["LawError", "CodeTable", "Rate", "RoleCap", "RunwayLaw", "TaxiLaw", "
     "Ruleset", "CommonLaw", "Resolution",
     "ZoneClass", "AdjacentGround", "Pockets", "Zones", "Tunnel", "TunnelObject", "Bridge",
     "BuildingPad", "Skirt", "Basin", "RetainingWall", "Rebake", "Placement",
-    "Structures", "ReliefFloor", "Scatter",
+    "Structures", "ReliefFloor", "Scatter", "AuthoredGroundLaw",
     "FlatDetector", "FlatDatum", "Declared", "FlatSite", "Chords", "Identity", "Materiality", "Verify",
     "NoStep", "Transect", "WithinShape", "Instrument", "Cockpit", "Terrace", "Design",
     "EmitLaw", "RoleSpec", "Authority", "RoleGroup", "Precedence", "Family", "LawTables",
@@ -755,6 +755,19 @@ class LoadLaw:
 
 
 @_dc.dataclass(frozen=True)
+class AuthoredGroundLaw:
+    """``[authored_ground]`` (spec msfs-authored-ground-design-20261216
+    §0.5 S2, owner 2026-12-16): the shortcut repair of a pack's flatten
+    plates by the area its objects need."""
+
+    #: the union of every plate's ``need`` is buffered by this (m)
+    need_margin_m: float = 15.0
+    #: a plate whose core that buffered union covers less than this share
+    #: of is LAZY: it is clipped to the union and real terrain wins elsewhere
+    need_cover_min: float = 0.5
+
+
+@_dc.dataclass(frozen=True)
 class Structures:
     """structures.toml."""
 
@@ -799,6 +812,9 @@ class Structures:
     #: RULINGS 2026-12-13a/b): the outline grouping's numbers.  Defaulted
     #: like ``agp``.
     outline_groups: OutlineGroupsLaw = _dc.field(default_factory=OutlineGroupsLaw)
+    #: A PACK'S AUTHORED GROUND (``[authored_ground]``, owner 2026-12-16):
+    #: the shortcut repair's numbers.  Defaulted like ``agp``.
+    authored_ground: AuthoredGroundLaw = _dc.field(default_factory=AuthoredGroundLaw)
 
 
 # ── emit.toml ────────────────────────────────────────────────────────────
