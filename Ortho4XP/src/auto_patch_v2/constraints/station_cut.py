@@ -21,13 +21,15 @@ own):
   survey (a cut, never a fill).
 
 Across the path the floor fills the band (the joint corridor of the ways),
-then the bank at 1V:1.5H (``model/deck_bank``) to the ground; a bank never
-undercuts the airside (the cone the stage-1 pavement throws down at the
-bank's slope, ``constraints/deck_carve._kerb``).  Every groundside vertex
-the cut stands under takes that level as a stage-2 constant
-(``stage2_fixed``) -- never an airside vertex, a stage-1 constant, a pad's
-vertex its seat holds, or a road vertex on a bank (a road crossing the
-bank keeps its own rows).  Nothing outside the band and its banks moves.
+then the bank (``model/station_cut.cut_bank_slope``) to the ground.  Every
+vertex the cut does not take stands as a KERB: the cut never comes nearer
+it than the bank's slope from its level (the cone it throws down,
+``constraints/deck_carve._kerb``'s, read over all of them) -- the airside
+at stage 1's level, a pad its seat holds at its pin, a structure, a stage-1
+or earlier stage-2 constant at its value, and a road off the band (a road
+crossing the bank keeps its own rows) at its ground.  Every groundside
+vertex the cut stands under takes its level as a stage-2 constant
+(``stage2_fixed``).  Nothing outside the band and its banks moves.
 Nothing here names an airport.
 """
 from __future__ import annotations
@@ -38,8 +40,7 @@ import typing as _t
 import numpy as np
 
 from ..geom.carve_profile import PathFrame, floor_profile, smoothed
-from ..model.deck_bank import deck_bank_slope
-from ..model.station_cut import BRIDGE, DECK, STATION
+from ..model.station_cut import BRIDGE, DECK, STATION, cut_bank_slope
 
 __all__ = ["REPORT_KEY", "station_cut_levels"]
 
@@ -129,19 +130,46 @@ def _floors(cut, pm, law, z0: _t.Mapping[int, float], levels,
 
 
 def _vertex_kinds(pm, law, vids) -> tuple[np.ndarray, np.ndarray]:
-    """``(road, building)`` per vertex of ``vids``: it stands on a road
-    ribbon; on a pad and on nothing but pads (a riser strip ``#strip`` is
-    not a pad here: it is the ground between two levels)."""
-    from ..law.tables import family
+    """``(road, kept)`` per vertex of ``vids``: it stands on a road ribbon;
+    it stands on a face the cut never takes -- a pad (a riser strip
+    ``#strip`` is not a pad here: it is the ground between two levels) or a
+    structure that is not the cut's own (``deck_carve._untouched``)."""
+    from ..law.tables import family, is_structure_role
     from ..model.planar import STRIP_SUFFIX
     roads = set(family(law, "road_cross_section").roles)
-    road, bld = np.zeros(len(vids), bool), np.zeros(len(vids), bool)
+    road, kept = np.zeros(len(vids), bool), np.zeros(len(vids), bool)
     for k, v in enumerate(vids):
         fs = [pm.faces[f] for f in pm.vertices[v].incident_faces if f in pm.faces]
         road[k] = any(f.role in roads for f in fs)
-        bld[k] = any(f.role == "building" and not str(f.ref).endswith(STRIP_SUFFIX)
-                     for f in fs)
-    return road, bld
+        kept[k] = any((f.role == "building" and not str(f.ref).endswith(STRIP_SUFFIX))
+                      or (f.role in law.tables.precedence.roles
+                          and is_structure_role(law, f.role))
+                      for f in fs)
+    return road, kept
+
+
+def _kerbs(pm, pts: _t.Mapping[int, float]):
+    """``(KD tree, z)`` over ``pts`` (vertex -> the level it stands at), or
+    ``None``."""
+    from scipy.spatial import cKDTree
+    if not pts:
+        return None
+    vs = list(pts)
+    return (cKDTree(np.asarray([pm.vertices[v].xy for v in vs], dtype=np.float64)),
+            np.asarray([pts[v] for v in vs], dtype=np.float64))
+
+
+def _cone(kerb, xy, bank: float, reach: float) -> float:
+    """The lowest level the kerbs' cones allow at ``xy`` (``-inf`` clear)."""
+    if kerb is None:
+        return -math.inf
+    tree, kz = kerb
+    d, j = tree.query(xy, k=min(48, len(kz)), distance_upper_bound=reach)
+    d, j = np.atleast_1d(d), np.atleast_1d(j)
+    ok = np.isfinite(d)
+    if not ok.any():
+        return -math.inf
+    return float(np.max(kz[j[ok]] - bank * d[ok]))
 
 
 def station_cut_levels(pm, law, cs, levels: _t.Mapping[int, float],
@@ -155,17 +183,15 @@ def station_cut_levels(pm, law, cs, levels: _t.Mapping[int, float],
     records; ``fixed``: the stage-2 constants a rewrite before this one
     set."""
     from ..law.tables import airside_stage_roles
-    from .deck_carve import _kerb
     cuts = tuple(getattr(pm, "station_cuts", ()) or ())
     rep: dict[str, _t.Any] = {"cuts": []}
     if not cuts:
         return {}, rep
     z0 = {int(s["gid"]): float(s["z0"]) for s in seats if s.get("z0") is not None}
-    bank = deck_bank_slope(law)
+    bank = cut_bank_slope(law)
     air_roles = set(airside_stage_roles(law))
     air = {v for f in pm.faces.values() if f.role in air_roles
            for v in _face_vs(pm, f)}
-    kerb = _kerb(pm, air, levels)
     held, pins = _seat_rows(cs)
     skip = air | (set(levels) - set(free)) | set(fixed) | held
     out: dict[int, float] = {}
@@ -182,49 +208,52 @@ def station_cut_levels(pm, law, cs, levels: _t.Mapping[int, float],
         z = floor_profile(s, r, st, np.asarray(cut.caps) * _CAP_SHARE, cut.rate)
         bs = np.array([b[0] for b in cut.band])
         blo, bhi = np.array([b[1] for b in cut.band]), np.array([b[2] for b in cut.band])
-        reach = float(max(np.max(-blo), np.max(bhi))) + 40.0
-        vids = [v for v in pm.vertices if v not in skip]
+        depth = float(np.max(r - z)) if len(z) else 0.0
+        reach = float(max(np.max(-blo), np.max(bhi))) + max(depth, 0.0) / bank + 2.0
+        vids = list(pm.vertices)
         xs = np.array([pm.vertices[v].xy[0] for v in vids])
         ys = np.array([pm.vertices[v].xy[1] for v in vids])
         ends = np.vstack([frame.a, frame.a + frame.d])
         (x0, y0), (x1, y1) = np.min(ends, axis=0) - reach, np.max(ends, axis=0) + reach
-        m = (xs >= x0) & (xs <= x1) & (ys >= y0) & (ys <= y1)
-        idx = np.nonzero(m)[0]
+        idx = np.nonzero((xs >= x0) & (xs <= x1) & (ys >= y0) & (ys <= y1))[0]
         if not len(idx):
             continue
+        near = [vids[int(i)] for i in idx]
         sv, nv = frame.project_signed(xs[idx], ys[idx])
         fz = np.interp(sv, s, z)
         lo, hi = np.interp(sv, bs, blo) - _SNAP_M, np.interp(sv, bs, bhi) + _SNAP_M
         lev = fz + bank * np.maximum(0.0, np.maximum(nv - hi, lo - nv))
         on_band = (nv >= lo) & (nv <= hi)
-        road, bld = _vertex_kinds(pm, law, [vids[int(i)] for i in idx])
+        road, kept = _vertex_kinds(pm, law, near)
+        dem = np.array([math.inf if pm.vertices[v].dem_z is None else float(pm.vertices[v].dem_z)
+                        for v in near])
+        take = np.array([v not in skip for v in near]) & ~kept & ~(road & ~on_band) \
+            & (np.minimum(dem, lev) < dem - _UNDER_M)
+        # the kerbs: every vertex near the cut it does not take, at the level
+        # it stands at (module doc)
+        kerb = _kerbs(pm, {v: (levels.get(v) if v in levels else fixed.get(v, pins.get(v, dem[k])))
+                           for k, v in enumerate(near) if not take[k] and math.isfinite(dem[k])})
         n_floor = n_bank = n_kerb = 0
         deepest = 0.0
-        for k, i in enumerate(idx):
-            v = vids[int(i)]
-            if bld[k] or (road[k] and not on_band[k]):
-                continue
-            g = pm.vertices[v].dem_z
-            g = math.inf if g is None else float(g)
+        for k in np.nonzero(take)[0]:
+            v, g = near[int(k)], float(dem[k])
             cut_z = min(g, float(lev[k]))
-            if not cut_z < g - _UNDER_M:
-                continue
-            if kerb is not None and not on_band[k]:
-                tree, kz = kerb
-                d, j = tree.query(pm.vertices[v].xy, k=min(24, len(kz)))
-                lo_k = float(np.max(np.atleast_1d(kz[j]) - bank * np.atleast_1d(d)))
-                if lo_k > cut_z:
-                    n_kerb += 1
-                    cut_z = min(g, lo_k)
-                    if not cut_z < g - _UNDER_M:
-                        continue
+            lo_k = _cone(kerb, pm.vertices[v].xy, bank, (g - cut_z) / bank + 1e-6)
+            if lo_k > cut_z:
+                n_kerb += 1
+                cut_z = min(g, lo_k)
+                if not cut_z < g - _UNDER_M:
+                    continue
             out[v] = round(cut_z, 4)
             deepest = max(deepest, g - cut_z)
             n_floor += int(on_band[k])
             n_bank += int(not on_band[k])
+        under = r - z > 0.05
         g_ = np.abs(np.diff(z)) / np.maximum(np.diff(s), 1e-9)
+        g_ = g_[under[:-1] & under[1:]]
         row.update(floor_vertices=n_floor, bank_vertices=n_bank, kerb_raised=n_kerb,
-                   deepest_m=round(deepest, 2), max_grade=round(float(g_.max()), 4),
+                   deepest_m=round(deepest, 2),
+                   max_grade=round(float(g_.max()), 4) if len(g_) else 0.0,
                    floor_min=round(float(z.min()), 3))
     rep["moved"] = len(out)
     return out, rep

@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import dataclasses as _dc
 
-__all__ = ["CutStretch", "StationCut", "STATION", "DECK", "BRIDGE"]
+__all__ = ["cut_bank_slope", "CutStretch", "StationCut", "STATION", "DECK", "BRIDGE"]
 
 #: the stretch kinds: the station's own level, a pack road deck's underside
 #: (its underside map, ``Airport.undersides``) and a taxiway bridge's
@@ -62,3 +62,12 @@ class StationCut:
     rate: float
     band: tuple[tuple[float, float, float], ...]
     stretches: tuple[CutStretch, ...]
+
+
+def cut_bank_slope(law) -> float:
+    """The station cut's bank (rise/run): an OPEN cut's bank where no wall
+    states it -- the channel's (``[structures.channel] bank_slope``, spec
+    §45 (5) "witness first, 1:2 default") at the design share the floor
+    keeps (``0.95``), never the deck-hidden 1V:1.5H (``model/deck_bank``:
+    "the deck hides it"; open ground steeper than 1:2 reads as a tear)."""
+    return 0.95 * float(law.tables.structures.channel.bank_slope)

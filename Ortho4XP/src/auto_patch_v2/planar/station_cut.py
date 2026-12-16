@@ -38,7 +38,7 @@ chaining, survey and knife; ``geom/carve_profile``) sized by the ways:
   (``road_steep_law`` ``rail_cap``) where a rail runs, the roads' ramp cap
   past its end.
 * ITS CELLS (:func:`_cells`): the floor and the banks out to the estimated
-  daylight line (1V:1.5H, ``model/deck_bank``), ``graded_strip`` faces
+  daylight line (``model/station_cut.cut_bank_slope``), ``graded_strip`` faces
   under the deck carve's ref, cut out of the groundside cells only (never
   airside pavement, a structure, a pad or a road ribbon:
   ``deck_carve._untouched``).
@@ -58,10 +58,9 @@ from shapely.ops import substring, unary_union
 from shapely.strtree import STRtree
 
 from ..geom.carve_profile import PathFrame, floor_profile, smoothed
-from ..model.deck_bank import deck_bank_slope
 from ..model.deck_carve import CARVE_REF
 from ..model.road_clearance import carriageway_width_m, design_clearance_m
-from ..model.station_cut import BRIDGE, DECK, STATION, CutStretch, StationCut
+from ..model.station_cut import cut_bank_slope, BRIDGE, DECK, STATION, CutStretch, StationCut
 
 __all__ = ["station_cuts", "STATION_REF"]
 
@@ -402,7 +401,7 @@ def _cells(cut: StationCut, law, dem) -> tuple:
     """``(floor, bank)``: the cut's planar estimate -- the floor band and the
     banks out to the daylight line plus a metre -- over the stations where
     the estimated floor stands under the ground."""
-    bank = deck_bank_slope(law)
+    bank = cut_bank_slope(law)
     frame = PathFrame(cut.path)
     s = np.array([t[0] for t in cut.terrain])
     if len(s) < 2:

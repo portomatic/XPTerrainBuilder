@@ -73,11 +73,13 @@ def test_chain_keeps_stretches_within_two_ramps_reach_to_the_first_bridge():
 
 def test_stage_two_levels_the_band_from_the_seat_and_leaves_pads_and_airside(monkeypatch):
     """The station's floor is its group's zero + y; a pad vertex, an airside
-    vertex and a vertex outside the cut never move."""
+    vertex and a vertex outside the cut never move, and the bank stands off
+    the pad (a kerb) at the bank's slope."""
     V = types.SimpleNamespace
     verts = {1: V(xy=(100.0, 0.0), dem_z=78.0, incident_faces=(10,)),
-             2: V(xy=(100.0, 2.0), dem_z=78.0, incident_faces=(11,)),
-             3: V(xy=(100.0, -3.0), dem_z=78.0, incident_faces=(12,)),
+             2: V(xy=(100.0, 20.0), dem_z=78.0, incident_faces=(11,)),
+             3: V(xy=(100.0, -30.0), dem_z=78.0, incident_faces=(12,)),
+             5: V(xy=(100.0, 14.0), dem_z=78.0, incident_faces=(10,)),
              4: V(xy=(100.0, 200.0), dem_z=78.0, incident_faces=(10,))}
     faces = {10: V(role="grass", ref="g", ring=()), 11: V(role="building", ref="b/p1", ring=()),
              12: V(role="primary_parallel", ref="t", ring=())}
@@ -92,4 +94,6 @@ def test_stage_two_levels_the_band_from_the_seat_and_leaves_pads_and_airside(mon
     out, rep = C.station_cut_levels(pm, LAW, V(linears=()), {}, [{"gid": 7, "z0": 77.5}])
     assert abs(out[1] - 70.0) < 1e-6
     assert 2 not in out and 3 not in out and 4 not in out
+    # the bank rises to the pad: never nearer it than the cut's bank slope
+    assert abs(out[5] - (78.0 - C.cut_bank_slope(LAW) * 6.0)) < 1e-3
     assert rep["cuts"][0]["stretches"][0]["floor"] == 70.0
