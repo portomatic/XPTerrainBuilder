@@ -4575,6 +4575,14 @@ CODE_MODULES["jetway_strip"] = tuple(sorted(
     set(CODE_MODULES["jetway_strip"])
     - {"auto_patch_v2.airport.sheet_level", "auto_patch_v2.airport.underside_levels",
        "auto_patch_v2.geom.underside_map"}))
+# lonepad7/8 (pads review 2026-12-15 stage 2): the piece table
+# (airport/group_pieces) the level pieces and the slicer read, with the
+# level reader it imports (after the emit carve-out above: the emit reaches
+# airport/underside_levels again through the piece table)
+for _stage, _mods_of in list(CODE_MODULES.items()):
+    if {"auto_patch_v2.classify.level_pieces", "auto_patch_v2.planar.piece_lows"} & set(_mods_of):
+        CODE_MODULES[_stage] = tuple(sorted({*CODE_MODULES[_stage], *_mods(
+            "airport.group_pieces airport.underside_levels geom.underside_map")}))
 
 # lseamcut (seam-cut carry, RULINGS 2026-12-11): ``planar/seam_carry`` is read
 # by the planar build and the solves that rebuild a map
