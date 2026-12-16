@@ -636,6 +636,10 @@ class PlanarMap:
     #: read by the anchors, the deck rows and the object stage's plate —
     #: whether or not a corridor runs under it.
     decks: tuple = ()
+    #: owner RULINGS 2026-12-16b: the cuts buried stations ask
+    #: (``model/station_cut.StationCut``, ``planar/station_cut``), levelled
+    #: between the stages (``constraints/station_cut``)
+    station_cuts: tuple = ()
     #: owner RULINGS 2026-11-19s (1): the rings of the GENERATED decks this
     #: map WITHHOLDS (stage 1's, ``planar/deck_airside``) -- bridge windows
     #: every trend over it reads blind (``constraints/deck_anchor.deck_holes``)

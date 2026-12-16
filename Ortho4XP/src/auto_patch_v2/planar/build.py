@@ -541,6 +541,15 @@ def build(airport: Airport, classification: Classification, law: Law,
     classification, decks, carve_notes = deck_carve(classification, decks, airport, law,
                                                      tunnels)
     sstats.hard_decks.extend(carve_notes)
+    # owner RULINGS 2026-12-16b: a buried station's cut along the ways that
+    # run together through it (``planar/station_cut``) -- the full map only
+    # (stage 1 solves the airside; the cut is stage 2's)
+    from ..model.stage_one import deriving as _stage_one
+    from .station_cut import station_cuts as _station_cuts
+    classification, station_cuts, station_notes = (
+        (classification, (), []) if _stage_one() else
+        _station_cuts(classification, airport, law))
+    sstats.hard_decks.extend(station_notes)
     # #2099 R2: the ground beside a grouped mouth's wings stands on their
     # feet (``planar/wing_cut``), once the corridors and the deck's ground own theirs
     classification, wcuts, wing_notes = wing_cuts(airport, objects, cache, decks, tunnels,
@@ -830,7 +839,7 @@ def build(airport: Airport, classification: Classification, law: Law,
                    overpasses=tuple(overpasses),
                    free_bridges=tuple(free), bridge_stacks=tuple(bridge_stacks),
                    agp_groups=tuple(getattr(airport, "agp_groups", ()) or ()),
-                   decks=tuple(decks),
+                   decks=tuple(decks), station_cuts=station_cuts,
                    withheld_rings=tuple(tuple(tuple(q) for q in d.ring) for d in held_back),
                    water_decks=tuple(getattr(airport, "water_decks", ()) or ()),
                    wing_cuts=tuple(wcuts), walled_cuts=walled,
