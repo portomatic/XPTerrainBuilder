@@ -232,6 +232,21 @@ def test_7_a_piece_far_from_its_files_building_is_its_own_group(tmp_path):
     assert len({g[0], g[2], g[3]}) == 3
 
 
+def test_7_the_piers_under_their_files_deck_are_one_group(tmp_path):
+    """A bridge file's piers stand a span apart (KATL's road bridge: 33 m,
+    beyond ``stray_reach_m``) under the file's own deck, a line over its
+    zero (RAILING).  The deck is above every pier (13f (2): not alone) and
+    drawn from above it spans them (13a): one group, as 13d (2) keeps it.
+    The same piers with the deck in ANOTHER file stay apart."""
+    piers = [(x, x + 10.0, 0.0, 15.0, -10.0, 0.0) for x in (0.0, 60.0, 120.0)]
+    deck = (-5.0, 135.0, 15.0, 16.0, -5.05, -4.95)
+    for files, apart in (([("bridge", [*piers, deck], (), (0, 0))], 1),
+                         ([("piers", piers, (), (0, 0)), ("road", [deck], (), (0, 0))], 3)):
+        ap, units, who, cache = _scene(tmp_path, files)
+        g = _groups(ap, units, cache)[0].group_of()
+        assert len({g[p] for p, (n, b) in who.items() if n != "road" and b < 3}) == apart
+
+
 def test_7_a_loose_file_of_its_own_stays_its_own_group(tmp_path):
     ap, units, _w, cache = _scene(tmp_path, [("bld", [BLD], (), (0, 0)),
                                              ("cone", [(0.0, 1.0, 0.0, 1.0, -1.0, 0.0)], (),

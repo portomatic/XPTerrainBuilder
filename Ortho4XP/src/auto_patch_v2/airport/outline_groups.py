@@ -34,7 +34,9 @@ their seams.  Then, per part:
   one file's rides that file's largest group (same file, never cut) when
   it stands within ``stray_reach_m`` of it; farther it is a thing of its
   own (one file of approach lights, taxi signs or parked cars spans the
-  airfield) and its own group; a loose file of its own stays its own group;
+  airfield) and its own group -- unless the file's own deck (a RAILING
+  line over its zero) reaches it: a bridge's piers under their deck are
+  one structure (13a, 13f (2)); a loose file of its own stays its own group;
 * a LIGHT-ONLY object whose anchor or lights lie in ONE group is that
   group's RIDER (``light_contents``, §2.4; the writer moves it, lane L2).
 
@@ -306,7 +308,9 @@ def _strays(nd: "_on._Nodes", ras: Raster, grid: Grid, reach_m: float) -> np.nda
     model stands by its building.  Farther, it is no piece of that
     building but a thing of its own -- an approach-light bar a kilometre
     down the approach, a taxi sign, a car of a car-park file -- and stays
-    its own group on its own ground (13f (2))."""
+    its own group on its own ground (13f (2)) -- unless its file's own
+    deck carries it (:func:`_decks`): a bridge's pier under its deck has
+    its deck above it (13f (2)) and is drawn from above inside it (13a)."""
     final = np.arange(len(ras.area))
     node_lab = ras.node
     if not len(node_lab):
@@ -319,17 +323,42 @@ def _strays(nd: "_on._Nodes", ras: Raster, grid: Grid, reach_m: float) -> np.nda
     best: dict[int, int] = {}
     for lab, r in sorted(pairs.tolist(), key=lambda q: (-area[q[0]], q[0])):
         best.setdefault(r, lab)
-    rides = [(lab, best[r]) for lab, r in pairs.tolist() if rows_per[lab] == 1 and best[r] != lab]
-    for lab, host in _within(ras, grid, rides, reach_m):
+    loose = [(lab, r) for lab, r in pairs.tolist() if rows_per[lab] == 1 and best[r] != lab]
+    rides = [(lab, best[r]) for lab, r in loose]
+    decks = _decks(nd, grid, {r: best[r] for _lab, r in loose})
+    for lab, host in _within(ras, grid, rides, reach_m, decks):
         final[lab] = host
     return final
 
 
-def _within(ras: Raster, grid: Grid, rides: _t.Sequence[tuple[int, int]], reach_m: float
+def _decks(nd: "_on._Nodes", grid: Grid, host_of: _t.Mapping[int, int]
+           ) -> dict[int, list[np.ndarray]]:
+    """``host -> [link-grid cells (rows, cols) of each RAILING line of the
+    host's file]`` (``host_of``: file row -> its largest group): a line
+    standing over its zero (``outline_nodes``: a bridge's deck, a rail on
+    its piers) is carried by the file's bodies, and the pieces it spans
+    are one structure (:func:`_strays`)."""
+    from .outline_decks import _cells_of, _rc
+    out: dict[int, list[np.ndarray]] = {}
+    for k, r in enumerate(nd.rows.row.tolist()):
+        fs = nd.shapes[k]
+        if r not in host_of or fs is None:
+            continue
+        for comp in np.flatnonzero(fs.kind == _on.RAILING).tolist():
+            pts = _railing_points(nd, k, comp)
+            if len(pts):
+                rr, cc = _rc(np.unique(_cells_of(pts.reshape(-1, 6), grid)))
+                out.setdefault(host_of[r], []).append(np.column_stack((rr, cc)).astype(float))
+    return out
+
+
+def _within(ras: Raster, grid: Grid, rides: _t.Sequence[tuple[int, int]], reach_m: float,
+            decks: "_t.Mapping[int, _t.Sequence[np.ndarray]] | None" = None
             ) -> list[tuple[int, int]]:
     """The ``(stray, host)`` pairs of ``rides`` whose link-grid cells come
     within ``reach_m`` of each other (cell centres, plus a cell's diagonal:
-    two cells that touch read as no gap)."""
+    two cells that touch read as no gap); a host reaches as far as each of
+    its ``decks`` (link-grid cells) that comes within ``reach_m`` of it."""
     from scipy.spatial import cKDTree
     if not rides:
         return []
@@ -347,6 +376,9 @@ def _within(ras: Raster, grid: Grid, rides: _t.Sequence[tuple[int, int]], reach_
         if not len(hp):
             continue
         tree = cKDTree(hp)
+        own = [d for d in (decks or {}).get(h, ()) if float(tree.query(d, k=1)[0].min()) <= reach]
+        if own:
+            tree = cKDTree(np.vstack([hp, *own]))
         for s in strays:
             sp = pts[cut[s]:cut[s + 1]]
             if len(sp) and float(tree.query(sp, k=1)[0].min()) <= reach:

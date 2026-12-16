@@ -1844,7 +1844,7 @@ link_touch_m            = 2.0     # a thin region reaches a building within this
 link_ring_m             = 5.0     # a building's need is read on this ring inside its edge
 link_level_grid_m       = 5.0     # the grid of the pack's own level
 link_level_piece_max_m2 = 2500.0  # larger pieces (plan box) do not vote for the pack's level
-stray_reach_m           = 30.0    # 13d (2) loose piece: a group of one file's bodies rides that file's largest group only within this plan distance (link grid); farther it is a thing of its own (an approach-light bar, a taxi sign, a car of a car-park file: LGAV g4155 welded 121 bodies over 2.9 km), its own group on its own ground (13f (2)); the link law's link_min_gap_m: farther apart, two things
+stray_reach_m           = 30.0    # 13d (2) loose piece: a group of one file's bodies rides that file's largest group only within this plan distance (link grid); farther it is a thing of its own unless its file's own deck (a RAILING line) reaches it (a bridge's piers, KATL katl414 33 m spans; lbridgegrp) (an approach-light bar, a taxi sign, a car of a car-park file: LGAV g4155 welded 121 bodies over 2.9 km), its own group on its own ground (13f (2)); the link law's link_min_gap_m: farther apart, two things
 railing_links           = false   # 13a first pass: a railing on a deck moves with the group it stands in and links nothing; true = a body, as the prototype drew it
 light_contents          = true    # spec §2.4: a light-only object inside ONE group's outline moves with that group
 frame                   = "flat"  # spec §3.4 (owner question 1, lane L2): "flat" = the pack's own relative heights inside a group; "drawn" = each family on our ground under its own anchor
