@@ -538,8 +538,19 @@ def build(airport: Airport, classification: Classification, law: Law,
     # owner 2026-11-19T23:07Z: the cut is the GENERATED deck's own -- its
     # floor, banks and ramps back to the terrain along the road's path
     # (``planar/deck_carve``), ribbon or not, mapped road or not
+    # owner RULINGS 2026-12-16a (1): a pack road deck over an open cutting
+    # is cut the same way (``planar/deck_pack_span``) -- the full map only
+    # (stage 1 solves the airside; the cut is stage 2's)
+    from ..model.stage_one import deriving as _stage_one_carve
+    from ..model.structures import is_pack_span
+    from .deck_pack_span import span_decks as _span_decks
+    pack_spans, span_notes = ((), []) if _stage_one_carve() else _span_decks(airport, law,
+                                                                               decks)
+    sstats.hard_decks.extend(span_notes)
     classification, decks, carve_notes = deck_carve(classification, decks, airport, law,
-                                                     tunnels)
+                                                     tunnels, pack_spans)
+    span_carved = tuple(d for d in decks if is_pack_span(d))
+    decks = tuple(d for d in decks if not is_pack_span(d))
     sstats.hard_decks.extend(carve_notes)
     # #2099 R2: the ground beside a grouped mouth's wings stands on their
     # feet (``planar/wing_cut``), once the corridors and the deck's ground own theirs
@@ -830,7 +841,7 @@ def build(airport: Airport, classification: Classification, law: Law,
                    overpasses=tuple(overpasses),
                    free_bridges=tuple(free), bridge_stacks=tuple(bridge_stacks),
                    agp_groups=tuple(getattr(airport, "agp_groups", ()) or ()),
-                   decks=tuple(decks),
+                   decks=tuple(decks), span_decks=span_carved,
                    withheld_rings=tuple(tuple(tuple(q) for q in d.ring) for d in held_back),
                    water_decks=tuple(getattr(airport, "water_decks", ()) or ()),
                    wing_cuts=tuple(wcuts), walled_cuts=walled,

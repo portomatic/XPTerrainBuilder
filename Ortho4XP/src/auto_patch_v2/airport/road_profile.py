@@ -333,6 +333,10 @@ class RoadProfiles:
     #: the retaining walls (``Airport.retaining_walls``): a way never
     #: answers a vertex ACROSS one (#1633 round 3, spec §1 (3))
     walls: tuple = ()
+    #: owner RULINGS 2026-12-16a (2): the RAILWAYS, clamped at their own
+    #: steep cap (11-18e: 1.25 %) -- never in ``ways``: a rail answers no
+    #: road vertex (a road beside or across a track keeps its own profile)
+    rails: tuple[Way, ...] = ()
     _tree: STRtree | None = _dc.field(default=None, repr=False)
     _lines: list[LineString] = _dc.field(default_factory=list, repr=False)
 
@@ -499,7 +503,8 @@ class RoadProfiles:
                 "stations": n_st, "clamped_stations": n_moved,
                 "max_lift_m": round(lift, 4), "max_cut_m": round(cut, 4),
                 "cap": self.cap, "station_m": self.station_m,
-                "lane_width_m": self.lane_width_m, "answer_radius_m": self.radius_m}
+                "lane_width_m": self.lane_width_m, "answer_radius_m": self.radius_m,
+                "rails": len(self.rails)}
 
 
 def axis_roles(law: Law) -> tuple[str, ...]:
@@ -554,10 +559,14 @@ def _inside_fn(airport: Airport) -> Inside:
     return inside_box
 
 
-def _osm_levelled(w) -> bool:
-    """The core's population: a ``highway`` way whose ``bridge`` /
-    ``tunnel`` is not ASSERTED (``bridge=no`` is an ordinary road)."""
-    if not w.tags.get("highway") or len(w.points) < 2:
+def _osm_levelled(w, rails: _t.Container[str] = ()) -> bool:
+    """The core's population: a ``highway`` way -- or a ``railway`` of a
+    class in ``rails`` (owner RULINGS 2026-12-16a (2): the patch profiles
+    railways too, the core's ``railway:<value>`` classes) -- whose
+    ``bridge`` / ``tunnel`` is not ASSERTED (``bridge=no`` is an ordinary
+    road)."""
+    if len(w.points) < 2 or not (w.tags.get("highway")
+                                 or str(w.tags.get("railway", "")) in rails):
         return False
     for k in ("bridge", "tunnel"):
         v = w.tags.get(k)
@@ -675,8 +684,11 @@ def core_profiles(airport: Airport, pm: PlanarMap, law: Law,
     # clamped on its own side's ground
     from .wall_sides import split_at_walls
     pieces = [w.poly for w in walls]
+    rail_classes = {str(k).split(":", 1)[1] for k in rp.class_caps
+                    if str(k).startswith("railway:")}
+    rails: list[Way] = []
     for w in airport.osm_ways:
-        if _osm_levelled(w):
+        if _osm_levelled(w, rail_classes):
             # OWNER RULINGS 2026-10-22h: a PUBLIC road's in-band cap is the
             # core's own reading (``road_inside_cap``), so the patch and the
             # core ribbon outside it stay one profile; 2026-11-17: every
@@ -687,9 +699,13 @@ def core_profiles(airport: Airport, pm: PlanarMap, law: Law,
             cap_in = VECT.road_inside_cap(w.tags.get("highway"), cap_,
                                           steep_cap, rp.public_classes,
                                           road_terrain_cap(law))
+            rail = not w.tags.get("highway")
+            if rail:
+                # 16a (2): inside the patch a railway holds its own cap
+                cap_in = min(cap_in, steep_cap)
             got = split_at_walls(w.points, pieces) if pieces and len(w.points) >= 2 else None
             for pts in (w.points,) if got is None else got[0]:
-                ways.extend(clamp_way(
+                (rails if rail else ways).extend(clamp_way(
                     OSM, f"osm:{w.id}", pts, sample, cap_in, rp.station_m,
                     inside, in_band=band_fn,
                     cap_class=_class_cap(w.tags, rp.class_caps, cap_),
@@ -712,7 +728,7 @@ def core_profiles(airport: Airport, pm: PlanarMap, law: Law,
         print(f"  [road_profile] object ground (#2053): {sample.lowered} station(s) "
               "lowered to the cut ground")
     prof = RoadProfiles(cap_, rp.station_m, lw, rp.answer_radius_lane_widths * lw,
-                        tuple(ways), walls=walls)
+                        tuple(ways), walls=walls, rails=tuple(rails))
     axis_set = set(axis_roles(law))
     per_face: dict[int, list[tuple[Way, float]]] = {}
     for fid, f in pm.faces.items():

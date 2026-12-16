@@ -636,6 +636,11 @@ class PlanarMap:
     #: read by the anchors, the deck rows and the object stage's plate —
     #: whether or not a corridor runs under it.
     decks: tuple = ()
+    #: owner RULINGS 2026-12-16a (1): the PACK ROAD DECKS over an open cutting
+    #: (``planar/deck_pack_span``), each a ``structures.DeckBridge`` with its
+    #: cut (``carve``) -- levelled between the stages from its group's zero
+    #: (``constraints/span_carve``); read by nothing else
+    span_decks: tuple = ()
     #: owner RULINGS 2026-11-19s (1): the rings of the GENERATED decks this
     #: map WITHHOLDS (stage 1's, ``planar/deck_airside``) -- bridge windows
     #: every trend over it reads blind (``constraints/deck_anchor.deck_holes``)

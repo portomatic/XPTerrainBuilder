@@ -745,28 +745,34 @@ def _ring_dense(cells, rings, law) -> tuple[list, int]:
     return out, n
 
 
-def deck_carve(classification, decks, airport, law, tunnels=()
+def deck_carve(classification, decks, airport, law, tunnels=(), spans=()
                ) -> tuple[_t.Any, tuple, list[str]]:
     """``(classification with every generated deck's cut cells, decks with
     their :class:`DeckCarve`, notes)`` (module doc).  Unchanged with no
     generated deck (stage 1's map: withheld).  ``tunnels``: the structure
     pass's corridors -- those under a generated deck are the deck's cut,
-    split along its roads' floors (:func:`_split_structures`)."""
+    split along its roads' floors (:func:`_split_structures`).  ``spans``:
+    the pack road decks over an open cutting (``planar/deck_pack_span``,
+    owner RULINGS 2026-12-16a (1)), cut the same way -- returned after
+    ``decks`` with their carve; no landing is noded past their ends (the
+    group's pad meets each abutment, 12-15e (2))."""
     from ..classify.roles import Cell
     from ..geom.fixed_overlay import is_hairline
     from ..law.tables import role_side
     from .cell_knife import knife_cells
     from .deck_bridge import deck_polygon
     gen = [d for d in decks if is_generated(d)]
-    if not gen or classification is None or getattr(airport, "dem", None) is None:
-        return classification, tuple(decks), []
+    spans = list(spans)
+    carved = gen + spans
+    if not carved or classification is None or getattr(airport, "dem", None) is None:
+        return classification, (*decks, *spans), []
     lines, tree = _road_lines(airport)
-    carves = {d.object_id: _deck_paths(d, gen, airport, law, lines, tree) for d in gen}
-    by_id = {d.object_id: d for d in gen}
+    carves = {d.object_id: _deck_paths(d, carved, airport, law, lines, tree) for d in carved}
+    by_id = {d.object_id: d for d in carved}
     notes: list[str] = []
-    mains = _shared_mains(gen, carves, law)
+    mains = _shared_mains(carved, carves, law)
     for oid, main in mains.items():
-        got = _deck_paths(by_id[oid], gen, airport, law, lines, tree, main)
+        got = _deck_paths(by_id[oid], carved, airport, law, lines, tree, main)
         if any(o == oid for p in got.paths for _a, _b, o in p.stretches):
             carves[oid] = got
             notes.append(f"{oid}: one cut with its neighbours -- along their most senior "
@@ -774,7 +780,7 @@ def deck_carve(classification, decks, airport, law, tunnels=()
     road = _road_stretch_decks(gen, carves, airport, law)
     if road:
         # every path read again with the road decks over its cut as stretches
-        with_road = [*gen, *road]
+        with_road = [*carved, *road]
         for d in gen:
             main = mains.get(d.object_id)
             got = _deck_paths(d, with_road, airport, law, lines, tree, main)
@@ -785,7 +791,7 @@ def deck_carve(classification, decks, airport, law, tunnels=()
                      f"floor level under them (owner 2026-11-20T15:20Z)")
     past = bank_past_m(law)
     regions: list[tuple[str, str, _t.Any]] = []
-    for d in gen:
+    for d in carved:
         dc = carves[d.object_id]
         floors, banks = [], []
         for p in dc.paths:
@@ -830,10 +836,10 @@ def deck_carve(classification, decks, airport, law, tunnels=()
                                cuts=lambda c: not _untouched(c, law))
     floors = unary_union([g for _o, part, g in regions if part == "floor" and g is not None])
     n_split = 0
-    taken_over = _taken_over(gen, tunnels, past)
+    taken_over = _taken_over(carved, tunnels, past)
     if not floors.is_empty:
         cells, n_split = _split_structures(cells, floors.intersection(taken_over), law)
-    need = _need_strips([carves[d.object_id] for d in gen], taken_over)
+    need = _need_strips([carves[d.object_id] for d in carved], taken_over)
     n_need = 0
     if need is not None and not need.is_empty:
         cells, n_need = _split_structures(cells, need, law, own=True)
@@ -845,16 +851,18 @@ def deck_carve(classification, decks, airport, law, tunnels=()
     # under the deck carries vertices on the ring (KJFK 1.0.565
     # ``o4gen_a900c332``: one tunnel-ramp face spanned the ring, a 35 m
     # triangle from the neighbour's ramp stood 0.15 m over its floor)
-    rings = unary_union([deck_polygon(d) for d in gen])
+    rings = unary_union([deck_polygon(d) for d in carved])
     cells, n_ring = _split_structures(cells, rings.intersection(taken_over), law)
     cells, n_dense = _ring_dense(cells, rings.boundary, law)
     cells = [_dc.replace(c, id=i) for i, c in enumerate(cells)]
-    notes.append(f"{len(new)} cut cell(s) minted under {len(gen)} generated deck(s), "
+    notes.append(f"{len(new)} cut cell(s) minted under {len(gen)} generated deck(s) and "
+                 f"{len(spans)} pack span(s) (RULINGS 2026-12-16a), "
                  f"{n} groundside cell(s) cut, {n_split} structure cell(s) under them split "
                  f"along the roads' floors, {n_need} along their carriageways, {n_land} "
                  f"along the deck ends' landings and {n_ring} along the rings, {n_dense} noded "
                  f"every {RING_NODE_M:g} m along "
                  f"the rings (owner 2026-11-19T23:07Z)")
     out = tuple(_dc.replace(d, carve=carves.get(d.object_id)) if is_generated(d) else d
-                for d in decks)
+                for d in decks) + tuple(_dc.replace(d, carve=carves.get(d.object_id))
+                                        for d in spans)
     return _dc.replace(classification, cells=tuple(cells)), out, notes

@@ -29,7 +29,8 @@ __all__ = ["Deck", "Tunnel", "DeckAnchor", "DeckBridge", "Basin", "Channel", "Ch
            "ChannelRamp",
            "profile_z", "deck_z_on_faces", "deck_reach", "deck_floor_z", "DECK_GROUND_REF",
            "DECK_APRON_REF", "is_deck_apron_ref",
-           "CHANNEL_FLOOR_ROLE", "GENERATED_WITNESS", "is_generated",
+           "CHANNEL_FLOOR_ROLE", "GENERATED_WITNESS", "is_generated", "PACK_SPAN_WITNESS",
+           "is_pack_span",
            "CHANNEL_WALL_ROLE", "CREST_DESIGN", "CREST_DEM", "SKIRT_ROLE", "OBJECT_FLOOR_REF",
            "OBJECT_FLOOR_WALL_REF"]
 
@@ -1050,4 +1051,15 @@ GENERATED_WITNESS = "generated"
 def is_generated(db) -> bool:
     """A deck ``planar/deck_generated`` generated (no pack placement stands behind it)."""
     return getattr(db, "witness", "") == GENERATED_WITNESS
+
+
+#: ``DeckBridge.witness`` of a pack road deck over an open cutting (owner
+#: RULINGS 2026-12-16a (1), ``planar/deck_pack_span``): carved like a
+#: generated deck, never on ``PlanarMap.decks`` (``PlanarMap.span_decks``)
+PACK_SPAN_WITNESS = "pack_span"
+
+
+def is_pack_span(db) -> bool:
+    """A pack road deck's span ``planar/deck_pack_span`` read (16a (1))."""
+    return getattr(db, "witness", "") == PACK_SPAN_WITNESS
 

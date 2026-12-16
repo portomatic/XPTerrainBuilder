@@ -3321,6 +3321,14 @@ def replay(pkl: Path, resume: str, drop: list[str], json_out: Path | None,
             except ImportError:                   # a tree that predates it
                 pass
             try:
+                # RULINGS 2026-12-16a (1): the build's span carve (``pipeline/build``)
+                from auto_patch_v2.constraints import span_carve as _sc
+                cs2 = _sc.with_span_carve(pm, law, airport, cs2, lv1, rep2)
+                if _sc.log_line(icao, rep2):
+                    print(_sc.log_line(icao, rep2))
+            except ImportError:                   # a tree that predates it
+                pass
+            try:
                 # RULINGS 2026-12-09n: the build's walled apron rise
                 from auto_patch_v2.airport.walled_apron import rising_aprons
                 from auto_patch_v2.constraints import walled_apron_rise as _wa

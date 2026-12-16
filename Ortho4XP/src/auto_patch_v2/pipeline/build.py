@@ -854,6 +854,13 @@ def _build(icao: str, inputs: Inputs, out_dir: str | Path, config: Config | None
         cs2, rep[_GS] = group_seat_rewrite(pm, law, airport, cs2, lv1,
                                            rep.get("stage2_free") or ())
         _say(_gs_line(icao, rep[_GS]), out)
+        # RULINGS 2026-12-16a (1): the cut under a pack road deck over an
+        # open cutting, from its group's zero (``constraints/span_carve``)
+        from ..constraints.span_carve import log_line as _sc_line
+        from ..constraints.span_carve import with_span_carve
+        cs2 = with_span_carve(pm, law, airport, cs2, lv1, rep)
+        if _sc_line(icao, rep):
+            _say(_sc_line(icao, rep), out)
         # RULINGS 2026-12-09n (owner choice B): a wall-enclosed apron rises
         # to its group's door level (``constraints/walled_apron_rise``)
         from ..airport.walled_apron import rising_aprons
