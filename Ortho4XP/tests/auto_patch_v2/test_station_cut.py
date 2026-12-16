@@ -94,6 +94,8 @@ def test_stage_two_levels_the_band_from_the_seat_and_leaves_pads_and_airside(mon
     out, rep = C.station_cut_levels(pm, LAW, V(linears=()), {}, [{"gid": 7, "z0": 77.5}])
     assert abs(out[1] - 70.0) < 1e-6
     assert 2 not in out and 3 not in out and 4 not in out
-    # the bank rises to the pad: never nearer it than the cut's bank slope
-    assert abs(out[5] - (78.0 - C.cut_bank_slope(LAW) * 6.0)) < 1e-3
+    # the bank rises from the floor's own edge (its nearest floor vertex at
+    # the cut's bank slope), and never nearer the pad than that slope
+    b = C.cut_bank_slope(LAW)
+    assert abs(out[5] - max(70.0 + b * 14.0, 78.0 - b * 6.0)) < 1e-3
     assert rep["cuts"][0]["stretches"][0]["floor"] == 70.0

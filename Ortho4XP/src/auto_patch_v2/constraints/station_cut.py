@@ -194,6 +194,20 @@ def _in_band(frame, bs, blo, bhi, xy) -> bool:
                 <= np.interp(sq[0], bs, bhi) + _SNAP_M)
 
 
+def _from_floor(xs, ys, on, fz, bank: float) -> np.ndarray:
+    """Per vertex the level the floor's cone allows it (``fz + bank * d`` to
+    the nearest floor vertices ``on``), ``inf`` off every cone."""
+    from scipy.spatial import cKDTree
+    out = np.full(len(xs), math.inf)
+    if not on.any():
+        return out
+    pts = np.column_stack([xs, ys])
+    tree = cKDTree(pts[on])
+    d, j = tree.query(pts, k=min(16, int(on.sum())))
+    d, j = np.atleast_2d(d.T).T if d.ndim == 1 else d, np.atleast_2d(j.T).T if j.ndim == 1 else j
+    return np.min(fz[on][j] + bank * d, axis=1)
+
+
 def _kerbs(pm, pts: _t.Mapping[int, float]):
     """``(KD tree, z)`` over ``pts`` (vertex -> the level it stands at), or
     ``None``."""
@@ -271,7 +285,9 @@ def station_cut_levels(pm, law, cs, levels: _t.Mapping[int, float],
         corridor, kept = _vertex_kinds(pm, law, near, frame,
                                        functools.partial(_in_band, frame, bs, blo, bhi))
         on_band = ((nv >= lo) & (nv <= hi)) | corridor
-        lev = np.where(on_band, fz, fz + bank * np.maximum(0.0, np.maximum(nv - hi, lo - nv)))
+        # the bank rises from the floor's own edge (a corridor ribbon past the
+        # band line is floor): the lowest the floor's cones allow
+        lev = np.where(on_band, fz, _from_floor(xs[idx], ys[idx], on_band, fz, bank))
         dem = np.array([math.inf if pm.vertices[v].dem_z is None else float(pm.vertices[v].dem_z)
                         for v in near])
         take = np.array([v not in skip for v in near]) & ~kept \
