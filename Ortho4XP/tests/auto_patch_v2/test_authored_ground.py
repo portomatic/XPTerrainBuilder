@@ -307,3 +307,27 @@ def test_the_airside_over_a_pack_structure_takes_the_authored_ground(tmp_path):
         {0: 336.0, 1: 331.0, 2: 336.0, 3: 336.0})
     assert fixed == {0: pytest.approx(330.0)}
     assert rep["vertices"] == 1 and rep["max_drop_m"] == pytest.approx(6.0)
+
+
+def test_a_ribbon_ends_in_square_caps(tmp_path):
+    """Square end caps (coordinator 2026-12-16, measured on KPHX v11): the
+    core runs W/2 past each end, its corners square; a short wide ribbon
+    (the KPHX fire station's) holds ground 40 m past its end."""
+    g = AG.read(AG.path_in(_pack(tmp_path, [_ribbon(330.0, 330.0, 10.0, 100.0, 10.0)])))
+    z, core = _at(g.features, [(-40, 0), (-49, 49), (-55, 0), (-49, 55), (-65, 0)],
+                  base=300.0)
+    assert core.tolist() == [True, True, False, False, False]
+    assert z[0] == pytest.approx(330.0) and z[1] == pytest.approx(330.0)
+    assert z[2] == pytest.approx(315.0, abs=0.1)          # 5 m into a 10 m falloff
+    assert z[4] == pytest.approx(300.0)
+
+
+def test_an_interior_joint_stays_round(tmp_path):
+    a, b, c = _ll(0.0, 0.0), _ll(100.0, 0.0), _ll(100.0, 100.0)
+    bent = {"type": "Feature",
+            "geometry": {"type": "LineString", "coordinates": [[*a, 330.0], [*b, 330.0],
+                                                               [*c, 330.0]]},
+            "properties": {"kind": "ribbon", "width_m": 20.0, "falloff_m": 0.0}}
+    g = AG.read(AG.path_in(_pack(tmp_path, [bent])))
+    _z, core = _at(g.features, [(107, -7), (109, -9)], base=300.0)
+    assert core.tolist() == [True, False]                # 9.9 m / 12.7 m from the joint

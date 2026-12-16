@@ -45,8 +45,9 @@ class Feature:
         return (min(xs), min(ys), max(xs), max(ys))
 
     def reach_m(self) -> float:
-        """How far past its own points the feature shapes ground."""
-        return self.width_m / 2.0 + self.falloff_m
+        """How far past its own points the feature shapes ground: a square
+        end cap's corner stands ``W/2 * sqrt(2)`` from the line's end."""
+        return self.width_m / 2.0 * math.sqrt(2.0) + self.falloff_m
 
 
 class Metric:
@@ -117,20 +118,39 @@ class _Shape:
         return np.full_like(x, f.z_m), _weight(d, f.falloff_m)
 
     def _ribbon(self, x, y):
+        """SQUARE END CAPS (coordinator 2026-12-16, msfs2xp's terraform
+        line, measured best on the KPHX v11 prototype): the core runs W/2
+        past the line's first and last points, its ends square; interior
+        joints stay round.  Distance past the core is rectangular there."""
         px, py, pz = self.px, self.py, self.pz
+        half = self.f.width_m / 2.0
+        n = len(px) - 1
         best_d = np.full_like(x, np.inf)
         best_z = np.full_like(x, np.nan)
-        for k in range(len(px) - 1):
-            ax, ay, bx, by = px[k], py[k], px[k + 1], py[k + 1]
-            dx, dy = bx - ax, by - ay
-            ll = dx * dx + dy * dy
-            t = (np.zeros_like(x) if ll <= 0.0
-                 else np.clip(((x - ax) * dx + (y - ay) * dy) / ll, 0.0, 1.0))
-            d = np.hypot(x - (ax + t * dx), y - (ay + t * dy))
+        for k in range(n):
+            ax, ay = px[k], py[k]
+            dx, dy = px[k + 1] - ax, py[k + 1] - ay
+            seg = math.hypot(dx, dy)
+            if seg <= 0.0:
+                continue
+            ux, uy = dx / seg, dy / seg
+            s = (x - ax) * ux + (y - ay) * uy
+            perp = np.abs((y - ay) * ux - (x - ax) * uy)
+            lo = -half if k == 0 else 0.0
+            hi = seg + half if k == n - 1 else seg
+            before, after = lo - s, s - hi
+            along = np.maximum(np.maximum(before, after), 0.0)
+            # past a cap: the rectangular excess past the core; past an
+            # interior joint: the distance to the joint (round); else the
+            # perpendicular
+            cap = ((before > 0.0) & (k == 0)) | ((after > 0.0) & (k == n - 1))
+            d = np.where(cap, np.hypot(np.maximum(perp - half, 0.0), along) + half,
+                         np.hypot(perp, along))
             closer = d < best_d
             best_d[closer] = d[closer]
-            best_z[closer] = pz[k] + t[closer] * (pz[k + 1] - pz[k])
-        return best_z, _weight(best_d - self.f.width_m / 2.0, self.f.falloff_m)
+            t = np.clip(s / seg, 0.0, 1.0)
+            best_z[closer] = (pz[k] + t * (pz[k + 1] - pz[k]))[closer]
+        return best_z, _weight(best_d - half, self.f.falloff_m)
 
 
 class Surface:
