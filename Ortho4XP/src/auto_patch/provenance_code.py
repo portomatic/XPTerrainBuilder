@@ -1168,6 +1168,7 @@ PATCH_CODE_MODULES: tuple[str, ...] = (
     "auto_patch_v2.planar.basin_datum",
     "auto_patch_v2.planar.basin_floor_width",
     "auto_patch_v2.planar.basin_geometry",
+    "auto_patch_v2.planar.basin_level",
     "auto_patch_v2.planar.basin_rim",
     "auto_patch_v2.planar.basins",
     "auto_patch_v2.planar.bore_continuation",
