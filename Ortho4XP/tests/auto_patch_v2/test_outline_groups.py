@@ -217,6 +217,21 @@ def test_7_a_loose_piece_of_a_file_rides_its_building(tmp_path, side):
     assert _same(v, 0, 1)
 
 
+def test_7_a_piece_far_from_its_files_building_is_its_own_group(tmp_path):
+    """RULINGS 2026-12-13d (2) keeps a loose piece with its building; one
+    file can also place things far apart (LGAV's approach-light file: 120
+    bars over 2.9 km in one group, posts +12.5 m over their ground).
+    Beyond ``stray_reach_m`` of the file's largest group a piece is its
+    own group (13f (2)); two such pieces never join each other either."""
+    bar = (20.0, 21.0, 0.0, 1.0, -1.0, 0.0)
+    far = [(x, x + 1.0, 0.0, 1.0, -1.0, 0.0) for x in (300.0, 600.0)]
+    ap, units, _w, cache = _scene(tmp_path, [("lights", [BLD, bar, *far], (), (0, 0))])
+    v, _ = _groups(ap, units, cache)
+    g = v.group_of()
+    assert g[0] == g[1]                         # 10 m off: rides its building
+    assert len({g[0], g[2], g[3]}) == 3
+
+
 def test_7_a_loose_file_of_its_own_stays_its_own_group(tmp_path):
     ap, units, _w, cache = _scene(tmp_path, [("bld", [BLD], (), (0, 0)),
                                              ("cone", [(0.0, 1.0, 0.0, 1.0, -1.0, 0.0)], (),
