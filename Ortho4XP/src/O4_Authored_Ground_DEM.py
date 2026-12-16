@@ -34,7 +34,7 @@ import numpy as np
 
 import O4_UI_Utils as UI
 
-__all__ = ["overlay_authored_ground", "raster_z"]
+__all__ = ["overlay_authored_ground"]
 
 
 def tile_grounds(tile: _t.Any, xplane_root: str | None = None) -> list:
@@ -101,7 +101,7 @@ def apply_to_dem(dem: _t.Any, tile_lat: float, tile_lon: float,
     return moved
 
 
-def raster_z(dem: _t.Any, tile_lat: float, tile_lon: float,
+def _raster_z(dem: _t.Any, tile_lat: float, tile_lon: float,
              lon: np.ndarray, lat: np.ndarray) -> np.ndarray:
     """``dem.alt_dem`` read bilinear at WGS84 points (NaN off the tile)."""
     nx, ny = int(dem.nxdem), int(dem.nydem)
@@ -136,7 +136,7 @@ def overlay_authored_ground(tile: _t.Any) -> None:
         grade = float(load_default().tables.emit.terrace.groundside_ramp_max)
     for name, ground in grounds:
         try:
-            ground = AG.embanked(ground, lambda lo, la: raster_z(
+            ground = AG.embanked(ground, lambda lo, la: _raster_z(
                 dem, float(tile.lat), float(tile.lon), lo, la), grade)
             moved = apply_to_dem(dem, float(tile.lat), float(tile.lon), ground.features)
         except Exception as error:

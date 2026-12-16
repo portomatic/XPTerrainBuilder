@@ -680,12 +680,9 @@ def _build(icao: str, inputs: Inputs, out_dir: str | Path, config: Config | None
     # drapes as pavement is generated as an X-Plane road, its span out of
     # the pavement sources -- read once, before the stage cache keys them
     from ..planar.road_bridge_gen import attach_road_bridges
-    from ..airport.authored_ground import objects_authored as _objects_authored
     _rb_notes: list[str] = []
-    # spec msfs-authored-ground §1 G2: the pack's own bridges stand
-    if not _objects_authored(airport.authored_ground):
-        airport = attach_road_bridges(airport, law, _rb_notes, pack_objects, ocache,
-                                      inputs.mod_cache_root)
+    airport = attach_road_bridges(airport, law, _rb_notes, pack_objects, ocache,
+                                  inputs.mod_cache_root)
     for _n in _rb_notes:
         if "GENERATED" in _n or "REFUSED" in _n:
             _say(f"[{icao}] {_n}", out)

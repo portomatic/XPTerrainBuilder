@@ -133,6 +133,13 @@ def pack_placements(pack_root: str, cache_dir: str) -> list:
     return out
 
 
+def _skirt_ok(d: np.ndarray, y0: float, bar_m: float) -> bool:
+    """Ground ``d`` (over the object's foot) at its base ring lies between
+    the lowest vertex less ``bar_m`` and the origin plus ``bar_m``."""
+    return bool(np.isfinite(d).all() and d.min() >= -bar_m
+                and d.max() <= bar_m - min(y0, 0.0))
+
+
 def seat_layer(pack_root: str, placements: _t.Sequence, drawn_z: _t.Callable,
                base_z: _t.Callable, regions: _t.Mapping[str, _t.Callable[[float, float], bool]],
                bar_m: float = BAR_M, top: int = 25) -> dict | None:
@@ -174,12 +181,7 @@ def seat_layer(pack_root: str, placements: _t.Sequence, drawn_z: _t.Callable,
         if float(np.median(za[1:] - foot)) < -ELEVATED_M:
             continue                                  # elevated by design
         zd = np.asarray(drawn_z(lon, lat), dtype=float)
-        lo, hi = -bar_m, bar_m - min(y0, 0.0)
-
-        def ok(z):
-            d = z[1:] - foot
-            return bool(np.isfinite(d).all() and d.min() >= lo and d.max() <= hi)
-        sd, sa = ok(zd), ok(za)
+        sd, sa = (_skirt_ok(z[1:] - foot, y0, bar_m) for z in (zd, za))
         hit = [n for n in names
                if (bool(core[0]) if n == "in-core" else regions[n](p.lat, p.lon))]
         for n in hit:

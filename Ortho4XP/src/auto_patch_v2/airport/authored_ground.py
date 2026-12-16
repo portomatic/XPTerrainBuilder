@@ -74,7 +74,7 @@ import numpy as np
 
 from ..geom.authored_ground import Feature, Metric, Surface, compose
 
-__all__ = ["FILENAME", "SCHEMA", "STRUCTURES_OFF", "Ground", "Clip", "AuthoredDem", "read", "path_in",
+__all__ = ["FILENAME", "SCHEMA", "STRUCTURES_OFF", "Ground", "AuthoredDem", "read", "path_in",
            "pack_has_ground", "objects_authored", "digest", "log_line", "embanked",
            "sampler", "compose"]
 
@@ -93,7 +93,7 @@ SOURCES = ("msfs", "xplane_mesh", "xplane_patch")
 
 
 @_dc.dataclass(frozen=True)
-class Clip:
+class _Clip:
     """A lazy plate the shortcut repair clipped: its file ``order``, its
     core before (lon/lat rings) and the areas (m²) before and after."""
 
@@ -116,7 +116,7 @@ class Ground:
     skipped: _t.Mapping[str, int]
     source: str = "msfs"
     objects: str = "authored"
-    clipped: tuple[Clip, ...] = ()
+    clipped: tuple["_Clip", ...] = ()
 
     def bounds(self, pad_deg: float = 0.0) -> tuple[float, float, float, float] | None:
         if not self.features:
@@ -213,7 +213,7 @@ def _need(f: _t.Mapping) -> list:
 
 
 def _clip_lazy(feats: list[Feature], needs: _t.Mapping[int, list], cfg: _t.Any
-               ) -> tuple[list[Feature], list[Clip]]:
+               ) -> tuple[list[Feature], list[_Clip]]:
     """THE SHORTCUT REPAIR (module docstring): ``feats`` with every lazy
     plate's core shrunk to the buffered union of all needs."""
     if not needs:
@@ -229,7 +229,7 @@ def _clip_lazy(feats: list[Feature], needs: _t.Mapping[int, list], cfg: _t.Any
     union = shapely.union_all([poly_m(poly) for rings in needs.values() for poly in rings])
     union = union.buffer(float(cfg.need_margin_m))
     out: list[Feature] = []
-    clips: list[Clip] = []
+    clips: list[_Clip] = []
     for f in feats:
         if f.kind != "flatten" or f.order not in needs:
             out.append(f)
@@ -240,7 +240,7 @@ def _clip_lazy(feats: list[Feature], needs: _t.Mapping[int, list], cfg: _t.Any
         if area <= 0.0 or kept.area / area >= float(cfg.need_cover_min):
             out.append(f)
             continue
-        clips.append(Clip(f.order, f.z_m, f.rings, area, float(kept.area)))
+        clips.append(_Clip(f.order, f.z_m, f.rings, area, float(kept.area)))
         for part in getattr(kept, "geoms", (kept,)):
             if part.geom_type != "Polygon" or part.is_empty:
                 continue

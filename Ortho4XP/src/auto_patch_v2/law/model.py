@@ -756,15 +756,15 @@ class LoadLaw:
 
 @_dc.dataclass(frozen=True)
 class AuthoredGroundLaw:
-    """``[authored_ground]`` (spec msfs-authored-ground-design-20261216
-    §0.5 S2, owner 2026-12-16): the shortcut repair of a pack's flatten
-    plates by the area its objects need."""
+    """``[authored_ground]`` (spec msfs-authored-ground-design-20261216,
+    shortcut repair S2; owner 2026-12-16): a pack's flatten plates clipped
+    to the area its objects need."""
 
     #: the union of every plate's ``need`` is buffered by this (m)
-    need_margin_m: float = 15.0
+    need_margin_m: float
     #: a plate whose core that buffered union covers less than this share
     #: of is LAZY: it is clipped to the union and real terrain wins elsewhere
-    need_cover_min: float = 0.5
+    need_cover_min: float
 
 
 @_dc.dataclass(frozen=True)
@@ -782,6 +782,9 @@ class Structures:
     rebake: Rebake
     placement: Placement
     load: LoadLaw
+    #: A PACK'S AUTHORED GROUND (``[authored_ground]``, owner 2026-12-16):
+    #: the shortcut repair's numbers (required: no value lives in Python).
+    authored_ground: AuthoredGroundLaw
     #: §49: the deck-face datum (``[deck]``); defaulted so a law dir
     #: without the table still loads
     deck: Deck = _dc.field(default_factory=Deck)
@@ -812,9 +815,6 @@ class Structures:
     #: RULINGS 2026-12-13a/b): the outline grouping's numbers.  Defaulted
     #: like ``agp``.
     outline_groups: OutlineGroupsLaw = _dc.field(default_factory=OutlineGroupsLaw)
-    #: A PACK'S AUTHORED GROUND (``[authored_ground]``, owner 2026-12-16):
-    #: the shortcut repair's numbers.  Defaulted like ``agp``.
-    authored_ground: AuthoredGroundLaw = _dc.field(default_factory=AuthoredGroundLaw)
 
 
 # ── emit.toml ────────────────────────────────────────────────────────────

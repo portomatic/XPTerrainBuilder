@@ -284,8 +284,12 @@ def attach_road_bridges(airport, law, notes: "list[str] | None" = None, objects=
     (:func:`_road_bridges`, on the pavement as loaded; ``objects`` /
     ``cache`` the pack read and ``mod_cache_root`` its DSF dumps, which
     refuse a bridge the pack draws itself, B1 (c)).  A second call is a
-    no-op."""
-    if getattr(airport, "road_bridges", ()):
+    no-op, and so is every call where the pack's objects stand on its own
+    authored ground: its bridges are the pack's (spec msfs-authored-ground
+    §1 G2, owner 2026-12-16 19:09Z)."""
+    from ..airport.authored_ground import objects_authored
+    if getattr(airport, "road_bridges", ()) or objects_authored(
+            getattr(airport, "authored_ground", None)):
         return airport
     bs, bnotes = _road_bridges(airport, law, objects, cache, mod_cache_root)
     if notes is not None:
