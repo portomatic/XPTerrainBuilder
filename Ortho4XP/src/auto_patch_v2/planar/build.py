@@ -368,7 +368,7 @@ def build(airport: Airport, classification: Classification, law: Law,
         if _tk_pass or full_map() is not None:
             break
         objects_tk, cl_tk, takes, _more = take_frames(
-            objects, cache, classification, airport, law, frozenset(), tstats.trench_objects)
+            objects, cache, classification, airport, law, floor_frame, tstats.trench_objects)
         _tk_notes = [*_tk_notes, *_more]
         if not takes:
             break
