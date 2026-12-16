@@ -4174,7 +4174,7 @@ for _stage, _names in _GROWN_BRIDGES.items():
 # geom / model records widened these closures.
 _GROWN_CARVE = "geom.carve_profile model.deck_carve planar.deck_carve"
 # lspan6 (2026-12-16, RULINGS 16b): the station cut rides the carve
-_GROWN_CARVE += " model.station_cut planar.station_cut constraints.station_cut"
+_GROWN_CARVE += " model.station_cut planar.station_cut"
 for _stage in ("planar", "solve", "late_cut", "late_solve"):
     CODE_MODULES[_stage] = tuple(sorted({*CODE_MODULES[_stage], *_mods(_GROWN_CARVE)}))
 # lcarve2: the stage-2 airside held at the surface solved without the cut

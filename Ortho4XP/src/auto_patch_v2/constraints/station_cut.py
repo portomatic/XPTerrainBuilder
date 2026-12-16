@@ -40,7 +40,7 @@ import typing as _t
 import numpy as np
 
 from ..geom.carve_profile import PathFrame, floor_profile, smoothed
-from ..model.station_cut import BRIDGE, DECK, STATION, cut_bank_slope
+from ..model.station_cut import BRIDGE, DECK, PARALLEL_COS, STATION, cut_bank_slope
 
 __all__ = ["REPORT_KEY", "station_cut_levels"]
 
@@ -166,10 +166,9 @@ def _vertex_kinds(pm, law, vids, frame=None, in_band=None) -> tuple[np.ndarray, 
 
 def _runs_with(xy, frame) -> bool:
     """Whether the ribbon ring ``xy`` heads with the path where it stands
-    (its long side within ``planar/station_cut``'s parallel test of the
-    path's tangent there)."""
+    (its long side within :data:`PARALLEL_COS` of the path's tangent
+    there)."""
     from shapely.geometry import Polygon
-    from ..planar.station_cut import _PARALLEL_COS
     if len(xy) < 3:
         return True
     box = Polygon(xy).minimum_rotated_rectangle
@@ -184,7 +183,7 @@ def _runs_with(xy, frame) -> bool:
     p = box.centroid
     sv, _n = frame.project_signed(np.array([p.x]), np.array([p.y]))
     _xy, (ux, uy) = frame.at(float(sv[0]))
-    return abs(dx * ux + dy * uy) / n >= _PARALLEL_COS
+    return abs(dx * ux + dy * uy) / n >= PARALLEL_COS
 
 
 def _kerbs(pm, pts: _t.Mapping[int, float]):

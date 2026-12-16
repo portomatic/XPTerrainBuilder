@@ -15,11 +15,16 @@ from __future__ import annotations
 
 import dataclasses as _dc
 
-__all__ = ["cut_bank_slope", "CutStretch", "StationCut", "STATION", "DECK", "BRIDGE"]
+__all__ = ["PARALLEL_COS", "cut_bank_slope", "CutStretch", "StationCut", "STATION", "DECK", "BRIDGE"]
 
 #: the stretch kinds: the station's own level, a pack road deck's underside
 #: (its underside map, ``Airport.undersides``) and a taxiway bridge's
 STATION, DECK, BRIDGE = "station", "deck", "bridge"
+
+#: a way runs with a station cut's path when it heads within this of it
+#: (cosine): the corridor's ways (``planar/station_cut``) and the ribbons
+#: that are the corridor's (``constraints/station_cut``)
+PARALLEL_COS = 0.9
 
 XY = tuple[float, float]
 

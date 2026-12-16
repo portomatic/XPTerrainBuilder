@@ -60,7 +60,8 @@ from shapely.strtree import STRtree
 from ..geom.carve_profile import PathFrame, floor_profile, smoothed
 from ..model.deck_carve import CARVE_REF
 from ..model.road_clearance import carriageway_width_m, design_clearance_m
-from ..model.station_cut import cut_bank_slope, BRIDGE, DECK, STATION, CutStretch, StationCut
+from ..model.station_cut import (BRIDGE, DECK, PARALLEL_COS, STATION, CutStretch, StationCut,
+                                 cut_bank_slope)
 
 __all__ = ["station_cuts", "STATION_REF"]
 
@@ -68,9 +69,8 @@ __all__ = ["station_cuts", "STATION_REF"]
 STATION_REF = f"{CARVE_REF}:station"
 #: the band is read this often along the path (m)
 _BAND_STEP_M = 4.0
-#: a way runs with the path when it heads within this of it (cosine) ...
-_PARALLEL_COS = 0.9
-#: ... and stands within this of the path (m)
+#: a way runs with the path when it heads within ``PARALLEL_COS`` of it and
+#: stands within this of the path (m)
 _REACH_M = 45.0
 #: a way joins the corridor when its edge stands within this of the
 #: corridor's edge (m): the carriageways and the rail "practically touching"
@@ -173,7 +173,7 @@ def _band_at(frame: PathFrame, s: float, lines, meta, tree, own: float
         a, b = ln.interpolate(max(0.0, t - 2.0)), ln.interpolate(min(ln.length, t + 2.0))
         dx, dy = b.x - a.x, b.y - a.y
         n = math.hypot(dx, dy)
-        if n < 1e-6 or abs(dx * ux + dy * uy) / n < _PARALLEL_COS:
+        if n < 1e-6 or abs(dx * ux + dy * uy) / n < PARALLEL_COS:
             continue
         q = ln.interpolate(t)
         off = -(q.x - x) * uy + (q.y - y) * ux
