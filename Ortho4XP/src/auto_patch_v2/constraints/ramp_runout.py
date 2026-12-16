@@ -340,7 +340,7 @@ def _dz_at(profile: _t.Sequence[tuple[float, float]], s: float) -> float:
     last value beyond."""
     if s <= profile[0][0]:
         return float(profile[0][1])
-    for (s0, z0), (s1, z1) in zip(profile, profile[1:]):
+    for (s0, z0), (s1, z1) in zip(profile, profile[1:], strict=False):
         if s <= s1:
             t = 0.0 if s1 <= s0 else (s - s0) / (s1 - s0)
             return float(z0 + t * (z1 - z0))

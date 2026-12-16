@@ -127,3 +127,18 @@ def test_the_strip_rides_its_design_profile_off_the_level():
     assert set(lin) == {5, 6}
     assert all(abs(r.lo) < 1e-9 and abs(r.hi - 0.5) < 1e-9 for r in lin.values())
     assert not any(isinstance(r, Band) for r in rows)
+
+
+def test_a_rim_vertex_the_strip_shares_with_a_road_is_the_road_s():
+    pm = _map()
+    road = NS(id=4, ref="small_roads:-9", role="service_road", ring=[5, 8, 9, 6], holes=())
+    pm.faces[4] = road
+    pm.vertices[8] = NS(xy=(70.0, -5.0), incident_faces=[4])
+    pm.vertices[9] = NS(xy=(70.0, 5.0), incident_faces=[4])
+    for v in (5, 6):
+        pm.vertices[v].incident_faces.append(4)
+    # the road crossing the cut's far end holds its own vertices: neither
+    # the design profile nor the deck's ceiling pulls them into the cut
+    assert not [r for r in landing_runout_rows(pm, LAW)
+                if isinstance(r, (Linear, Band)) and r.terms[0][0] in (5, 6)]
+    assert span_ceiling_rows(pm) == []
