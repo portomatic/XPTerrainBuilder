@@ -44,7 +44,7 @@ from ..model.constraints import Flat, Linear, Pin, Row, Source, row_vertices, ro
 from ..model.planar import PlanarMap
 from .terrain_shaped import _ground
 
-__all__ = ["RULING", "KEPT", "KEEP_TOL_M", "RUNWAY_ROLES", "REPORT_KEY",
+__all__ = ["RULING", "KEPT", "KEEP_TOL_M", "RUNWAY_ROLES", "REPORT_KEY", "yield_line",
            "authored_ground_rows", "keep_legal", "released_under_structures"]
 
 #: the ruling head of the target (soft: in no ``[design]`` register)
@@ -198,3 +198,21 @@ def released_under_structures(planar: PlanarMap, law: Law, airport: Airport,
                "sites": [tuple(round(float(c), 6) for c in to_ll(*planar.vertices[ids[k]].xy))
                          + (round(float(drop[k]), 2),) for k in worst]}
     return out, rep
+
+
+def yield_line(pin_yield: _t.Sequence[dict], planar: PlanarMap, airport: Airport,
+               top: int = 8) -> str:
+    """The kept authored pins the solve released (OWNER CALL 3: authored
+    banks reported apart): how many, by role, and the worst sites."""
+    recs = [r for r in pin_yield or () if str(r.get("ruling", "")).startswith("authored_ground")]
+    if not recs:
+        return ""
+    roles: dict[str, int] = {}
+    for r in recs:
+        for role in planar.roles_at(int(r["v"]))[:1]:
+            roles[role] = roles.get(role, 0) + 1
+    to_ll = airport.frame.transformers()[1]
+    worst = sorted(recs, key=lambda r: -abs(float(r["excess_m"])))[:top]
+    sites = ", ".join("%.6f,%.6f %+.2f" % (*to_ll(*r["xy"]), float(r["excess_m"])) for r in worst)
+    return (f"authored ground kept pins released by the law: {len(recs)} "
+            f"{dict(sorted(roles.items(), key=lambda kv: -kv[1]))}; worst {sites}")
