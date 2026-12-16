@@ -17,7 +17,7 @@ import typing as _t
 
 import numpy as np
 
-__all__ = ["Feature", "Metric", "Surface", "compose"]
+__all__ = ["Feature", "Metric", "Surface", "compose", "core_polygon", "edge_samples"]
 
 #: metres per degree of latitude (local metric plane; the blend needs no
 #: geodesy finer than this over an airport)
@@ -91,10 +91,7 @@ class _Shape:
         import shapely
         self.f = f
         if f.kind == "flatten":
-            rings = [np.column_stack(m.xy([p[0] for p in r], [p[1] for p in r]))
-                     for r in f.rings]
-            poly = shapely.Polygon(rings[0], rings[1:])
-            self.poly = poly if poly.is_valid else shapely.make_valid(poly)
+            self.poly = core_polygon(f, m)
             shapely.prepare(self.poly)
         else:
             line = f.rings[0]
@@ -151,6 +148,49 @@ class _Shape:
             t = np.clip(s / seg, 0.0, 1.0)
             best_z[closer] = (pz[k] + t * (pz[k + 1] - pz[k]))[closer]
         return best_z, _weight(best_d - half, self.f.falloff_m)
+
+
+def core_polygon(f: Feature, m: Metric) -> _t.Any:
+    """The feature's CORE in the metric plane ``m`` (shapely): the plate
+    (holes included), or the ribbon's line buffered by half its width with
+    SQUARE end caps and round interior joints (:meth:`_Shape._ribbon`)."""
+    import shapely
+    if f.kind == "flatten":
+        rings = [np.column_stack(m.xy([p[0] for p in r], [p[1] for p in r])) for r in f.rings]
+        poly = shapely.Polygon(rings[0], rings[1:])
+        return poly if poly.is_valid else shapely.make_valid(poly)
+    x, y = m.xy([p[0] for p in f.rings[0]], [p[1] for p in f.rings[0]])
+    return shapely.LineString(np.column_stack([x, y])).buffer(
+        f.width_m / 2.0, cap_style="square", join_style="round")
+
+
+def edge_samples(f: Feature, m: Metric, out_m: float, spacing_m: float,
+                 in_m: float = 0.5) -> tuple[np.ndarray, np.ndarray]:
+    """THE EDGE OF A FEATURE AS OUR GROUND MEETS IT (hybrid spec §3.1):
+    ``(outside, inside)``, two ``(n, 2)`` metric arrays -- points on the
+    core's outline grown by ``falloff_m + out_m`` (every ``spacing_m``),
+    each paired with the point ``in_m`` inside the core on the line through
+    its nearest core-edge point: where real ground is read beside the
+    feature, and where the author's height is read at its edge."""
+    import shapely
+    core = core_polygon(f, m)
+    if core.is_empty:
+        return np.empty((0, 2)), np.empty((0, 2))
+    grown = core.buffer(f.falloff_m + out_m)
+    rings = [g.exterior for g in getattr(grown, "geoms", (grown,))]
+    outs: list[tuple[float, float]] = []
+    for ring in rings:
+        n = max(16, int(ring.length / max(spacing_m, 1e-3)))
+        outs.extend((p.x, p.y) for p in (ring.interpolate(k / n, normalized=True)
+                                         for k in range(n)))
+    out = np.asarray(outs, dtype=float).reshape(-1, 2)
+    edge = core.boundary
+    near = np.array([[q.x, q.y] for q in (edge.interpolate(edge.project(shapely.Point(p)))
+                                          for p in out)], dtype=float).reshape(-1, 2)
+    d = near - out
+    norm = np.hypot(d[:, 0], d[:, 1])
+    norm[norm <= 0.0] = 1.0
+    return out, near + d / norm[:, None] * in_m
 
 
 class Surface:

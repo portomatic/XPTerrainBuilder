@@ -291,7 +291,8 @@ class _BakedTile:
                  inset_provenance: list | None = None,
                  flat_site_provenance: list | None = None,
                  overlay_provenance: dict | None = None,
-                 flat_site_decisions: dict | None = None) -> None:
+                 flat_site_decisions: dict | None = None,
+                 authored_ground_provenance: list | None = None) -> None:
         self.lat, self.lon = lat, lon
         # a float32 raster stays float32 (a fine grid is 4 GB, its copy 8):
         # every read widens the post exactly, so the sample's bits are the same
@@ -309,6 +310,9 @@ class _BakedTile:
         self.flat_site_provenance = list(flat_site_provenance or [])
         self.overlay_provenance = dict(overlay_provenance or {})
         self.flat_site_decisions = dict(flat_site_decisions or {})
+        # DEM prep's authored-ground verdict per pack (hybrid spec §3.4:
+        # ``O4_Authored_Ground_DEM``), read by the build, never re-measured
+        self.authored_ground_provenance = list(authored_ground_provenance or [])
 
     def sample(self, lat: np.ndarray, lon: np.ndarray) -> np.ndarray:
         ny, nx = self.alt.shape
@@ -779,6 +783,28 @@ class ProductionDem:
             return None
         rec = t.flat_site_decisions.get(self.icao.upper())
         return dict(rec) if isinstance(rec, dict) else None
+
+    def authored_ground_classes(self, sha256: str,
+                                tiles: _t.Iterable[tuple[int, int]]) -> dict | None:
+        """DEM prep's core classes (``{order: authored_ground.CoreClass}``)
+        for the pack file ``sha256`` over ``tiles`` (composed here if cold),
+        the tile that MEASURED a feature (airside edge points) winning;
+        ``None`` when no tile stamped it (a cold frame: the build never
+        re-measures)."""
+        from .authored_ground import CoreClass
+        out: dict[int, CoreClass] = {}
+        seen = False
+        for lat, lon in tiles:
+            t = self.tile(int(lat), int(lon))
+            for rec in (t.authored_ground_provenance if t is not None else ()):
+                if rec.get("sha256") != sha256:
+                    continue
+                seen = True
+                for k, row in (rec.get("classes") or {}).items():
+                    got = CoreClass.from_stamp(int(k), row)
+                    if int(k) not in out or got.edge_n > out[int(k)].edge_n:
+                        out[int(k)] = got
+        return out if seen else None
 
     def warm_tiles(self) -> frozenset[tuple[int, int]]:
         """The 1° tiles already composed (or seeded) — the rasters a
@@ -1417,7 +1443,9 @@ class ProductionDem:
                           flat_site_provenance=list(
                               getattr(dem, "synthetic_flat_site_provenance", None) or []),
                           overlay_provenance=overlay if isinstance(overlay, dict) else None,
-                          flat_site_decisions=getattr(dem, "flat_site_decisions", None))
+                          flat_site_decisions=getattr(dem, "flat_site_decisions", None),
+                          authored_ground_provenance=getattr(
+                              dem, "authored_ground_provenance", None))
 
     @staticmethod
     def _box_text(box) -> str:

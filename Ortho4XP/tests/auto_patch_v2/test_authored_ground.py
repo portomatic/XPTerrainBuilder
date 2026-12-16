@@ -162,7 +162,54 @@ def test_the_switch_reads_the_contract(tmp_path, top, authored):
     g = AG.read(AG.path_in(_pack(tmp_path, [_square(50, 1.0, 0)], **top)))
     assert AG.objects_authored(g) is authored
     assert not AG.objects_authored(None)
-    assert ("none read" in AG.log_line("ZZZZ", g)) is authored
+    assert ("in a kept core are the pack's" in AG.log_line("ZZZZ", g)) is authored
+
+
+# ── T-class: one verdict per feature, in DEM prep (hybrid spec §3.1) ─────
+def _law():
+    from auto_patch_v2.law.tables import load_default
+    return load_default()
+
+
+def _airside_box(half_m):
+    import shapely
+    return shapely.Polygon([_ll(-half_m, -half_m), _ll(half_m, -half_m),
+                            _ll(half_m, half_m), _ll(-half_m, half_m)])
+
+
+@pytest.mark.parametrize("feature,airside,cls", [
+    (_square(50, 0.4, 0), True, AG.JOIN),          # 0.4 m step, no falloff: joins
+    (_square(50, 4.0, 30), True, AG.NO_JOIN),      # 4 m over 30 m: past the ceiling
+    (_ribbon(-5.0, -5.0, 100, 20, 1), True, AG.CUT),   # 5 m below behind 1 m: a cut
+    (_square(50, 4.0, 30), False, AG.JOIN)])       # no airside pavement meets it
+def test_a_feature_takes_one_class_from_its_edge(tmp_path, feature, airside, cls):
+    import shapely
+    g = AG.read(AG.path_in(_pack(tmp_path, [feature])))
+    air = _airside_box(400.0) if airside else shapely.Polygon()
+    got = AG.classify(g, lambda lo, la: np.zeros(np.shape(lo)), air, _law())
+    assert got[0].cls == cls
+    kept = AG.with_classes(g, got)
+    assert bool(kept.features) is (cls in AG.KEPT_CLASSES)
+    assert AG.CoreClass.from_stamp(0, got[0].stamp()) == got[0]
+
+
+def test_an_empty_need_plate_off_real_ground_is_handed_back(tmp_path):
+    """OWNER CALL 3: an empty-need plate under the cover test is class 3
+    unless it stands within the visual bar of the real ground."""
+    near = _square(20, 0.0, 0)
+    need = [[list(_ll(-10, -10)), list(_ll(10, -10)), list(_ll(10, 10)), list(_ll(-10, 10))]]
+    near["properties"]["need"] = {"type": "Polygon", "coordinates": need}
+    far = _square(30, 3.0, 0)
+    ring = far["geometry"]["coordinates"][0]
+    far["geometry"]["coordinates"] = [[[p[0] + 0.01, p[1]] for p in ring]]
+    flat = json.loads(json.dumps(far))
+    flat["properties"]["z_m"] = 0.2
+    flat["geometry"]["coordinates"] = [[[p[0] + 0.02, p[1]] for p in ring]]
+    import shapely
+    g = AG.read(AG.path_in(_pack(tmp_path, [near, far, flat])))
+    assert g.empty_need == {1: 0.0, 2: 0.0}
+    got = AG.classify(g, lambda lo, la: np.zeros(np.shape(lo)), shapely.Polygon(), _law())
+    assert (got[0].cls, got[1].cls, got[2].cls) == (AG.JOIN, AG.NO_JOIN, AG.JOIN)
 
 
 def test_an_authored_pack_feeds_no_inset_footprint(tmp_path):

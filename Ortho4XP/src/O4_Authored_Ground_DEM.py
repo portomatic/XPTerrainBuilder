@@ -21,6 +21,13 @@ groundside_ramp_max``): its edge is widened into an embankment here, the
 one reader that holds the real terrain under it (``authored_ground.
 embanked``).
 
+THE CORE CLASSES (hybrid spec §3, option D): before anything is applied,
+each feature is judged ONCE against the real ground this raster holds and
+the apt.dat airside of the pack's airports (``authored_ground.classify``);
+only classes 1 (JOIN) and 2 (CUT) are baked, class 3 is withdrawn.  The
+verdict rides on the provenance entry (``classes``), which the build reads
+(``authored_ground.with_classes``) and never re-measures.
+
 Records one ``authored_ground_provenance`` entry per pack on the DEM
 object.  Never takes a build down: a failure leaves the surface as it
 was and says so at verbosity 0.
@@ -67,7 +74,7 @@ def tile_grounds(tile: _t.Any, xplane_root: str | None = None) -> list:
         b = ground.bounds(pad_deg=0.05)
         if b is None or b[2] < lon0 or b[0] > lon0 + 1 or b[3] < lat0 or b[1] > lat0 + 1:
             continue
-        out.append((name, ground))
+        out.append((name, root, ground))
     return out
 
 
@@ -118,6 +125,23 @@ def _raster_z(dem: _t.Any, tile_lat: float, tile_lon: float,
     return out
 
 
+def _airside(root: str, xplane_root: str | None, law: _t.Any) -> _t.Any:
+    """The apt.dat airside (``authored_ground.airside_ll``) of every airport
+    the pack's own apt.dat carries, as the build reads each."""
+    import shapely
+    from O4_Scenery_Packs import earth_nav_data
+    from auto_patch_v2.airport import authored_ground as AG
+    from auto_patch_v2.airport.apt_dat import airports_in
+    path = os.path.join(earth_nav_data(root), "apt.dat")
+    parts = []
+    for icao in (airports_in(path) if os.path.isfile(path) and xplane_root else ()):
+        try:
+            parts.append(AG.airside_ll(icao, xplane_root, law))
+        except (OSError, ValueError) as error:
+            UI.vprint(0, "   [authored-ground] %s: no airside read (%s)" % (icao, error))
+    return shapely.union_all(parts) if parts else shapely.Polygon()
+
+
 def overlay_authored_ground(tile: _t.Any) -> None:
     """THE DEM-ASSEMBLY STEP (module docstring)."""
     dem = getattr(tile, "dem", None)
@@ -133,22 +157,41 @@ def overlay_authored_ground(tile: _t.Any) -> None:
     if grounds:
         from auto_patch_v2.airport import authored_ground as AG
         from auto_patch_v2.law.tables import load_default
-        grade = float(load_default().tables.emit.terrace.groundside_ramp_max)
-    for name, ground in grounds:
+        law = load_default()
+        grade = float(law.tables.emit.terrace.groundside_ramp_max)
+    for name, root, ground in grounds:
         try:
-            ground = AG.embanked(ground, lambda lo, la: _raster_z(
-                dem, float(tile.lat), float(tile.lon), lo, la), grade)
-            moved = apply_to_dem(dem, float(tile.lat), float(tile.lon), ground.features)
+            def real(lo, la):
+                return _raster_z(dem, float(tile.lat), float(tile.lon), lo, la)
+            ground = AG.embanked(ground, real, grade)
+            classes = AG.classify(ground, real, _airside(
+                root, getattr(tile, "auto_patch_xplane_root", None), law), law)
+            lat0, lon0 = float(tile.lat), float(tile.lon)
+            pad = max(f.reach_m() for f in ground.features) / 111_320.0
+            here = {f.order for f in ground.features
+                    if (lambda b: b[2] + pad >= lon0 and b[0] - pad <= lon0 + 1
+                        and b[3] + pad >= lat0 and b[1] - pad <= lat0 + 1)(f.bounds())}
+            classes = {k: c for k, c in classes.items() if k in here}
+            kept = AG.with_classes(ground, classes)
+            for c in classes.values():
+                UI.vprint(1, "   [authored-ground] %s feature %d: class %d (%s), step %s, "
+                             "capacity %.2f m, %d airside edge points"
+                          % (name, c.order, c.cls, c.why,
+                             "-" if c.step_m is None else "%+.2f m" % c.step_m,
+                             c.capacity_m, c.edge_n))
+            moved = apply_to_dem(dem, float(tile.lat), float(tile.lon), kept.features)
         except Exception as error:
             UI.vprint(0, "   ERROR: authored ground of", name, "not applied (",
                       type(error).__name__, ":", str(error), ").")
             continue
         stamped.append({"pack": name, "sha256": ground.sha256,
-                        "features": len(ground.features), "posts": moved,
+                        "features": len(kept.features), "posts": moved,
                         "skipped": dict(ground.skipped),
-                        "clipped": [c.order for c in ground.clipped]})
-        UI.vprint(1, "   [authored-ground] %s: %d features, %d DEM posts shaped%s"
-                  % (name, len(ground.features), moved,
+                        "clipped": [c.order for c in ground.clipped],
+                        "classes": {str(k): c.stamp() for k, c in classes.items()}})
+        UI.vprint(1, "   [authored-ground] %s: %d features kept, %d withdrawn (class 3), "
+                     "%d DEM posts shaped%s"
+                  % (name, len(kept.features), len(kept.withdrawn), moved,
                      "; skipped " + ", ".join("%d %s" % (n, k) for k, n in
                                               sorted(ground.skipped.items()))
                      if ground.skipped else ""))
