@@ -117,4 +117,23 @@ for sentence in re.split(r"(?<=[.;\n])", prompt):
         )
         sys.exit(2)
 
+# Owner 2026-12-16T14:25Z (lspan6/lspan7 wrote ~1,150 lines of new
+# station_cut modules for a cut the existing passes already make; RULINGS
+# 2026-12-16d): every lane brief carries the REUSE FIRST clause, and a new
+# module under src/ or Sources/ is the master's call, asked with the
+# blast.py --find evidence, never the lane's.
+REUSE_CLAUSE = (
+    "REUSE FIRST: run tools/blast.py --find <kw> / --map <pkg> before writing code; "
+    "extend the existing pass that does the job; a NEW MODULE (file) under src/ or "
+    "Sources/ is not yours to add: stop and report the --find evidence and why no "
+    "existing pass fits. Report net lines and what you extended."
+)
+if subagent_type == "lane" and "REUSE FIRST" not in prompt:
+    print(
+        "BLOCKED (owner 2026-12-16T14:25Z, RULINGS 2026-12-16d): a lane brief must "
+        "carry the REUSE FIRST clause. Paste it verbatim:\n  " + REUSE_CLAUSE,
+        file=sys.stderr,
+    )
+    sys.exit(2)
+
 sys.exit(0)

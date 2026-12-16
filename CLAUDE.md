@@ -90,6 +90,8 @@ on demand. Canonical law: `Ortho4XP/docs/RULINGS.md`.
 - Before editing `Ortho4XP/src/` or `Sources/`: `tools/blast.py <file>`.
   Before adding code: `tools/blast.py --find <kw>` / `--map [<pkg>]`; extend
   the `[shared N]` one; a new family member is a new file in its package.
+  A new module is the master's call, never a lane's (RULINGS 2026-12-16d;
+  hook: lane briefs carry REUSE FIRST); a miss is fixed in the existing path.
 - GATES (may fall, never rise; RULINGS 2026-10-04): duplicates
   (`tools/ratchets.py dupes --near`), unused defs (`tools/ratchets.py unused`,
   allowlist `tools/unused_allowlist.json`); `ratchets.py layers`. 1,000 lines

@@ -57,7 +57,13 @@ yours at the end (`frames.py register …`) so the next lane does not hunt.
   `tools/blast.py --find <keyword>` and `tools/blast.py --map <package>`
   (your brief pack carries the map of each package it names) and extend
   it — `[shared N]` marks the implementation others already use; a
-  new family member is a new file in its package, never an append. Write
+  new family member is a new file in its package, never an append.
+  A NEW MODULE is never the lane's call (owner 2026-12-16T14:25Z,
+  RULINGS 2026-12-16d: lspan6/7 wrote ~1,150 lines of `station_cut` for
+  a cut the existing passes make): when no existing pass seems to fit,
+  STOP and report the `--find` / `--map` evidence; the master asks the
+  owner. A miss on an objective is fixed by finding what blocks the
+  existing path, not by a parallel mechanism. Write
   for the next reader: one responsibility per module, functions short
   enough to read whole. 1,000 lines is a guide and a warning, not a gate —
   split because a file does two things, never to make a number. The
