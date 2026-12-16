@@ -27,7 +27,8 @@ chaining, survey and knife; ``geom/carve_profile``) sized by the ways:
   and every taxiway bridge over it (:func:`_bridge_stretches`; floor stage
   1's pavement over it less the slab and the clearance) -- each next one
   outward from the station within two ramps' reach (``[tunnel]
-  max_ramp_length_m``) of the last (:func:`_chain`).
+  max_ramp_length_m``) of the last, up to the first taxiway bridge each
+  way (:func:`_chain`).
 * ITS BAND (:func:`_band`): at each station of the path the joint corridor
   of the mapped rails and road carriageways (tertiary and up) running with
   it (parallel, each within :data:`_GAP_M` of the next), with their
@@ -329,7 +330,9 @@ def _bridge_stretches(frame: PathFrame, path: LineString, airport, law, classifi
 def _chain(stretches: list[CutStretch], law) -> list[CutStretch]:
     """The station's stretches and each next one outward within two ramps'
     reach of the last -- the floor may rise between them and sink again
-    (owner 05:48Z) -- and any between them."""
+    (owner 05:48Z) -- up to and including the first taxiway bridge each way:
+    past it the cut returns to grade following the roads (owner 05:48Z,
+    "sink to clear the taxiway bridge then return to grade")."""
     gap = 2.0 * float(law.tables.structures.tunnel.max_ramp_length_m)
     own = [st for st in stretches if st.kind == STATION]
     if not own:
@@ -337,11 +340,17 @@ def _chain(stretches: list[CutStretch], law) -> list[CutStretch]:
     lo, hi = min(st.s[0] for st in own), max(st.s[1] for st in own)
     rest = [st for st in stretches if st.kind != STATION]
     for st in sorted(rest, key=lambda q: q.s[0]):
-        if hi <= st.s[0] <= hi + gap:
-            hi = max(hi, st.s[1])
+        if not hi <= st.s[0] <= hi + gap:
+            continue
+        hi = max(hi, st.s[1])
+        if st.kind == BRIDGE:
+            break
     for st in sorted(rest, key=lambda q: -q.s[1]):
-        if lo - gap <= st.s[1] <= lo:
-            lo = min(lo, st.s[0])
+        if not lo - gap <= st.s[1] <= lo:
+            continue
+        lo = min(lo, st.s[0])
+        if st.kind == BRIDGE:
+            break
     return sorted(own + [st for st in rest if st.s[1] >= lo and st.s[0] <= hi],
                   key=lambda q: q.s[0])
 
@@ -460,7 +469,7 @@ def station_cuts(classification, airport, law) -> tuple[_t.Any, tuple, list[str]
     from ..classify.roles import Cell
     from ..geom.fixed_overlay import is_hairline
     from ..geom.parts import densified_parts, polygon_parts_with_area
-    from ..law.tables import role_side
+    from ..law.tables import airside_stage_roles, role_side
     from .cell_knife import knife_cells
     from .deck_carve import _HAIR_M, NODE_M, _road_lines, _untouched
     if classification is None or getattr(airport, "dem", None) is None:
@@ -483,7 +492,13 @@ def station_cuts(classification, airport, law) -> tuple[_t.Any, tuple, list[str]
     for c in classification.cells:
         p = Polygon(c.ring, c.holes) if len(c.ring) >= 3 else Polygon()
         polys.append(p if p.is_valid else p.buffer(0.0))
-    taken = unary_union([p for c, p in zip(classification.cells, polys, strict=True)
+    # the cut stands ``deck_gen.edge_margin_m`` off airside pavement: a cell
+    # touching it would split the pavement's own edges, minting airside
+    # vertices stage 1 solves (16b: no airside surface moves)
+    margin = float(law.tables.structures.deck_gen.edge_margin_m)
+    air = set(airside_stage_roles(law))
+    taken = unary_union([p.buffer(margin) if c.role in air else p
+                         for c, p in zip(classification.cells, polys, strict=True)
                          if _untouched(c, law) and not p.is_empty])
     spacing = float(law.tables.emit.identity.min_distinct_spacing_m)
     new = []
