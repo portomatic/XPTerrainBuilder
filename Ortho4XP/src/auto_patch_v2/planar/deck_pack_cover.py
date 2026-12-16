@@ -329,7 +329,21 @@ def pack_refusal(piece: Polygon, axes: _t.Sequence, packs: _t.Sequence[_PackDeck
 HIDDEN_CELL_SHARE = 0.5
 
 
-def hidden_cells_off(classification, decks) -> tuple[_t.Any, list[str]]:
+def _drawn_group_cell(c, hidden_ids: set, rows_of: dict) -> bool:
+    """A building cell the evidence ties to a DRAWN group: a level piece
+    (``classify/pad_stamp.LEVEL_KEY``), or a pad stamped with a group
+    whose rows hold no hidden placement.  The hidden plans are convex
+    hulls of the faked cuts and reach over drawn buildings (MEASURED LGAV:
+    Trench_06's 630,004 m2 hull over the station's level pieces)."""
+    from ..classify.pad_stamp import LEVEL_KEY, STAMP_KEY
+    ev = c.evidence or {}
+    if LEVEL_KEY in ev:
+        return True
+    rows = rows_of.get(ev.get(STAMP_KEY))
+    return rows is not None and not (set(rows) & hidden_ids)
+
+
+def hidden_cells_off(classification, decks, airport=None) -> tuple[_t.Any, list[str]]:
     """``classification`` less the building pads and retaining walls the
     classification read off a placement a GENERATED deck hides (its
     ``hidden_plans``: the pack's faked cut, drawn under the terrain and
@@ -353,8 +367,13 @@ def hidden_cells_off(classification, decks) -> tuple[_t.Any, list[str]]:
     if not plans or classification is None:
         return classification, []
     hid = unary_union([p if p.is_valid else p.buffer(0.0) for p in plans])
+    hidden_ids = {str(h[0]) for d in decks for h in (getattr(d, "hides", ()) or ()) if h}
+    rows_of = {int(r.gid): r.rows for r in getattr(airport, "group_records", None) or ()}
     keep, gone = [], []
     for c in classification.cells:
+        if c.role == "building" and _drawn_group_cell(c, hidden_ids, rows_of):
+            keep.append(c)
+            continue
         if c.role in ("building", "retaining_wall") and len(c.ring) >= 3:
             p = Polygon(c.ring, c.holes)
             p = p if p.is_valid else p.buffer(0.0)

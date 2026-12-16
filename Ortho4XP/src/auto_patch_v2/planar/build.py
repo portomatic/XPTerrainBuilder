@@ -477,7 +477,7 @@ def build(airport: Airport, classification: Classification, law: Law,
     # a generated deck carries its airside pavement on the full map (A3)
     classification, cut_notes = carried_off(classification, decks, law)
     # the pads and walls read off the pack placements it hides are no ground
-    classification, hid_notes = hidden_cells_off(classification, (*decks, *held_back))
+    classification, hid_notes = hidden_cells_off(classification, (*decks, *held_back), airport)
     deck_notes = list(deck_notes) + cut_notes + hid_notes
     # #2099 R3 D6: a deck mouth's group walls plan its ramps -- the groups
     # of the deck mouths are formed here, before the structure pass
