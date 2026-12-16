@@ -24,6 +24,7 @@ stub, a jetway -- is no span and keeps its pad (14a (1)).
 Nothing here names a pack, an object or an airport."""
 from __future__ import annotations
 
+import dataclasses as _dc
 import typing as _t
 
 from shapely.geometry import LineString
@@ -33,7 +34,7 @@ from shapely.strtree import STRtree
 from ..airport.deck_signature import is_bridge_way
 from ..model.road_clearance import mapped_width_m
 
-__all__ = ["span_footprints", "trim_spans", "SPAN_TRIMMED"]
+__all__ = ["spans", "span_footprints", "trim_spans", "SPAN_TRIMMED"]
 
 #: the last run's count of pad parts the spans cut (diagnostics)
 SPAN_TRIMMED: dict[str, float] = {}
@@ -44,26 +45,52 @@ def _carries(tags: _t.Mapping[str, str]) -> bool:
     return ("highway" in tags or "railway" in tags) and not tags.get("aeroway")
 
 
-def span_footprints(airport: _t.Any, law: _t.Any) -> list:
-    """Every SPAN's footprint (module doc): the carriageway of each mapped
-    bridge way a mapped at-grade road or rail crosses."""
+@_dc.dataclass(frozen=True)
+class _Span:
+    """One SPAN (module doc): its ``footprint`` (the bridge's carriageway,
+    abutment to abutment), the bridge way's ``bridge`` id and the ids of the
+    at-grade ways crossing ``under`` it."""
+
+    footprint: _t.Any
+    bridge: int
+    under: tuple[int, ...]
+
+
+def _id(w: _t.Any) -> int:
+    return int(getattr(w, "id", 0) or 0)
+
+
+def spans(airport: _t.Any, law: _t.Any) -> list[_Span]:
+    """Every SPAN (module doc): each mapped bridge way a mapped at-grade road
+    or rail crosses, with its footprint and the ways under it -- the ONE
+    detection the pad trim and the floor under the span
+    (``planar/span_floor``) read."""
     tn = law.tables.structures.tunnel
     bridges, under = [], []
     for w in getattr(airport, "osm_ways", ()) or ():
         tags = getattr(w, "tags", None) or {}
         if len(w.points) < 2 or not _carries(tags):
             continue
-        (bridges if is_bridge_way(tags) else under).append((LineString(w.points), tags))
+        (bridges if is_bridge_way(tags) else under).append((LineString(w.points), w))
     if not bridges or not under:
         return []
-    tree = STRtree([ln for ln, _t in under])
+    tree = STRtree([ln for ln, _w in under])
     out = []
-    for ln, tags in bridges:
-        if not any(under[int(k)][0].crosses(ln) for k in tree.query(ln, predicate="intersects")):
+    for ln, w in bridges:
+        ids = tuple(_id(under[int(k)][1]) for k in tree.query(ln, predicate="intersects")
+                    if under[int(k)][0].crosses(ln))
+        if not ids:
             continue
-        half = 0.5 * mapped_width_m(tags, tn.lane_width_m, tn.default_lanes)
-        out.append(ln.buffer(half, cap_style="flat", join_style="mitre", mitre_limit=2.0))
+        half = 0.5 * mapped_width_m(w.tags, tn.lane_width_m, tn.default_lanes)
+        out.append(_Span(ln.buffer(half, cap_style="flat", join_style="mitre", mitre_limit=2.0),
+                        _id(w), ids))
     return out
+
+
+def span_footprints(airport: _t.Any, law: _t.Any) -> list:
+    """Every SPAN's footprint (module doc): the carriageway of each mapped
+    bridge way a mapped at-grade road or rail crosses."""
+    return [s.footprint for s in spans(airport, law)]
 
 
 def trim_spans(parts: list, airport: _t.Any, law: _t.Any) -> list:

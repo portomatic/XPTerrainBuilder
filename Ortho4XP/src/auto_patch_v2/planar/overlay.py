@@ -603,6 +603,12 @@ def build_arrangement(airport: Airport, classification: Classification,
         pad_regions = list(pad_regions) + shelf_regions(
             base_regions, pad_regions, airport, law, float(grid), _pad_clip,
             late=[Polygon(c.ring, c.holes) for c in ribbon_cells])
+        # owner RULINGS 2026-12-15e (2)/(4), 12-12m (2): no pad in a span;
+        # the rail leaves its level under the deck (``planar/span_floor``)
+        from .span_floor import span_floor_runouts, trim_span_pads
+        pad_regions = trim_span_pads(pad_regions, airport, law, _pad_clip, float(grid))
+        span_floor_runouts(cells, pad_regions, base_regions, airport, law, float(grid),
+                           reg, _pad_clip)
         # owner RULINGS 2026-10-03e (#290): a viaduct's ramp LANDING takes
         # its own footprint out of the groundside lot / road it lands on
         from .landing import landing_cut

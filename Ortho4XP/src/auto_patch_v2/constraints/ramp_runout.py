@@ -33,7 +33,7 @@ from ..model.constraints import Band, ConstraintSet, Diff, Linear, Pin, Source
 from ..model.planar import PlanarMap, face_vertex_set, is_lead_face
 from ..geom.ramp_profile import ramp_delta
 
-__all__ = ["RUNOUT_RULING", "BANK_RULING", "runout_rows", "landing_runout_rows",
+__all__ = ["RUNOUT_RULING", "BANK_RULING", "runout_rows", "landing_runout_rows", "level_vertex",
            "runout_exempt", "stand_off_m", "GEN", "STATS"]
 
 GEN = "ramp_runout"
@@ -434,8 +434,8 @@ def landing_runout_rows(planar: PlanarMap, law: Law, airport=None) -> list:
             if lv is None:
                 from .platform import landing_vertices
                 lv = landing_vertices(planar)
-            got = lv.get(rec["landing"]) or ()
-            dv, y_rec = (int(sorted(got)[0]), 0.0) if got else (None, y_rec)
+            got = level_vertex(planar, rec.get("level") or rec["landing"], lv)
+            dv, y_rec = (got, 0.0) if got is not None else (None, y_rec)
         if dv is None:
             n_none += 1
             continue
@@ -461,8 +461,16 @@ def landing_runout_rows(planar: PlanarMap, law: Law, airport=None) -> list:
             x, yy = planar.vertices[v].xy
             s = max(0.0, (x - x0) * dx + (yy - y0) * dy)
             dg = _dz_at(rec["ground"], s)
-            prof = sg * max(-cap * s, min(-g * s, sg * dg - g * s))
+            design = rec.get("design")
+            # a span floor (``planar/span_floor``) carries its own long
+            # section, held under the decks it passes: the strip rides it
+            prof = (_dz_at(design, s) if design else
+                    sg * max(-cap * s, min(-g * s, sg * dg - g * s)))
             rows.append(Linear(((v, 1.0), (dv, -1.0)), *sorted((y + prof, y)), src))
+            if design:
+                if abs(t := -(x - x0) * dy + (yy - y0) * dx) >= 0.25 * w:
+                    sides.setdefault(t > 0.0, []).append((s, v))
+                continue
             # the ceiling: the same profile off the HIGHEST level the solve
             # may hold the landing at, or the vertex's own ground where that
             # profile has met it — so the strip comes down onto its DEM by
@@ -485,6 +493,22 @@ def landing_runout_rows(planar: PlanarMap, law: Law, airport=None) -> list:
     STATS["landing_runout_rows"] = {"runouts": n, "runouts_no_datum": n_none,
                                     "rows": len(rows)}
     return rows
+
+
+def level_vertex(planar: PlanarMap, ref: str,
+                 landings: "_t.Mapping[str, _t.Sequence[int]] | None" = None) -> "int | None":
+    """One rigid vertex of the level ``ref`` a run-out climbs off: a
+    registered landing's (``platform.landing_vertices``), else the lowest
+    vertex id of the faces whose base ref is ``ref`` (a group's level piece,
+    ``classify/level_pieces``); ``None`` when no face holds it."""
+    from ..model.planar import is_bank_ref, pad_base_ref
+    got = (landings or {}).get(ref)
+    if got:
+        return int(sorted(got)[0])
+    vs = [v for f in planar.faces.values()
+          if pad_base_ref(f.ref) == ref and not is_bank_ref(f.ref)
+          for v in face_vertex_set(planar, f)]
+    return int(min(vs)) if vs else None
 
 
 def _row_vs(row) -> tuple[int, ...]:

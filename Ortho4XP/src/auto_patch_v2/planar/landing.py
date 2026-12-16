@@ -551,7 +551,7 @@ def landing_cut(base_regions: list, pad_regions: _t.Sequence, law,
     cut (the landing was minted outside them).  ``reg``: the arrangement's
     registries (its ``landings`` and ``landing_runouts`` are read)."""
     landings, runouts = reg.landings, reg.landing_runouts
-    if not landings:
+    if not landings and not runouts:
         return base_regions
     from ..law.tables import role_side
     from .fill_road import road_strips
