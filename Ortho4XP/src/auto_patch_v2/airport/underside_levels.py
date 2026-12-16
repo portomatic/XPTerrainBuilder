@@ -54,7 +54,7 @@ from ..geom.underside_map import ground_line, root_level  # noqa: F401
 
 __all__ = ["SOURCE", "LEVEL_DZ", "LEVEL_MIN_M2", "MANY_LEVELS", "MANY_MIN_M2",
            "flat_levels", "ground_line", "group_contacts", "group_read",
-           "map_groups", "root_level", "water_law"]
+           "map_groups", "record_map_groups", "root_level", "water_law"]
 
 #: the ``source`` of a low level the slicer registers (``planar/low_slices``)
 SOURCE = "underside"
@@ -774,3 +774,15 @@ def group_read(c: _Water, seat: "_Contacts | None", kw: _t.Mapping,
     how = ("none" if seat is None or not len(seat.h) else
            "own" if got[1] >= cells_min else "thin")
     return rd, how, int(got[1])
+
+
+def record_map_groups(airport: _t.Any) -> dict[tuple, int]:
+    """``map key -> gid`` over the airport's group records' parts
+    (:func:`map_groups`, nothing skipped): the group a pack span's
+    underside map seats with (``constraints/span_carve``, RULINGS
+    2026-12-16a); ``{}`` with no maps or clusters."""
+    if not getattr(airport, "undersides", None) or not getattr(airport, "clusters", None):
+        return {}
+    groups = {int(p): int(r.gid) for r in getattr(airport, "group_records", None) or ()
+              for p in getattr(r, "pids", ()) or ()}
+    return map_groups(airport, groups, frozenset())

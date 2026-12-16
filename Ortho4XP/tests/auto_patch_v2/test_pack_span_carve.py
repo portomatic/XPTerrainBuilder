@@ -189,3 +189,9 @@ def test_a_pack_span_keeps_its_own_floor_in_one_cut_with_a_deeper_neighbour():
         dc._path_stations = real
     assert gen == {"a": 66.4, "b": 66.4}
     assert own == floors
+
+
+def test_a_map_no_record_names_seats_with_the_callers_group():
+    from auto_patch_v2.constraints.span_carve import _zeros
+    got = _zeros(NS(group_records=()), [{"gid": 7, "z0": Z0}], {("dsf:obj9",): 7})
+    assert got == {("dsf:obj9",): (7, Z0)}

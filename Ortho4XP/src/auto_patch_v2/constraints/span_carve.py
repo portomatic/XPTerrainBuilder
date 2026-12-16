@@ -40,22 +40,20 @@ _SUNKEN_M = 0.5
 _PAD_ROLE = "building"
 
 
-def _zeros(airport: _t.Any, seats: _t.Iterable[_t.Mapping]) -> dict[tuple, tuple[int, float]]:
+def _zeros(airport: _t.Any, seats: _t.Iterable[_t.Mapping],
+           map_gids: "_t.Mapping[tuple, int] | None" = None) -> dict[tuple, tuple[int, float]]:
     """``{underside map key: (gid, z0)}`` of every seated group's maps: its
-    record's ``under_keys``, else the group most of the map's parts are in
-    (``airport/underside_levels.map_groups``, its adapted parts counted --
-    a span keeps its group's seat, 12-15e (3))."""
+    record's ``under_keys``, else ``map_gids`` (the caller's
+    ``airport/underside_levels.record_map_groups``: the group most of the
+    map's parts are in, adapted parts counted -- a span keeps its group's
+    seat, 12-15e (3))."""
     z0 = {int(s["gid"]): float(s["z0"]) for s in seats
           if s.get("z0") is not None and s.get("gid") is not None}
-    recs = tuple(getattr(airport, "group_records", None) or ())
     out: dict[tuple, tuple[int, float]] = {}
-    if getattr(airport, "undersides", None) and getattr(airport, "clusters", None):
-        from ..airport.underside_levels import map_groups
-        groups = {int(p): int(r.gid) for r in recs for p in getattr(r, "pids", ()) or ()}
-        for key, gid in map_groups(airport, groups, frozenset()).items():
-            if gid in z0:
-                out[tuple(str(k) for k in key)] = (gid, z0[gid])
-    for r in recs:
+    for key, gid in (map_gids or {}).items():
+        if int(gid) in z0:
+            out[tuple(str(k) for k in key)] = (int(gid), z0[int(gid)])
+    for r in getattr(airport, "group_records", None) or ():
         if int(r.gid) in z0:
             for key in getattr(r, "under_keys", ()) or ():
                 out[tuple(str(k) for k in key)] = (int(r.gid), z0[int(r.gid)])
@@ -117,7 +115,8 @@ def _holds(pads, step: float = 2.0) -> _t.Callable:
 
 
 def _rewrite(pm, law, airport: _t.Any, cs: _t.Any, levels: _t.Mapping[int, float],
-                       seats: _t.Iterable[_t.Mapping], fixed: _t.Mapping[int, float]
+                       seats: _t.Iterable[_t.Mapping], fixed: _t.Mapping[int, float],
+                       map_gids: "_t.Mapping[tuple, int] | None" = None
                        ) -> tuple[_t.Any, dict[int, float], dict]:
     """``(cs, {vertex: level}, report)`` (module doc).  ``levels``: stage
     1's; ``seats``: the group seat rewrite's records (``gid``, ``z0``);
@@ -129,7 +128,7 @@ def _rewrite(pm, law, airport: _t.Any, cs: _t.Any, levels: _t.Mapping[int, float
     rep: dict = {"spans": len(spans), "seated": 0, "unseated": [], "underside": {}}
     if not spans:
         return cs, {}, rep
-    zeros = _zeros(airport, seats)
+    zeros = _zeros(airport, seats, map_gids)
     slab = float(law.tables.structures.deck_gen.thickness_m)
     tops, kept = {}, []
     for d in spans:
@@ -163,14 +162,14 @@ def _rewrite(pm, law, airport: _t.Any, cs: _t.Any, levels: _t.Mapping[int, float
 
 
 def with_span_carve(pm, law, airport: _t.Any, cs: _t.Any, levels: _t.Mapping[int, float],
-                    rep: dict) -> _t.Any:
+                    rep: dict, map_gids: "_t.Mapping[tuple, int] | None" = None) -> _t.Any:
     """THE STAGE-2 REWRITE'S STEP, after the group seat (``pipeline/build``,
     the replay's copy): :func:`_rewrite` on the seats ``rep``
     carries, its levels joined to ``rep["stage2_fixed"]`` (and out of
     ``stage2_free``), its report at :data:`REPORT_KEY`; returns ``cs``."""
     seats = (rep.get("group_seat") or {}).get("seats") or ()
     cs, cut, rep[REPORT_KEY] = _rewrite(pm, law, airport, cs, levels, seats,
-                                                  rep.get("stage2_fixed") or {})
+                                                  rep.get("stage2_fixed") or {}, map_gids)
     if cut:
         rep["stage2_fixed"] = {**(rep.get("stage2_fixed") or {}), **cut}
         if rep.get("stage2_free"):

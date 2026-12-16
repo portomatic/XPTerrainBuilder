@@ -858,7 +858,8 @@ def _build(icao: str, inputs: Inputs, out_dir: str | Path, config: Config | None
         # open cutting, from its group's zero (``constraints/span_carve``)
         from ..constraints.span_carve import log_line as _sc_line
         from ..constraints.span_carve import with_span_carve
-        cs2 = with_span_carve(pm, law, airport, cs2, lv1, rep)
+        from ..airport.underside_levels import record_map_groups
+        cs2 = with_span_carve(pm, law, airport, cs2, lv1, rep, record_map_groups(airport))
         if _sc_line(icao, rep):
             _say(_sc_line(icao, rep), out)
         # RULINGS 2026-12-09n (owner choice B): a wall-enclosed apron rises
