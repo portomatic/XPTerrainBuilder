@@ -74,7 +74,7 @@ import numpy as np
 
 from ..geom.authored_ground import Feature, Metric, Surface, compose
 
-__all__ = ["FILENAME", "SCHEMA", "STRUCTURES_OFF", "Ground", "AuthoredDem", "read", "path_in",
+__all__ = ["FILENAME", "SCHEMA", "STRUCTURES_OFF", "AuthoredDem", "read", "path_in",
            "pack_has_ground", "objects_authored", "digest", "log_line", "embanked",
            "sampler", "compose"]
 
@@ -397,7 +397,7 @@ class AuthoredDem:
 
     def z(self, x: float, y: float) -> float:
         """The ground at one frame point."""
-        return float(self.z_many(np.array([float(x)]), np.array([float(y)]))[0])
+        return float(self.z_many((x,), (y,))[0])
 
     def __getattr__(self, name: str):
         if name in ("inner", "features", "crs", "origin", "_surface", "_inv", "_fwd") \
