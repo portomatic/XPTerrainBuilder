@@ -94,6 +94,8 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+#: the process's start (``--judge`` prints its total from it)
+_T_START = time.perf_counter()
 sys.path.insert(0, str(ROOT / "src"))
 
 #: THE LANE-LOCAL DATA OVERLAY (issue #156).  Two provider lanes
@@ -2496,38 +2498,14 @@ def _group_records(icao: str, airport, law, always: bool = False):
     return airport
 
 
-def replay_problem(pkl: Path, resume: str, drop: list[str],
-                   design_weights: dict | None = None,
-                   chord_fill: tuple[str, ...] = (),
-                   placement: dict | None = None,
-                   sites: list[tuple[float, float]] | None = None,
-                   pad_read_only: bool = False, shape_dump: Path | None = None,
-                   rim_diagnostics: bool = False, late: dict | None = None,
-                   gap_free: bool = False, rule: dict | None = None,
-                   hand_role: dict | None = None, prefix_twice: str | None = None) -> dict:
-    """THE REPLAY'S OWN PROBLEM, up to and including the constraint set —
-    the prelude ``--replay`` and ``--stage1-dump`` SHARE (a second copy of
-    it is the census-wrapper defect, RULINGS ``7e90032``): the capture, the
-    re-node reading, the channel backfills, the clusters, the target
-    channels in ``pipeline/build.py``'s order, the shape stage, the
-    ``[design]`` arm and ``shape_constraints`` with ``--drop-generator``
-    applied.  It solves nothing."""
-    import numpy as np  # noqa: F401  (the prelude's imports are the replay's)
-    from auto_patch_v2.airport.road_profile import preferred_road_z
+def _replay_prelude(pkl, resume: str, placement: dict | None) -> dict:
+    """THE REPLAY'S PRELUDE (split from :func:`replay_problem`, #2440): the
+    capture read, its channel backfills and every re-derivation the current
+    tree makes before classify -- the part ``--judge`` keeps as ONE record
+    (``replay_judge.prelude_load``).  Returns the names ``replay_problem``
+    goes on with."""
     from auto_patch_v2.law import Law
-    from auto_patch_v2.pipeline.build import displacement_by_role
-    from auto_patch_v2.pipeline.shapes import joint_steps, shape_constraints, shape_stage
     from auto_patch_v2.planar.build import build as build_planar
-    from auto_patch_v2.solve import Options, solve_design
-    # REFUSED BEFORE THE (multi-GB) CAPTURE IS READ: a pad key is read at
-    # classify / planar, so a replay-time ``--placement`` arm — and the
-    # ``--pad-read`` of the arrangement — is honest only when the replay
-    # re-runs that stage.  A later resume re-uses the captured map and the
-    # override would be silently inert.
-    if (placement or pad_read_only or rim_diagnostics) and resume not in ("classify", "planar"):
-        raise SystemExit("--placement / --pad-read / --rim-diagnostics at replay need --from "
-                         "classify or --from planar (a later resume re-uses "
-                         "the captured arrangement and cannot see the key)")
     if isinstance(pkl, dict):
         # ``--replay-cache`` (issue #844): the capture's front half, served
         # from the stage cache in this process — no pickle was written
@@ -2773,13 +2751,99 @@ def replay_problem(pkl: Path, resume: str, drop: list[str],
                                _fe1.quantum(law)), cached=False)
         print(_under1.log_line(icao, airport.undersides, _us1, _st1))
         airport = _group_records(icao, airport, law, always=True)
+    return {"icao": icao, "airport": airport, "cl": cl, "pm": pm, "stage": stage,
+            "inputs": inputs, "overlay": _overlay, "law": law, "t0": t0,
+            "ocache": _ocache, "objs": _objs, "orep": _orep}
+
+
+def replay_problem(pkl: Path, resume: str, drop: list[str],
+                   design_weights: dict | None = None,
+                   chord_fill: tuple[str, ...] = (),
+                   placement: dict | None = None,
+                   sites: list[tuple[float, float]] | None = None,
+                   pad_read_only: bool = False, shape_dump: Path | None = None,
+                   rim_diagnostics: bool = False, late: dict | None = None,
+                   gap_free: bool = False, rule: dict | None = None,
+                   hand_role: dict | None = None, prefix_twice: str | None = None,
+                   judge_cache: Path | None = None) -> dict:
+    """THE REPLAY'S OWN PROBLEM, up to and including the constraint set —
+    the prelude ``--replay`` and ``--stage1-dump`` SHARE (a second copy of
+    it is the census-wrapper defect, RULINGS ``7e90032``): the capture, the
+    re-node reading, the channel backfills, the clusters, the target
+    channels in ``pipeline/build.py``'s order, the shape stage, the
+    ``[design]`` arm and ``shape_constraints`` with ``--drop-generator``
+    applied.  It solves nothing.  ``judge_cache`` (``--judge``, issue #2440):
+    classify, the planar map and the ribbon-free prefix go through the
+    judge's stage cache (``tools/replay_judge.judge_cache``), keyed as the
+    build keys them, so a repeat judge on unchanged code serves them."""
+    import numpy as np  # noqa: F401  (the prelude's imports are the replay's)
+    from auto_patch_v2.airport.road_profile import preferred_road_z
+    from auto_patch_v2.law import Law
+    from auto_patch_v2.pipeline.build import displacement_by_role
+    from auto_patch_v2.pipeline.shapes import joint_steps, shape_constraints, shape_stage
+    from auto_patch_v2.planar.build import build as build_planar
+    from auto_patch_v2.solve import Options, solve_design
+    # REFUSED BEFORE THE (multi-GB) CAPTURE IS READ: a pad key is read at
+    # classify / planar, so a replay-time ``--placement`` arm — and the
+    # ``--pad-read`` of the arrangement — is honest only when the replay
+    # re-runs that stage.  A later resume re-uses the captured map and the
+    # override would be silently inert.
+    if (placement or pad_read_only or rim_diagnostics) and resume not in ("classify", "planar"):
+        raise SystemExit("--placement / --pad-read / --rim-diagnostics at replay need --from "
+                         "classify or --from planar (a later resume re-uses "
+                         "the captured arrangement and cannot see the key)")
+    _fc, _fc_in, _cl_served = None, {}, None     # --judge: the stage cache
+    _pre = None
+    _judged = judge_cache is not None and resume == "classify" and not isinstance(pkl, dict)
+    if _judged:
+        # --judge (#2440): the prelude served whole when the capture, the
+        # tree and the arms are the ones it was recorded under
+        from replay_judge import prelude_load
+        _pre = prelude_load(judge_cache, pkl, {"placement": placement})
+    if _pre is None:
+        if _judged:
+            from replay_judge import code_witness, prelude_save, said
+            _w0 = code_witness()
+            with said() as _said:
+                _pre = _replay_prelude(pkl, resume, placement)
+            prelude_save(judge_cache, pkl, {"placement": placement}, _pre, _said, before=_w0)
+        else:
+            _pre = _replay_prelude(pkl, resume, placement)
+    icao, airport, cl, pm, stage, inputs = (
+        _pre[k] for k in ("icao", "airport", "cl", "pm", "stage", "inputs"))
+    _overlay, law, t0 = _pre["overlay"], _pre["law"], _pre["t0"]
+    _ocache, _objs, _orep = _pre["ocache"], _pre["objs"], _pre["orep"]
+    if resume == "classify":
+        from auto_patch_v2.classify import classify as _classify
+        from auto_patch_v2.classify import load_rules as _load_rules
+        from auto_patch_v2.classify.evidence import CLUSTER_PADS as _CP
         _ct = time.perf_counter()
         # ``--rule`` arms the re-run CLASSIFY stage too (a classify law key
         # as the one variable of a ``--from classify`` matched pair)
         _crules = _rules_override(_load_rules(), rule) if rule else _load_rules()
         if rule:
             print(f"[{icao}] REPLAY ARM [rules] {rule}")
-        cl = _classify(airport, law, _crules, cache=_ocache)
+        if judge_cache is not None:
+            # --judge (#2440): classify through the stage cache, as the build
+            from auto_patch_v2.pipeline import front_cache as _front
+            from replay_judge import judge_cache as _judge_cache
+            from replay_judge import without_clocks as _without_clocks
+            # the outline groups' clock is no input (a capture's partition is
+            # named by its value, #2440)
+            airport = _without_clocks(airport)
+            _fc = _judge_cache(icao, airport, law, judge_cache, _objs, _orep,
+                               pack=_pre.get("pack_name"))
+            airport = _fc.airport(airport)
+            _fc.window(True)
+            _fc_in = _fc.common_inputs(_crules, _ocache)
+            cl, _side = _fc.run(
+                "classify", {**_fc_in, "airport": _fc.airport_digest(airport)},
+                lambda lw: (_classify(airport, lw, _crules, cache=_ocache),
+                            _front.classify_side_state()), as_served=True)
+            _front.install_classify_side_state(_side)
+            _cl_served = cl
+        else:
+            cl = _classify(airport, law, _crules, cache=_ocache)
         # spec 2123 B3: the span cut, as ``pipeline/build`` makes it
         from auto_patch_v2.planar.road_bridge_gen import span_cells as _span_cells
         cl, _sn = _span_cells(cl, airport, law)
@@ -2816,8 +2880,20 @@ def replay_problem(pkl: Path, resume: str, drop: list[str],
         nonlocal pm, stage, law
         if resume in ("classify", "planar"):
             _pt = time.perf_counter()
-            pm, _ps = build_planar(airport, cl, law, cache=_ocache, objects=_objs,
-                                   object_report=_orep, rim_diagnostics=rim_diagnostics)
+            if _fc is not None:
+                # --judge (#2440): the planar map through the stage cache, its
+                # registries record installed as the build installs it
+                from auto_patch_v2.pipeline import capture_state as _cstate
+                _cl_d = _fc.output_digest("classify") if cl is _cl_served else _fc.digest(cl)
+                pm, _ps, _prec = _fc.run(
+                    "planar", {**_fc_in, "airport": _fc.airport_digest(airport),
+                               "classification": _cl_d},
+                    lambda lw: _cstate.planar_stage(airport, cl, lw, cache=_ocache,
+                                                    objects=_objs, object_report=_orep))
+                _cstate.install(pm.registries, _prec)
+            else:
+                pm, _ps = build_planar(airport, cl, law, cache=_ocache, objects=_objs,
+                                       object_report=_orep, rim_diagnostics=rim_diagnostics)
             print(f"[{icao}] planar stage {time.perf_counter() - _pt:.1f} s "
                   f"(work-pool budget {pool_budget()})")
             # spec 2068 A4 F1': the yard faces standing, the records they
@@ -2867,8 +2943,17 @@ def replay_problem(pkl: Path, resume: str, drop: list[str],
             from auto_patch_v2.pipeline.build import shore_decision_lines
             for _ln in shore_decision_lines(pm, airport, every=True):
                 print(f"[{icao}]{_ln}")
-            road_pref, _r, _p = preferred_road_z(airport, pm, law, inputs.road_grade_limit,
-                                                 inputs.lane_width_m)
+            _params = repr((inputs.road_grade_limit, inputs.lane_width_m))
+            if _fc is not None:        # --judge (#2440): the build's road-profile record
+                _pm_p = pm
+                road_pref, _r, _p = _fc.run(
+                    "road_profile", {**_fc_in, "airport": _fc.airport_digest(airport),
+                                     "planar": _fc.output_digest("planar"), "params": _params},
+                    lambda lw: preferred_road_z(airport, _pm_p, lw, inputs.road_grade_limit,
+                                                inputs.lane_width_m))
+            else:
+                road_pref, _r, _p = preferred_road_z(airport, pm, law, inputs.road_grade_limit,
+                                                     inputs.lane_width_m)
             pm = _dc.replace(pm, preferred_z=road_pref)
             _pr = pad_read(icao, pm, law, airport, sites or [], cl.cells)
             if shape_dump is not None:
@@ -2979,7 +3064,20 @@ def replay_problem(pkl: Path, resume: str, drop: list[str],
         network_crosscheck(pm, law, airport)
         if resume in ("classify", "planar", "shapes"):
             pm = _targets(pm)                                 # change 1 (build.py order)
-            stage = shape_stage(pm, law, airport, cl)
+            if _fc is not None:
+                # --judge (#2440): the build's shape record, keyed as
+                # ``pipeline/prefix.run_prefix`` keys it, then the window shut
+                _pm_t = pm
+                stage = _fc.run(
+                    "shapes", {**_fc_in, "airport": _fc.airport_digest(airport),
+                               "planar": _fc.output_digest("planar"),
+                               "road_profile": _fc.output_digest("road_profile"),
+                               "classification": _cl_d, "params": _params},
+                    lambda lw: (shape_stage(_pm_t, lw, airport, cl), []),
+                    view=lambda o: _dc.replace(o[0], wall_s=0.0))[0]
+                _fc.close()
+            else:
+                stage = shape_stage(pm, law, airport, cl)
         else:
             stage = _dc.replace(stage, pm=_targets(stage.pm))
         pm = stage.pm
@@ -2989,7 +3087,15 @@ def replay_problem(pkl: Path, resume: str, drop: list[str],
                 law.tables, emit=_dc.replace(law.tables.emit,
                                              design=_dc.replace(d0, **design_weights))))
             print(f"[{icao}] design weight ARM: {design_weights} -> {law.tables.emit.design}")
-        cs, counts, _w = shape_constraints(pm, law, airport, stage)
+        if _fc is not None and resume in ("classify", "planar"):
+            # --judge (#2440): the build's generator and assembly records
+            from auto_patch_v2.pipeline.constraint_records import constraints_stage
+            _con = constraints_stage(_fc, pm, law, airport, stage,
+                                     {"pm": _fc.output_digest("shapes"),
+                                      "airport": _fc.airport_digest(airport)}, [])
+            cs, counts, _w = _con.cs, _con.counts, _con.walls
+        else:
+            cs, counts, _w = shape_constraints(pm, law, airport, stage)
         if drop:
             # a name is a GENERATOR or a RULING HEAD (``design_roles.ruling_head``,
             # the key ``[design] hard_rulings`` names a law by): the frontage
@@ -3018,11 +3124,17 @@ def replay_problem(pkl: Path, resume: str, drop: list[str],
                 # ``pipeline/prefix.run_prefix``), with this replay's target
                 # channels (its arms) and its dropped rows
                 from auto_patch_v2.pipeline.prefix import PackRead, run_prefix
+                _kc = {}
+                if _fc is not None:          # --judge (#2440): a Deriver's re-run
+                    _fc.reopen("prefix1")
+                    _kc = {"common": _fc_in, "cl_digest": _fc.digest(cl0)}
                 rec = run_prefix(
-                    airport, cl0, law, inputs, PackRead(_objs, _orep, _ocache), None,
+                    airport, cl0, law, inputs, PackRead(_objs, _orep, _ocache), _fc, **_kc,
                     targets=_targets,
                     # the names were checked on the full map
                     rows=(lambda cs0: drop_rows(cs0, drop, check=False)) if drop else None)
+                if _fc is not None:
+                    _fc.tag = ""
                 return rec.derived()
             _t1 = time.perf_counter()
             s1 = stage_one_problem(cl, _ribbon_free, pm.registries, full=pm)
@@ -3032,7 +3144,8 @@ def replay_problem(pkl: Path, resume: str, drop: list[str],
                       f"({time.perf_counter() - _t1:.0f} s)")
         return {"icao": icao, "airport": airport, "cl": cl, "pm": pm, "stage": stage,
                 "law": law, "cs": cs, "counts": counts, "inputs": inputs, "t0": t0,
-                "stage1": s1, CAPTURE_OVERLAY_KEY: _overlay, "objects": _objs}
+                "stage1": s1, CAPTURE_OVERLAY_KEY: _overlay, "objects": _objs,
+                "stage_cache": _fc}
 
     if hand_role:
         # lane lkbna15 (#2112/#2134): named sources re-roled BEFORE the map
@@ -3102,7 +3215,8 @@ def replay(pkl: Path, resume: str, drop: list[str], json_out: Path | None,
            late_from: Path | None = None, gap_free: bool = False,
            null_change: int | None = None, rule: dict | None = None,
            hand_role: dict | None = None, prefix_twice: str | None = None,
-           moved_against: Path | None = None) -> int:
+           moved_against: Path | None = None, judge: Path | None = None,
+           judge_against: Path | None = None) -> int:
     import numpy as np
     from auto_patch_v2.pipeline.build import displacement_by_role
     from auto_patch_v2.pipeline.shapes import joint_steps
@@ -3129,7 +3243,7 @@ def replay(pkl: Path, resume: str, drop: list[str], json_out: Path | None,
     prob = replay_problem(pkl, resume, drop, design_weights, chord_fill,
                           placement=placement, sites=sites, late=_late,
                           gap_free=gap_free, rule=rule, hand_role=hand_role,
-                          prefix_twice=prefix_twice)
+                          prefix_twice=prefix_twice, judge_cache=judge)
     if "prefix_twice" in prob:
         return 0
     if late_from is not None and _base_hold:
@@ -3142,6 +3256,9 @@ def replay(pkl: Path, resume: str, drop: list[str], json_out: Path | None,
     icao, airport, pm, law, cs = (prob["icao"], prob["airport"], prob["pm"],
                                   prob["law"], prob["cs"])
     cl, stage, counts, t0 = prob["cl"], prob["stage"], prob["counts"], prob["t0"]
+    if judge is not None:
+        print(f"[{icao}] [judge] prelude (load, re-derive, classify, planar, prefixes, "
+              f"constraints) done at {time.perf_counter() - _T_START:.1f} s")
     # THE JETWAY STRIP'S REGION (jetway-strip spec §1): the build's own
     # derivation (``pipeline/build.py``), so the replay solves the problem
     # the build solves
@@ -3258,6 +3375,26 @@ def replay(pkl: Path, resume: str, drop: list[str], json_out: Path | None,
         pass
     if prob.get("stage1") is not None:
         _kw["stage1"] = prob["stage1"]          # #100 option (c)
+    if judge is not None:
+        # --judge (#2440): stage 0 and stage 1, the groups seated between the
+        # stages by the build's own rewrite, then STOP (``tools/replay_judge``)
+        import replay_judge as _judge
+        _kw["stage2_rewrite"] = _judge.stopping(_kw["stage2_rewrite"])
+        try:
+            with _solve_clocks() as _clk:
+                solve_design(pm, cs, law, Options(verbose=verbose), size_out=size,
+                             method=method, strips=strips, **_kw)
+        except _judge.StageOneDone as done:
+            _say_solve_clocks(icao, _clk)
+            print(f"[{icao}] [judge] stage 0 + stage 1 + the group seat "
+                  f"{time.perf_counter() - t:.1f} s; stage 2 not solved")
+            _judge.judge_read(icao, pm, law, airport, done, cs=cs, strips=strips,
+                              cache=prob.get("stage_cache"), against=judge_against,
+                              json_out=json_out)
+            print(f"[{icao}] [judge] total {time.perf_counter() - _T_START:.1f} s")
+            return 0
+        raise SystemExit(f"[{icao}] --judge: the solve ran past stage 1 without the "
+                         "stage-2 rewrite (a tree with no group seat?)")
     if late_from is not None:
         # spec §55 (4): the last stage ran inside the prelude, through the
         # build's own ``pipeline/late_stage.run_late_stage``
@@ -3812,6 +3949,20 @@ def main() -> int:
                          "the PAD READ (pad/airside arrangement counters, building vs "
                          "airside area, weld population, pad_cluster_mismatch, the "
                          "pad ref under each --site) and stop before the solve")
+    ap.add_argument("--judge", action="store_true",
+                    help="issue #2440: with --from classify, judge pads and group seats "
+                         "WITHOUT the stage-2 groundside solve: classify, the planar map "
+                         "and the ribbon-free prefix through the judge's stage cache "
+                         "(--judge-cache), stage 0 + stage 1, the groups seated between "
+                         "the stages, the link / pad / seat tables, the airside surface's "
+                         "census; prints what is valid without stage 2 and what needs the "
+                         "full replay (tools/replay_judge.py); --json writes it")
+    ap.add_argument("--judge-cache", type=Path, default=ROOT / "tmp" / "judge_cache",
+                    metavar="DIR", help="the judge's stage-cache folder (default "
+                                        "tmp/judge_cache, lane-local)")
+    ap.add_argument("--judge-against", type=Path, metavar="DIR",
+                    help="with --judge: a full replay's --emit folder (rebake plan + graded "
+                         "surface): seats, airside surface and airside census compared")
     ap.add_argument("--workers", type=int, default=None, metavar="N",
                     help="pin the work-pool budget of this replay (1 = one core; "
                          "default: every core) — the serial / pooled arms of one "
@@ -3989,6 +4140,20 @@ def main() -> int:
         # §51 (5) T2's offender dump: v2 reads no environment, the ENTRY arms it
         from auto_patch_v2.airport import frame_entry as _frame_entry
         _frame_entry.set_offender_dump_dir(os.environ["O4_FRAME_ENTRY_DUMP"])
+    if a.judge and os.environ.get("PYTHONHASHSEED") != "0":
+        # --judge (#2440): ONE hash seed, so a set's order -- and every float
+        # summed over one (an underside map's levels) -- repeats run to run
+        # and the judge's stage-cache keys hold across processes
+        os.execve(sys.executable, [sys.executable, *sys.argv],
+                  {**os.environ, "PYTHONHASHSEED": "0"})
+    if a.judge and (not a.replay or a.resume != "classify" or a.emit or a.verify
+                    or a.rebake_plan or a.late_from or a.pad_read or a.null_change
+                    or a.gap_free or a.prefix_twice):
+        ap.error("--judge reads a --replay PKL --from classify up to stage 1: not with "
+                 "--emit / --verify / --rebake-plan (they read stage 2's surface) or "
+                 "another mode")
+    if a.judge_against and not a.judge:
+        ap.error("--judge-against needs --judge")
     if a.null_change is not None and (
             not a.replay or a.null_change < 1 or a.late_from or a.pad_read
             or a.rim_diagnostics or a.stage1_dump or a.stage1_diff or a.why_from
@@ -4179,7 +4344,8 @@ def _replay_run(a, sites, wh, pl) -> int:
                       null_change=a.null_change,
                       rule=dict(it.split("=", 1) for it in a.rule) or None,
                       hand_role=dict(it.split("=", 1) for it in a.hand_role) or None,
-                      prefix_twice=a.prefix_twice, moved_against=a.moved_against)
+                      prefix_twice=a.prefix_twice, moved_against=a.moved_against,
+                      judge=a.judge_cache if a.judge else None, judge_against=a.judge_against)
 
 
 if __name__ == "__main__":
