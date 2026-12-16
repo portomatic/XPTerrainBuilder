@@ -282,7 +282,9 @@ def station_cut_levels(pm, law, cs, levels: _t.Mapping[int, float],
         for k in np.nonzero(take)[0]:
             v, g = near[int(k)], float(dem[k])
             cut_z = min(g, float(lev[k]))
-            lo_k = _cone(kerb, pm.vertices[v].xy, bank, (g - cut_z) / bank + 1e-6)
+            # a corridor ribbon is the floor's own: the ways weld to it whole
+            lo_k = -math.inf if corridor[k] else _cone(kerb, pm.vertices[v].xy, bank,
+                                                       (g - cut_z) / bank + 1e-6)
             if lo_k > cut_z:
                 n_kerb += 1
                 cut_z = min(g, lo_k)
