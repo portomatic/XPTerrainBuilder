@@ -154,3 +154,41 @@ def test_the_ground_runs_come_from_the_cut_the_apt_dat_is_written_with():
     assert ends.starts_at(exit_, 2) and not ends.starts_at(entry, 2)
     assert ends.before_m((17.5, 59.5), 2) is None
     assert math.isfinite(got)
+
+
+def test_the_slab_page_carries_its_decal_lib_dirt_onto_the_top(tmp_path):
+    """Owner 2026-12-16T14:42Z: the deck carries the dirt X-Plane lays on the
+    pavement beside it -- the slab page's ``DECAL_LIB`` (a ``.dcl`` read from
+    the install by library path) baked over the slab; its close-up grain
+    (finer than two canvas pixels) is left to X-Plane."""
+    from auto_patch_v2.airport.deck_skin import page_art
+    lib = tmp_path / "lib"
+    (lib / "tex").mkdir(parents=True)
+    Image.fromarray(np.full((8, 8, 4), 200, np.uint8), "RGBA").save(lib / "tex" / "slab.png")
+    dirt = np.zeros((64, 64, 4), np.uint8)
+    dirt[..., :3] = (90, 60, 30)
+    dirt[..., 3] = 255
+    dirt[:32, ..., 3] = 0                           # dirt on half of each repeat only
+    Image.fromarray(dirt, "RGBA").save(lib / "tex" / "lf.png")
+    Image.fromarray(np.zeros((1024, 1024, 4), np.uint8), "RGBA").save(lib / "tex" / "hf.png")
+    (lib / "page.pol").write_text(
+        "A\n850\nDRAPED_POLYGON\nTEXTURE tex/slab.png\nDECAL_LIB lib/test.dcl\n"
+        "SURFACE concrete\nSCALE 8 8\n", encoding="utf-8")
+    (lib / "test.dcl").write_text(
+        "A\n1000\nDECAL\n"
+        "DECAL_PARAMS_PROJ 3.0 3.0 0.0 0 0 0 0 0 0.0 0 0 0 0 0 0.75 tex/hf.png\n"
+        "DECAL_PARAMS 0.25 0.0 0 0 0 0 0.0 0.0 0 0 0 0 0.0 0.5 tex/lf.png\n",
+        encoding="utf-8")
+    where = {"lib/page.pol": str(lib / "page.pol"), "lib/test.dcl": str(lib / "test.dcl")}
+    slab = page_art("lib/page.pol", str(tmp_path), lambda p, _r: where.get(p))
+    assert [round(d.repeat_m[0], 3) for d in slab.decals] == [3.0, 32.0]
+    assert [d.strength for d in slab.decals] == [0.75, 0.5]
+    deck = box(-5.0, -40.0, 5.0, 0.0)
+    cv, st = _bake_top(deck, slab=slab, origin_x=0.0)
+    bare, _ = _bake_top(deck, slab=slab._replace(decals=()), origin_x=0.0)
+    assert st["decals"] == 1                        # the 3 mm grain is X-Plane's
+    z = cv.z0 + (np.arange(cv.h) + 0.5) * cv.res
+    col = cv.w // 2
+    darker = cv.rgb[:, col, 0] < bare.rgb[:, col, 0] - 0.1
+    # the dirt's repeat is the page's 8 m / 0.25 = 32 m along -z, half of it dirty
+    assert 0.35 < darker[(z > -32.0)].mean() < 0.65

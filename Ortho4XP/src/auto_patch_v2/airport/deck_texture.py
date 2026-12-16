@@ -253,6 +253,29 @@ class Canvas:
         self._over(slice(None), slice(None), _sample(px, u_of(X, Z), v_of(X, Z), True))
         return True
 
+    def decal(self, px: "np.ndarray | None", u_of: _t.Callable, v_of: _t.Callable,
+              strength: float, step: int = 1) -> bool:
+        """X-Plane's pavement decal over the whole image (#2442; a page's
+        ``DECAL_LIB``, ``deck_skin.PageArt.decals``), bilinear: an opaque decal
+        (a grey modulator) scales the colour by ``1 + strength (2 d - 1)``
+        (0.5 changes nothing), one with alpha (a dirt colour) is blended
+        in by ``strength`` x its alpha.  ``False`` (counted) when the
+        texture did not decode.  ``step``: sampled every ``step`` pixels
+        and held between (a low-frequency decal's texel spans many)."""
+        if px is None:
+            self.skipped += 1
+            return False
+        X, Z = self.centres()
+        X, Z = X[::step, ::step], Z[::step, ::step]
+        d = _sample(px, u_of(X, Z), v_of(X, Z))
+        d = np.repeat(np.repeat(d, step, 0), step, 1)[:self.h, :self.w]
+        if px.shape[-1] < 4 or int(px[..., 3].min()) >= 250:
+            self.rgb[...] = np.clip(self.rgb * (1.0 + strength * (2.0 * d[..., :3] - 1.0)), 0, 1)
+        else:
+            self._over(slice(None), slice(None),
+                       np.concatenate([d[..., :3], d[..., 3:4] * strength], axis=-1))
+        return True
+
     def mesh(self, px: "np.ndarray | None", tris: _t.Sequence) -> bool:
         """Lay the textured triangles ``tris`` (each three ``(x, z, u, v)``)
         of ONE piece of paint over the image: rasterised into a layer of

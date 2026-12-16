@@ -37,6 +37,9 @@ WHAT THE TOP SHOWS, IN DRAW ORDER (:func:`_bake_top`):
    the generated atlas's concrete (``deck_texture``);
 2. the pack AUTHOR'S PAGES at both ends (``deck_author_art``, #2183 (2)),
    in X-Plane's draw order, each over the whole top at its ``SCALE``;
+   then the slab page's own ``DECAL_LIB`` (``deck_skin.PageArt.decals``: the
+   low-frequency dirt X-Plane lays over that pavement beside the deck,
+   owner 2026-12-16T14:42Z), anchored as the slab is;
 3. the PAINT: the expansion joints, each dropped apt.dat ``120`` line and
    the route's centreline (``deck_route_paint``) and the author's
    painted lines, in X-Plane's own line art (``deck_line_art``, any
@@ -46,9 +49,11 @@ WHAT THE TOP SHOWS, IN DRAW ORDER (:func:`_bake_top`):
    has no line art, ``deck_paint``'s stripes;
 4. the RUNWAY MARKS of a deck over a runway (``deck_runway_marks``).
 
-Grime and wear are the pages' own (the slab page's dirt, the author's
-tire-mark pages, the line art's wear); nothing here adds any.  Nothing
-here names an airport.
+Grime and wear are X-Plane's and the author's: the slab page's albedo
+and its ``DECAL_LIB`` dirt, the author's tire-mark pages at both ends,
+the line art's own wear.  X-Plane lays no tire marks of its own on an
+apt.dat taxiway (its ``rubber`` page is the runway's), so the deck adds
+none the ground beside it lacks.  Nothing here names an airport.
 """
 from __future__ import annotations
 
@@ -502,6 +507,24 @@ def _slab(cv: _tex.Canvas, slab, origin_x: float, tex: _tex.Textures, box) -> No
             lambda X, Z: (Z - z0) / max(z1 - z0, 1e-9))
 
 
+def _dirt(cv: _tex.Canvas, slab, origin_x: float, tex: _tex.Textures) -> int:
+    """Layer 2b (module doc): the slab page's own ``DECAL_LIB`` -- the
+    dirt X-Plane lays over the same pavement beside the deck -- anchored
+    as the slab is; a decal finer than two canvas pixels (the close-up
+    grain, ~3 mm a texel) is X-Plane's to draw up close and is left out.
+    The count drawn."""
+    n = 0
+    for d in getattr(slab, "decals", ()) or ():
+        px = tex.get(d.texture)
+        texel = d.repeat_m[0] / px.shape[1] if px is not None else 0.0
+        if px is None or texel < 2.0 * cv.res:
+            continue
+        n += cv.decal(px, lambda X, Z, _w=d.repeat_m[0]: (X - origin_x) / _w,
+                      lambda X, Z, _h=d.repeat_m[1]: -Z / _h, d.strength,
+                      max(1, int(texel / (4.0 * cv.res))))
+    return n
+
+
 def _bake_top(R: Polygon, *, slab, origin_x: float, films: _t.Sequence = (),
              lines: _t.Sequence[_LinePiece] = (), joints: _t.Sequence = (), joint_m: float = 0.08,
              line_pages: "dict[int, LinePage] | None" = None, marks: _t.Sequence = (),
@@ -525,6 +548,7 @@ def _bake_top(R: Polygon, *, slab, origin_x: float, films: _t.Sequence = (),
     for page in films:                                           # layer 2
         cv.tile(tex.get(page.albedo), lambda X, Z, _w=page.scale_m[0]: X / _w,
                 lambda X, Z, _h=page.scale_m[1]: -Z / _h)
+    stats["decals"] = _dirt(cv, slab, origin_x, tex)                 # layer 2b
     pages = line_pages or {}
     strips: list[tuple[int, str, DeckStrip]] = []
     black = next((p for t, p in sorted(pages.items()) if t > 50 and len(p.layers) > 1), None)

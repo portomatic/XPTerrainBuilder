@@ -33,10 +33,23 @@ import typing as _t
 #: ``(virtual library path, X-Plane root) -> physical file | None``
 Resolver = _t.Callable[[str, str], "str | None"]
 
-__all__ = ["PageArt", "Resolver", "install_root", "page_art", "link_name", "texture_file",
-           "laminar_first"]
+__all__ = ["PageArt", "Resolver", "install_root", "page_art", "link_name",
+           "texture_file", "laminar_first"]
 
 _DEFAULT_SCENERY = ("Resources", "default scenery")
+
+
+class _DecalArt(_t.NamedTuple):
+    """One row of a page's ``DECAL_LIB`` (a ``.dcl``: the dirt and detail
+    X-Plane lays over the pavement, #2442): ``texture`` its absolute path,
+    ``repeat_m`` the metres one repeat covers across / along (a
+    ``DECAL_PARAMS`` row's scale is repeats per page repeat, a
+    ``DECAL_PARAMS_PROJ`` row's is metres), ``strength`` the larger of its
+    two groups' last (constant) term, 0..1."""
+
+    texture: str
+    repeat_m: tuple[float, float]
+    strength: float
 
 
 class PageArt(_t.NamedTuple):
@@ -58,6 +71,8 @@ class PageArt(_t.NamedTuple):
     #: the page draws the wet look of what lies under it (a film: paint,
     #: rubber) -- its ``WEATHER_TRANSPARENT`` row
     weather_transparent: bool = False
+    #: its ``DECAL_LIB``'s rows (:class:`_DecalArt`), read from the install
+    decals: tuple = ()
 
 
 def install_root(apt_path: str) -> "str | None":
@@ -132,7 +147,40 @@ def page_art(library_path: str, xplane_root: "str | None",
     weather = texture_file(folder, wm[-1]) if wm and len(wm) >= 2 else None
     decal = dcl[1] if dcl and len(dcl) >= 2 and _resolves(resolve, dcl[1], xplane_root) else ""
     return PageArt(albedo, normal or "", (sw, sh), weather or "", decal,
-                   srf[1] if srf and len(srf) >= 2 else "", "WEATHER_TRANSPARENT" in first)
+                   srf[1] if srf and len(srf) >= 2 else "", "WEATHER_TRANSPARENT" in first,
+                   _decals(decal, xplane_root, resolve, (sw, sh)))
+
+
+def _decals(library_path: str, root: str, resolve: Resolver,
+            page_m: tuple[float, float]) -> tuple:
+    """The :class:`_DecalArt` rows of the ``.dcl`` at ``library_path``
+    (``()`` when it does not resolve or read): ``DECAL_PARAMS`` /
+    ``DECAL_PARAMS_PROJ`` rows whose texture X-Plane finds."""
+    try:
+        dcl = resolve(library_path, root) if library_path else None
+        with open(dcl or "", encoding="utf-8", errors="replace") as fh:
+            rows = [ln.split() for ln in fh]
+    except (OSError, ValueError):
+        return ()
+    out = []
+    for r in rows:
+        if not r or r[0] not in ("DECAL_PARAMS", "DECAL_PARAMS_PROJ") or len(r) < 15:
+            continue
+        try:
+            nums = [float(t) for t in r[1:-1]]
+        except ValueError:
+            continue
+        path = texture_file(os.path.dirname(dcl), r[-1])
+        if path is None:
+            continue
+        if r[0] == "DECAL_PARAMS_PROJ":
+            rep_m = (nums[0], nums[1])
+        elif nums[0] > 0.0:
+            rep_m = (page_m[0] / nums[0], page_m[1] / nums[0])
+        else:
+            continue
+        out.append(_DecalArt(path, rep_m, min(1.0, max(0.0, nums[-7], nums[-1]))))
+    return tuple(out)
 
 
 def _resolves(resolve: Resolver, library_path: str, root: str) -> bool:
