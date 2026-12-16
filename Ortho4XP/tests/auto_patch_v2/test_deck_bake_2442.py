@@ -173,12 +173,12 @@ def test_the_slab_page_carries_its_decal_lib_dirt_onto_the_top(tmp_path):
     Image.fromarray(np.zeros((1024, 1024, 4), np.uint8), "RGBA").save(lib / "tex" / "hf.png")
     (lib / "page.pol").write_text(
         "A\n850\nDRAPED_POLYGON\nTEXTURE tex/slab.png\nDECAL_LIB lib/test.dcl\n"
-        "SURFACE concrete\nSCALE 8 8\n", encoding="utf-8")
+        "SURFACE concrete\nSCALE 8 8\n", encoding="utf-8", newline="\n")
     (lib / "test.dcl").write_text(
         "A\n1000\nDECAL\n"
         "DECAL_PARAMS_PROJ 3.0 3.0 0.0 0 0 0 0 0 0.0 0 0 0 0 0 0.75 tex/hf.png\n"
         "DECAL_PARAMS 0.25 0.0 0 0 0 0 0.0 0.0 0 0 0 0 0.0 0.5 tex/lf.png\n",
-        encoding="utf-8")
+        encoding="utf-8", newline="\n")
     where = {"lib/page.pol": str(lib / "page.pol"), "lib/test.dcl": str(lib / "test.dcl")}
     slab = page_art("lib/page.pol", str(tmp_path), lambda p, _r: where.get(p))
     assert [round(d.repeat_m[0], 3) for d in slab.decals] == [3.0, 32.0]
