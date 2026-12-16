@@ -1344,6 +1344,7 @@ PATCH_CODE_MODULES: tuple[str, ...] = (
     "auto_patch_v2.solve.stage_shadow",
     "auto_patch_v2.solve.wall_cut",
     "auto_patch_v2.solve.warm_seed",
+    "auto_patch_v2.solve.wide_rows",
     "auto_patch_v2.verify",
     "auto_patch_v2.verify.census",
     "auto_patch_v2.verify.channel",

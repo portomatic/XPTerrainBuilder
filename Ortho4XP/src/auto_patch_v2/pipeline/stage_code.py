@@ -3182,7 +3182,7 @@ CODE_MODULES["solve"] = _mods("""
     solve.design_junction solve.design_qp solve.design_report solve.design_roles
     solve.design_stage solve.feasibility solve.fill_order solve.flex solve.linear solve.pin_yield
     solve.project solve.project_strip solve.round_normal solve.rows solve.runway_first
-    solve.wall_cut solve.warm_seed
+    solve.wall_cut solve.warm_seed solve.wide_rows
     classify.reachability
     planar.zone_pass
     geom.fixed_overlay
@@ -3444,7 +3444,7 @@ CODE_MODULES["late_cut"] = CODE_MODULES["late_solve"] = _mods("""
     solve.design_junction solve.design_qp solve.design_report solve.design_roles
     solve.design_stage solve.feasibility solve.fill_order solve.flex solve.linear solve.pin_yield
     solve.project solve.project_strip solve.round_normal solve.rows solve.runway_first
-    solve.wall_cut solve.warm_seed
+    solve.wall_cut solve.warm_seed solve.wide_rows
     classify.reachability
     planar.zone_pass
     geom.fixed_overlay
@@ -3652,7 +3652,7 @@ CODE_MODULES["emit"] = _mods("""
     solve.design_report solve.design_roles solve.design_stage solve.feasibility
     solve.fill_order solve.flex solve.ground_band solve.linear solve.pin_yield solve.project
     solve.project_strip solve.round_normal solve.rows solve.runway_first solve.wall_cut
-    solve.warm_seed verify.roads
+    solve.warm_seed solve.wide_rows verify.roads
     classify.reachability
     geom.slope_pad
     airport.riser_wall
