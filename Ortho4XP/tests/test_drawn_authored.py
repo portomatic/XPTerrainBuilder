@@ -56,3 +56,33 @@ def test_a_row_off_the_authored_ground_fails_and_is_named(tmp_path):
 
 def test_no_authored_ground_no_layer(tmp_path):
     assert DA.authored_layer(str(tmp_path), lambda lon, lat: 0.0) is None
+
+
+def _obj(tmp_path, name, y_low):
+    """A 4 m box OBJ whose base sits ``y_low`` from its origin."""
+    vt = [(x, y, z) for y in (y_low, y_low + 3.0) for x in (-2.0, 2.0) for z in (-2.0, 2.0)]
+    lines = ["A", "800", "OBJ", "", f"POINT_COUNTS {len(vt)} 0 0 6", ""]
+    lines += [f"VT {x} {y} {z} 0 1 0 0 0" for x, y, z in vt]
+    lines += ["IDX10 0 1 2 1 3 2 4 5 6 5", "IDX 7", "IDX 6", "TRIS 0 12", ""]
+    (tmp_path / "objects").mkdir(exist_ok=True)
+    (tmp_path / "objects" / name).write_text("\n".join(lines), encoding="utf-8", newline="\n")
+    return f"objects/{name}"
+
+
+def test_the_skirt_aware_seat_credits_a_foundation_and_refuses_a_float(tmp_path):
+    """Spec msfs-authored-ground §5: seated where the ground at every base-
+    ring vertex lies between the lowest vertex - 0.3 and the origin + 0.3."""
+    from auto_patch_v2.airport.dsf import DsfPlacement
+    root = _pack(tmp_path, [])
+    flush, footed = _obj(tmp_path, "flush.obj", 0.0), _obj(tmp_path, "footed.obj", -1.5)
+    rows = [DsfPlacement(flush, LON0, LAT0, 0.0, 340.0, "OBJECT_MSL"),       # on the plate
+            DsfPlacement(footed, LON0, LAT0, 0.0, 341.0, "OBJECT_MSL"),      # foundation in it
+            DsfPlacement(flush, LON0, LAT0, 0.0, 340.6, "OBJECT_MSL"),       # floats 0.6 m
+            DsfPlacement(flush, LON0, LAT0, 0.0, None, "OBJECT"),            # plain: on the ground
+            DsfPlacement(flush, LON0, LAT0, 0.0, 349.0, "OBJECT_MSL")]       # a roof: elevated
+    ground = lambda lon, lat: [340.0] * len(lon)                             # noqa: E731
+    rep = DA.seat_layer(root, rows, ground, ground, {})
+    assert rep["regions"]["in-core"]["n"] == 4
+    assert rep["regions"]["in-core"]["drawn_pct"] == 75.0 and rep["misses"] == 1
+    msl = DA.seat_layer(root, rows, ground, ground, {}, kinds=("OBJECT_MSL",))
+    assert msl["regions"]["in-core"]["n"] == 3

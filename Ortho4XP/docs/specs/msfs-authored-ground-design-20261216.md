@@ -594,3 +594,43 @@ seated, and does our bridge code still run?**
 - The law-row list for the A2 legality test is named by family. The
   implementing lane enumerates it from `law/emit.toml` and asserts it in T3/T4.
 - The prototype scripts were not committed (first use).
+
+## 10. Addendum: corrections to §0.3 and §0.4 P4 (lane lmsfsA, 2026-12-16)
+
+- **The "608 MSL rows 4.0 m off" (§0.3, "Outside every core") was the wrong
+  population.** It counted rows that are elevated BY DESIGN: roofs, decks,
+  corridors and garage levels written MSL above the ground. They are not
+  ground contacts, and no ground model should meet them. The bar now
+  excludes them: a row counts when its median ground under the authored
+  model lies no more than 2 m below its base (`drawn_authored.ELEVATED_M`).
+- **The seat metric is skirt-aware** (owner yes 2026-12-16T20:15Z). A row is
+  seated when, at every base-ring vertex, the ground lies between the
+  object's lowest vertex − 0.3 m and its origin + 0.3 m. This credits
+  foundations modelled below the origin. It lives in
+  `tools/harness/drawn_authored.seat_layer`, and the drawn gate reports it
+  per `--site`.
+- **v10 results on that metric** (ground-contact `OBJECT_MSL`; A = plates and
+  ribbons over the 1 m lidar, P = the pipeline before Phase A):
+
+  | region | A | P |
+  |---|---:|---:|
+  | in-core | 89.1 % | 34.3 % |
+  | taxiway bridges | 64.1 % | 0.0 % |
+  | T4 | 72.1 % | 7.9 % |
+
+  These are the Phase A bar. The lane's harness reproduces the A column
+  exactly on v10.
+- **P4 is answered by the producer.** v11 (msfs2xp 820ffb5) writes an MSFS-MSL
+  row off every core as AGL 0 when |MSFS alt − X-Plane DEM| ≤ 3.0 m (33 rows,
+  as plain `OBJECT`). Everything else keeps its MSL height.
+- **Ribbon ends are square caps** (coordinator ruling on the v11 prototype:
+  square 89.7 / 70.1 / 81.1 %, round 89.1 / 64.9 / 76.1 %, flat 79.4 / 0.0 /
+  17.2 %). The core runs W/2 past the first and last points with square
+  corners; interior joints stay round.
+- **§0.5 test 2 is not applied.** "It distorts real ground" needs the real
+  terrain under the plate. Only DEM prep holds that; the build's sampler reads
+  a raster that already carries the plate. A plate is lazy on test 1 alone
+  (its own `need` is not empty, and the buffered union of every plate's `need`
+  covers less than `need_cover_min` of its core). DEM prep and the build then
+  clip alike. Only DEM prep widens the cut edge into an embankment, at the
+  groundside ramp law.

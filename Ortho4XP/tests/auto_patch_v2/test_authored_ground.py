@@ -175,7 +175,7 @@ def test_an_authored_pack_feeds_no_inset_footprint(tmp_path):
     dsf = nav / (FNAMES.long_latlon(33, -112) + ".dsf")
     dsf.parent.mkdir(parents=True)
     dsf.write_bytes(b"")
-    (nav / "apt.dat").write_text("I\n", encoding="utf-8")
+    (nav / "apt.dat").write_text("I\n", encoding="utf-8", newline="\n")
     box = (-112.01, 33.42, -111.99, 33.44)
     assert INS._airport_pack_dsf_paths(str(tmp_path), box) == [str(dsf)]
     _pack(pack, [_square(50, 1.0, 0)])

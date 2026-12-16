@@ -79,8 +79,7 @@ def expected_ground(rows: _t.Sequence[_t.Mapping[str, str]], features: _t.Sequen
 
 
 def authored_layer(pack_root: str, mesh_z: _t.Callable[[float, float], float],
-                   bar_m: float = BAR_M, top: int = 25,
-               kinds: _t.Collection[str] = ("OBJECT_MSL", "OBJECT")) -> dict | None:
+                   bar_m: float = BAR_M, top: int = 25) -> dict | None:
     """The layer for the pack at ``pack_root`` (``None``: the pack ships no
     authored ground, no layer).  ``mesh_z(lon, lat)`` the drawn ground."""
     from auto_patch_v2.airport import authored_ground as AG
@@ -155,7 +154,8 @@ def _skirt_ok(d: np.ndarray, y0: float, bar_m: float) -> bool:
 
 def seat_layer(pack_root: str, placements: _t.Sequence, drawn_z: _t.Callable,
                base_z: _t.Callable, regions: _t.Mapping[str, _t.Callable[[float, float], bool]],
-               bar_m: float = BAR_M, top: int = 25) -> dict | None:
+               bar_m: float = BAR_M, top: int = 25,
+               kinds: _t.Collection[str] = ("OBJECT_MSL", "OBJECT")) -> dict | None:
     """THE SKIRT-AWARE SEAT (module docstring) of the pack's ``placements``:
     per region (``"in-core"`` -- the anchor in an authored core -- and each
     of ``regions``, ``name -> pred(lat, lon)``), the seated share on the
