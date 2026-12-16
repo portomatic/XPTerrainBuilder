@@ -45,3 +45,17 @@ def test_a_raised_deck_with_nothing_under_it_keeps_its_pad():
                  (_deck({"highway": "tertiary"}), _below())):
         out = _trim(*ways)
         assert len(out) == 1 and abs(out[0].area - 10000.0) < 1e-6, ways
+
+
+def test_one_detection_names_the_bridge_and_the_ways_under_it():
+    """RULINGS 2026-12-16a: the span the pad trim reads is the one the
+    pack-span carve reads (``planar/deck_pack_span``): its bridge way and
+    the at-grade ways under it."""
+    from auto_patch_v2.classify.pad_span_cut import spans
+    ways = [NS(id=-1, points=[(0.0, -30.0), (0.0, 30.0)],
+               tags={"highway": "tertiary", "bridge": "yes"}),
+            NS(id=-2, points=[(-100.0, 0.0), (100.0, 0.0)], tags={"railway": "rail"}),
+            NS(id=-3, points=[(-100.0, 80.0), (100.0, 80.0)], tags={"railway": "rail"})]
+    sp = spans(NS(osm_ways=ways), _law())
+    assert [(s.bridge, s.under) for s in sp] == [(-1, (-2,))]
+    assert abs(sp[0].footprint.area - 7.0 * 60.0) < 1e-6

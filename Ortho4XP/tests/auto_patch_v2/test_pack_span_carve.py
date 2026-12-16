@@ -139,7 +139,7 @@ def test_a_sunken_platform_on_the_path_holds_the_floor_at_its_level():
 def test_the_span_reads_its_groups_zero():
     from auto_patch_v2.constraints.span_carve import _zeros
     got = _zeros(_airport(), [{"gid": 3, "z0": Z0}, {"gid": 4, "z0": None}])
-    assert got == {("dsf:obj1",): Z0}
+    assert got == {("dsf:obj1",): (3, Z0)}
 
 
 def test_railways_are_profiled_and_never_answer_a_road_vertex():

@@ -40,15 +40,25 @@ _SUNKEN_M = 0.5
 _PAD_ROLE = "building"
 
 
-def _zeros(airport: _t.Any, seats: _t.Iterable[_t.Mapping]) -> dict[tuple, float]:
-    """``{underside map key: z0}`` of every seated group's maps."""
+def _zeros(airport: _t.Any, seats: _t.Iterable[_t.Mapping]) -> dict[tuple, tuple[int, float]]:
+    """``{underside map key: (gid, z0)}`` of every seated group's maps: its
+    record's ``under_keys``, else the group most of the map's parts are in
+    (``airport/underside_levels.map_groups``, its adapted parts counted --
+    a span keeps its group's seat, 12-15e (3))."""
     z0 = {int(s["gid"]): float(s["z0"]) for s in seats
           if s.get("z0") is not None and s.get("gid") is not None}
-    out: dict[tuple, float] = {}
-    for r in getattr(airport, "group_records", None) or ():
+    recs = tuple(getattr(airport, "group_records", None) or ())
+    out: dict[tuple, tuple[int, float]] = {}
+    if getattr(airport, "undersides", None) and getattr(airport, "clusters", None):
+        from ..airport.underside_levels import map_groups
+        groups = {int(p): int(r.gid) for r in recs for p in getattr(r, "pids", ()) or ()}
+        for key, gid in map_groups(airport, groups, frozenset()).items():
+            if gid in z0:
+                out[tuple(str(k) for k in key)] = (gid, z0[gid])
+    for r in recs:
         if int(r.gid) in z0:
             for key in getattr(r, "under_keys", ()) or ():
-                out[tuple(str(k) for k in key)] = z0[int(r.gid)]
+                out[tuple(str(k) for k in key)] = (int(r.gid), z0[int(r.gid)])
     return out
 
 
@@ -123,14 +133,14 @@ def span_carve_rewrite(pm, law, airport: _t.Any, cs: _t.Any, levels: _t.Mapping[
     slab = float(law.tables.structures.deck_gen.thickness_m)
     tops, kept = {}, []
     for d in spans:
-        z0 = zeros.get(tuple(str(k) for k in d.members))
+        gid, z0 = zeros.get(tuple(str(k) for k in d.members), (None, None))
         top = None if z0 is None else _flat_top(d, z0 + float(d.bottom_y) + slab)
         if top is None:
             rep["unseated"].append(d.object_id)
             continue
         tops[d.object_id] = top
         kept.append(d)
-        rep["underside"][d.object_id] = round(z0 + float(d.bottom_y), 3)
+        rep["underside"][d.object_id] = [gid, round(z0 + float(d.bottom_y), 3)]
     rep["seated"] = len(kept)
     if not kept:
         return cs, {}, rep
