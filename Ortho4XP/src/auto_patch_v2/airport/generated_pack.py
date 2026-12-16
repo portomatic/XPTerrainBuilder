@@ -8,16 +8,15 @@ object stage turns them into a RECIPE (:func:`recipe`) and the pack write
 applies it in the same write as every other placement edit
 (``dsf_write.write_pack(generated=...)``):
 
-* each DECK becomes an OBJ8 (``deck_obj8``: an ``ATTR_hard_deck`` top,
-  ``thickness_m`` slab, the dropped apt.dat paint redrawn as X-Plane's own
-  stripes, ``deck_paint``; the green centreline lights kept as
-  ``taxi_g`` / ``taxi_g_rev``; the pack author's pages and lines on and
-  around it, ``deck_author_art``, #2183) under ``objects/o4_generated/`` with its
-  texture (``deck_texture``), placed by one ``OBJECT_MSL`` row at the
-  deck's solved zero; where the user's X-Plane install resolves them
-  (#2132, ``deck_skin``) the slab is drawn in X-Plane's own concrete
-  page and the paint + lights and the author's films are overlay objects
-  at the same anchor, the art LINKED into the folder;
+* each DECK becomes two OBJ8s at one anchor (``deck_objects``): its TOP
+  (an ``ATTR_hard_deck`` face in ONE baked texture -- the pavement page,
+  the pack author's pages, the dropped apt.dat lines phased by the ground
+  beside it, the runway marks, ``deck_objects``, #2442 -- and the green
+  centreline lights as ``taxi_g`` / ``taxi_g_rev``) and its BODY (the
+  ``thickness_m`` slab's sides and the structure in X-Plane's pavement
+  page, LINKED from the install, #2132 ``deck_skin``; else the generated
+  atlas, ``deck_texture``) under ``objects/o4_generated/``, placed by one
+  ``OBJECT_MSL`` row each at the deck's solved zero;
 * every pack ``.pol`` / ``.lin`` page is clipped by the deck's ring and by
   each bridge's span corridor (``dsf_poly_clip``; a UV-mapped page under
   one refuses that structure by name);
@@ -93,6 +92,7 @@ def recipe(generated: _t.Mapping, apt_path: str, icao: str, law,
         [ring_polygon(q) for d in decks for q in d.get("approach") or () if len(q) >= 3] + \
         [_wkt.loads(b["span_wkt"]) for b in bridges if b.get("span_wkt")]
     dropped_by_deck: dict[int, list] = {}
+    ground = None
     if apt_path:
         shipped = _af.read_path(apt_path)
         try:
@@ -101,6 +101,10 @@ def recipe(generated: _t.Mapping, apt_path: str, icao: str, law,
             for k, d in enumerate(decks):
                 _data, _rec, dropped = _af._cut(data, icao, [ring_polygon(d["ring"])])
                 dropped_by_deck[k] = dropped
+            # #2442: the ground's runs as the apt.dat write leaves them (every
+            # region cut), which phase each deck's lines (``deck_line_art.phase``)
+            from .deck_line_art import GroundEnds
+            ground = GroundEnds.of_block(_af.cut_airport_block(data, icao, regions))
         except OSError as exc:
             out["notes"].append(f"apt.dat unreadable ({exc}): no paint redrawn")
     g = law.tables.structures.deck_gen
@@ -121,7 +125,7 @@ def recipe(generated: _t.Mapping, apt_path: str, icao: str, law,
         drop = list(dropped_by_deck.get(k, ()))
         drop += route_centreline(d, drop, authored)
         objs, st = _objs.deck_objects(d, drop, art, g, surface_code=code,
-                                      runway=runway, authored=authored)
+                                      runway=runway, authored=authored, ground=ground)
         rel = str(d["resource"])
         frame = st["frame"]
         # RULINGS 2026-11-19c: the pack's placements on the deck ride its top
@@ -138,9 +142,12 @@ def recipe(generated: _t.Mapping, apt_path: str, icao: str, law,
                             f"surface {code if code is not None else 'unknown'} "
                             f"({st.get('slab') or 'generated atlas'}), {st['parts']} part(s) "
                             f"({st.get('piers', 0)} column(s)), "
-                            f"{st['lines']} line run(s) of {len(dropped_by_deck.get(k, ()))} "
+                            f"{st['lines']} line(s) of {len(dropped_by_deck.get(k, ()))} "
                             f"dropped line piece(s), {st['lights']} light(s), "
-                            f"{len(objs)} object(s)"
+                            f"{len(objs)} object(s), top baked {st['px'][0]}x{st['px'][1]} px "
+                            f"at {100 * st['m_per_px']:.1f} cm/px in {st['bake_s']:.2f} s"
+                            + (f" ({st['skipped']} layer(s) unreadable)" if st.get("skipped")
+                               else "")
                             + (f", {st['runway_marks']} runway mark(s)"
                                if st.get("runway_marks") else "")
                             + f", author film(s) {st.get('films') or 'none'}"

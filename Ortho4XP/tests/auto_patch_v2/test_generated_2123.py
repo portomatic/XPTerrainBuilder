@@ -16,7 +16,7 @@ from auto_patch_v2.airport import generated_pack as gen
 from auto_patch_v2.airport.deck_obj8 import DECK_MARK
 from auto_patch_v2.law.tables import load_default
 from auto_patch_v2.model.placement import BACKUP_SUFFIX
-from shapely.geometry import LineString, Polygon, box
+from shapely.geometry import Polygon, box
 from test_pack_edits_2123 import BLOCK, DUMP  # noqa: E402  (sibling twin, rootdir on sys.path)
 
 REGION = box(17.004, 59.003, 17.006, 59.007)          # lon, lat: across the centre line
@@ -74,11 +74,13 @@ def test_recipe_builds_the_deck_paint_lights_and_chain(tmp_path):
     assert "LIGHT_NAMED taxi_g " in obj and "LIGHT_NAMED taxi_g_rev " in obj
     assert "ATTR_poly_os" not in obj                # the centre line, redrawn as solid film
     assert f"{gen.GENERATED_DIR}/{gen.TEXTURE}" in rec["files"]
-    (d,) = rec["decks"]
+    d, body = rec["decks"]                          # #2442: the top, then the body
+    assert body["resource"].endswith("deck_t_body.obj") and body["msl"] == d["msl"]
+    assert f"{gen.GENERATED_DIR}/deck_t_top.png" in rec["files"]
     assert d["msl"] == 31.0 and 0.0 <= d["hdg"] < 360.0
     assert len(rec["regions"]) == 2 and len(rec["chains"]) == 1
     text, counts = gen.apply_text(DUMP, rec)
-    assert counts["decks"] == 1 and counts["chains"] == 1 and counts["pages_cut"] >= 1
+    assert counts["decks"] == 2 and counts["chains"] == 1 and counts["pages_cut"] >= 1
     assert f"OBJECT_DEF {gen.GENERATED_DIR}/deck_t.obj" in text
     assert "NETWORK_DEF lib/g10/roads_EU.net" in text
     assert sum(1 for ln in text.split("\n") if ln.startswith("BEGIN_SEGMENT")) == 3
@@ -88,7 +90,7 @@ def test_files_record_and_remove(tmp_path):
     rec = gen.recipe(_pub(), _apt(tmp_path), "TEST", load_default(), xplane_root="")
     pack = tmp_path / "Pack"
     written = gen.write_files(str(pack), rec)
-    assert len(written) == 2 and all(os.path.isfile(p) for p in written)
+    assert len(written) == 4 and all(os.path.isfile(p) for p in written)
     row = gen.record("sha", rec, {"decks": 1}, "now")
     entry = {gen.RECORD_KEY: row}
     assert sorted(gen.files_of(entry)) == sorted(rec["files"])
@@ -97,7 +99,7 @@ def test_files_record_and_remove(tmp_path):
     other = pack / "objects" / "o4_generated" / "not_ours.obj"
     other.write_text("I\n800\nOBJ\n", encoding="ascii", newline="\n")
     gone = gen.remove(str(pack), gen.files_of(entry) + ["objects/o4_generated/not_ours.obj"])
-    assert len(gone) == 2 and other.is_file()        # an unmarked file stays
+    assert len(gone) == 4 and other.is_file()        # an unmarked file stays
 
 
 def test_paint_table_reads_xplane_line_specs():
@@ -106,8 +108,8 @@ def test_paint_table_reads_xplane_line_specs():
     b = deck_paint.stripes_of(51)
     assert b[0][2] == "black" and b[1][2] == "yellow"
     assert deck_paint.stripes_of(30) == ()           # red guidance: not painted
-    dashes = deck_paint.dashed_pieces(LineString([(0, 0), (3, 0)]), (0.375, 0.375))
-    assert len(dashes) == 4 and abs(dashes[0].length - 0.375) < 1e-9
+    px, period = deck_paint.stripe_pixels("yellow", (0.375, 0.375))
+    assert period == 0.75 and (px[32:, 0, 3] == 255).all() and (px[:32, 0, 3] == 0).all()
     assert deck_paint.light_names(101) == ("taxi_g", "taxi_g_rev")
     assert deck_paint.light_names(102) == ("taxi_b",)       # #2132: blue edge lights
     assert deck_paint.light_names(104) == ()

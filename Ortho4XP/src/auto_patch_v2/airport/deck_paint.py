@@ -20,9 +20,9 @@ stage.
 """
 from __future__ import annotations
 
-from shapely.geometry import LineString
+import typing as _t
 
-__all__ = ["STRIPES", "stripes_of", "dashed_pieces", "light_names"]
+__all__ = ["STRIPES", "stripes_of", "stripe_pixels", "light_names"]
 
 Stripe = tuple[float, float, str, "tuple[float, float] | None"]
 _D = (0.375, 0.375)            # a 3 m texture repeat holds four dashes
@@ -80,22 +80,26 @@ def stripes_of(line_type: int) -> tuple[Stripe, ...]:
     return STRIPES.get(line_type, ())
 
 
-def dashed_pieces(line: LineString, dash: "tuple[float, float] | None"
-                  ) -> list[LineString]:
-    """``line`` itself (solid) or its dashes: ``on`` metres painted,
-    ``off`` left, from the line's start (X-Plane restarts its texture
-    repeat at each line; the phase is not read)."""
-    from shapely.ops import substring
+def stripe_pixels(colour: str, dash: "tuple[float, float] | None"
+                  ) -> "tuple[_t.Any, float]":
+    """``(pixels, repeat m)``: one stripe as a texture the deck's bake
+    draws like X-Plane's own line art (``deck_objects``, #2442) -- a column
+    of ``colour`` (``deck_texture.PAINT_RGB``), painted along the first
+    ``on`` metres of each ``on + off`` repeat from ``v`` = 0 (the image's
+    bottom row), solid for ``dash`` ``None``."""
+    import numpy as np
+
+    from .deck_texture import PAINT_RGB
+    n = 64
+    px = np.zeros((n, 1, 4), np.uint8)
+    px[..., :3] = PAINT_RGB.get(colour, PAINT_RGB["white"])
     if dash is None:
-        return [line]
+        px[..., 3] = 255
+        return px, 1.0
     on, off = dash
-    out, s, L = [], 0.0, line.length
-    while s < L:
-        e = min(L, s + on)
-        if e - s > 0.02:
-            out.append(substring(line, s, e))
-        s += on + off
-    return out
+    v = 1.0 - (np.arange(n) + 0.5) / n                 # rows top first
+    px[v < on / (on + off), :, 3] = 255
+    return px, on + off
 
 
 def light_names(light: int) -> tuple[str, ...]:

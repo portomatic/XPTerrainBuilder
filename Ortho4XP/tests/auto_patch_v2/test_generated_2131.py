@@ -9,7 +9,7 @@ import types
 import pytest
 from auto_patch_v2.airport import deck_skin
 from auto_patch_v2.airport import generated_pack as gen
-from auto_patch_v2.airport.deck_obj8 import DeckSkin, DeckStrip, deck_obj8_text, overlay_obj8_text
+from auto_patch_v2.airport.deck_obj8 import DeckSkin, deck_obj8_text
 from auto_patch_v2.airport.obj8 import parse_obj8
 from auto_patch_v2.law.tables import load_default
 from auto_patch_v2.model.structures import DeckBridge
@@ -128,15 +128,15 @@ def test_page_art_and_the_recipe_link_xplanes_art(tmp_path, monkeypatch):
     assert deck_skin.page_art("lib/airport/pavement/concrete_4D.pol", root, None) is None
     assert deck_skin.install_root(os.path.join(root, "Custom Scenery", "P", "apt.dat")) == root
     assert deck_skin.link_name(art.albedo) == "xp_c_ALB.dds"
-    # the slab in the page's art; paint + lights as an overlay
+    # the body in the page's art; the top (hard, lit) in its baked texture
     rec = gen.recipe(_pub(), _apt(tmp_path), "TEST", LAW, xplane_root=root,
                      resolve_library=look)
     objs = {k: v.decode("ascii") for k, v in rec["files"].items() if k.endswith(".obj")}
-    slab = objs[f"{gen.GENERATED_DIR}/deck_t.obj"]
-    assert "TEXTURE xp_c_ALB.dds" in slab and "TEXTURE_NORMAL xp_c_NML.png" in slab
-    assert "ATTR_hard_deck concrete" in slab and "LIGHT_NAMED" not in slab
-    paint = objs[f"{gen.GENERATED_DIR}/deck_t_paint.obj"]
-    assert "LIGHT_NAMED taxi_g " in paint and "ATTR_hard_deck" not in paint
+    body = objs[f"{gen.GENERATED_DIR}/deck_t_body.obj"]
+    assert "TEXTURE xp_c_ALB.dds" in body and "TEXTURE_NORMAL xp_c_NML.png" in body
+    assert "ATTR_hard_deck" not in body and "LIGHT_NAMED" not in body
+    top = objs[f"{gen.GENERATED_DIR}/deck_t.obj"]
+    assert "LIGHT_NAMED taxi_g " in top and "ATTR_hard_deck concrete" in top
     assert f"{gen.GENERATED_DIR}/deck_t_rubber.obj" not in objs     # #2183 (2): none of ours
     assert {d["resource"] for d in rec["decks"]} == set(objs)
     # the art is LINKED into the pack and Restore removes the link only
@@ -160,19 +160,6 @@ def test_skinned_slab_tiles_in_metres(tmp_path):
     uvs = [tuple(map(float, r.split()[7:9])) for r in text.splitlines() if r.startswith("VT ")]
     assert max(v for _u, v in uvs) == pytest.approx(30.0 / 44.0, abs=1e-3)   # metres / SCALE
     assert max(u for u, _v in uvs) > 1.0               # the fascia runs on round the ring
-    with pytest.raises(ValueError):
-        deck_obj8_text(ring, lambda x, z: 0.0, thickness_m=1.0, texture="a.png",
-                       skin=DeckSkin("c.dds", (22.0, 44.0)), lights=[object()])
-    film = overlay_obj8_text(lambda x, z: 0.0, texture="r.dds",
-                             strips=[DeckStrip(((0.0, -20.0), (0.0, 20.0)), 3.75, 3.75,
-                                               (0.25, 0.5), 30.0, 0.01)])
-    assert "ATTR_poly_os" not in film and "ATTR_hard_deck" not in film   # solid film (1.0.555)
-    # drawn after the slab (owner 1.0.557: the rubber let the ground show through)
-    assert film.splitlines()[film.splitlines().index("TEXTURE r.dds") - 1] == \
-        "ATTR_layer_group objects 1"
-    fp = tmp_path / "f.obj"
-    fp.write_text(film, encoding="ascii", newline="\n")
-    assert parse_obj8(str(fp)) is not None
 
 
 def test_whole_cover_with_no_pavement_over_the_chain():

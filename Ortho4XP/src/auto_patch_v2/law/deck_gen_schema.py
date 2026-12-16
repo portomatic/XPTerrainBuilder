@@ -95,16 +95,13 @@ class DeckGenLaw:
     light_spacing_m: float = 15.0
     #: #2132: the X-Plane pavement page whose art (TEXTURE, TEXTURE_NORMAL,
     #: SCALE) draws the slab, linked from the user's install
-    #: (``airport/deck_skin``); unresolved -> the generated atlas
+    #: (``airport/deck_skin``) and the deck's baked top (``airport/deck_objects``);
+    #: unresolved -> the generated atlas
     concrete_pol: str = "lib/airport/pavement/concrete_4D.pol"
     #: #2141 (3): the first X-Plane line page; its folder's
     #: ``<type>_*.lin`` pages draw the dropped apt.dat lines on the deck
     #: (``airport/deck_line_art``); unresolved -> the generated atlas
     line_lib: str = "lib/airport/lines/1_single_taxi.lin"
-    #: the films over the top (m): the pack author's pages (#2183 (2),
-    #: ``airport/deck_author_art``), then the paint over them
-    film_lift_m: float = 0.001
-    paint_lift_m: float = 0.001
     #: #2132 THE STRUCTURE (spec 2132-design section 4; owner 2026-11-17
     #: "kerb only (0.30 x 0.40 m, side edges), no blast screen"),
     #: ``airport/deck_structure``: the slab's depth under the top (m) ...

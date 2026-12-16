@@ -14,7 +14,7 @@ import pytest
 from auto_patch_v2.airport import deck_line_art, deck_pavement, deck_skin
 from auto_patch_v2.airport import generated_pack as gen
 from auto_patch_v2.airport.apt_dat import parse_airport_block
-from auto_patch_v2.airport.deck_obj8 import DeckSkin, DeckStrip, deck_obj8_text, overlay_obj8_text
+from auto_patch_v2.airport.deck_obj8 import DeckSkin, DeckStrip, deck_obj8_text, strip_tris
 from auto_patch_v2.airport.deck_structure import Road, end_edges, structure_parts
 from auto_patch_v2.airport.obj8 import parse_obj8
 from auto_patch_v2.law.tables import load_default
@@ -144,19 +144,19 @@ def test_prism_faces_point_out(tmp_path):
         assert float(np.dot(n, out)) < 0       # right-hand normal points in: CW from outside
 
 
-def test_strip_mirrors_its_repeat_and_reaches_left_of_travel(tmp_path):
-    st = DeckStrip(((0.0, 0.0), (0.0, -70.0)), 1.0, 2.0, (0.25, 0.5), 30.0, 0.01, True)
-    text = overlay_obj8_text(lambda x, z: 0.0, texture="r.dds", strips=[st],
-                             material=["WEATHER_TRANSPARENT"])
-    _check_obj8(text)
-    vts = [tuple(map(float, r.split()[1:9])) for r in text.splitlines() if r.startswith("VT")]
-    vs = sorted({round(v[7], 6) for v in vts})
+def test_strip_mirrors_its_repeat_and_reaches_left_of_travel():
+    st = DeckStrip(((0.0, 0.0), (0.0, -70.0)), 1.0, 2.0, (0.25, 0.5), 30.0, True)
+    vts = {c for t in strip_tris(st) for c in t}
+    vs = sorted({round(v[3], 6) for v in vts})
     # 0 -> 1 at 30 m -> 0 at 60 m -> 1/3, stationed every metre between (lane lcross20)
-    assert {0.0, 0.33333, 1.0} <= set(vs) and min(vs) == 0.0 and max(vs) == 1.0
-    left = [v for v in vts if v[6] == 0.25]
+    assert {0.0, 0.333333, 1.0} <= set(vs) and min(vs) == 0.0 and max(vs) == 1.0
+    left = [v for v in vts if v[2] == 0.25]
     assert all(v[0] == pytest.approx(-1.0) for v in left)   # travel north (-z): left is west
-    assert "GLOBAL_no_shadow" in text and "ATTR_poly_os" not in text
-    assert all(v[1] == pytest.approx(0.01) for v in vts)     # the strip's own lift
+    # #2442: a phase v0 shifts the art and the mirror's folds with it
+    st2 = DeckStrip(((0.0, 0.0), (0.0, -70.0)), 1.0, 2.0, (0.25, 0.5), 30.0, True, 0.5)
+    folds = sorted({round(c[1], 6) for t in strip_tris(st2) for c in t
+                    if round(c[3], 6) in (0.0, 1.0)})
+    assert -15.0 in folds and -45.0 in folds
 
 
 def _install(tmp_path, override=False):
@@ -225,68 +225,58 @@ def test_surface_pages_follow_xplanes_shades():
     assert deck_pavement.carried_surface(apt, ring, "taxi") == 1
 
 
-def test_recipe_draws_the_carried_surface_line_art_and_no_tire_marks_of_ours(tmp_path):
+def test_recipe_bakes_the_carried_surface_and_line_art_into_one_top(tmp_path):
+    """#2442: a deck is a TOP (the hard deck and the kerbs' tops in one
+    baked texture, the lights) and a BODY (the structure in the page,
+    nothing up-facing) -- no film, paint or marks overlay any more."""
     root, look = _install(tmp_path)
     pub = _pub()
     pub["decks"][0]["route"] = [[17.0, 59.005], [17.01, 59.005]]
     rec = gen.recipe(pub, _apt(tmp_path), "TEST", LAW, xplane_root=root, resolve_library=look)
     objs = {k: v.decode("ascii") for k, v in rec["files"].items() if k.endswith(".obj")}
-    slab = objs[f"{gen.GENERATED_DIR}/deck_t.obj"]
-    assert "TEXTURE xp_a_ALB.dds" in slab and "WEATHER xp_a_wm.png" in slab
-    assert "ATTR_hard_deck asphalt" in slab and "ATTR_LOD 0 1200" in slab
-    paint = objs[f"{gen.GENERATED_DIR}/deck_t_paint.obj"]
-    assert "TEXTURE xp_taxilines.dds" in paint and "LIGHT_NAMED taxi_g " in paint
-    # #2183 (2): the author laid nothing (no pack DSF read): no film at all
     assert sorted(objs) == [f"{gen.GENERATED_DIR}/deck_t.obj",
-                            f"{gen.GENERATED_DIR}/deck_t_paint.obj"]
+                            f"{gen.GENERATED_DIR}/deck_t_body.obj"]
+    top = objs[f"{gen.GENERATED_DIR}/deck_t.obj"]
+    body = objs[f"{gen.GENERATED_DIR}/deck_t_body.obj"]
+    assert "TEXTURE deck_t_top.png" in top and "ATTR_hard_deck asphalt" in top
+    assert "LIGHT_NAMED taxi_g " in top and "ATTR_LOD 0 1200" in top
+    assert "TEXTURE xp_a_ALB.dds" in body and "WEATHER xp_a_wm.png" in body
+    assert "ATTR_hard_deck" not in body
+    png = rec["files"][f"{gen.GENERATED_DIR}/deck_t_top.png"]
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
     for text in objs.values():
         _check_obj8(text)
-        # owner sim read 1.0.555: an OBJ is not draped -- no film decal,
-        # weather-transparency or polygon offset (deck_objects._FILM_STEP_M)
-        for row in ("DECAL_LIB", "WEATHER_TRANSPARENT", "ATTR_poly_os"):
+        for row in ("DECAL_LIB", "WEATHER_TRANSPARENT", "ATTR_poly_os", "ATTR_layer_group"):
             assert row not in text
-    # owner 2026-11-20T15:17Z: every overlay 1 mm over the top at most, on
-    # top by draw order (the slab, then layer group objects 1, then 2)
-    assert 0.0 < float(G.film_lift_m) <= 0.001 and 0.0 < float(G.paint_lift_m) <= 0.001
-    assert "ATTR_layer_group objects 2" in paint and "ATTR_layer_group" not in slab
-    assert {f"{gen.GENERATED_DIR}/xp_a_wm.png", f"{gen.GENERATED_DIR}/xp_taxilines.dds"} \
-        <= set(rec["links"])
+    # the line art is baked, never linked; the body's page still is
+    assert f"{gen.GENERATED_DIR}/xp_a_wm.png" in rec["links"]
+    assert not any("taxilines" in k for k in rec["links"])
     assert all(os.path.isabs(p) for p in rec["links"].values())
 
 
-def test_markings_lie_one_millimetre_over_the_slab_they_are_drawn_on():
-    """Owner 2026-11-20T15:17Z / 15:30Z (items 10, 12; KIAH 1.0.567: lines
-    not showing, markings floating): over a TWISTED top (a Coons patch with
-    four corners off one plane) every vertex of a 60 m line strip stands
-    over the slab's own top within 1 mm (+ the grid's chord), never under
-    it -- 1.0.567 drew the top as two planar triangles."""
-    from shapely.geometry import Point
-    ring = Polygon([(-20.0, 0.0), (20.0, 0.0), (20.0, -60.0), (-20.0, -60.0)])
-
-    def top(x, z):
-        return 0.002 * x * z / 10.0          # a saddle: 0.24 m off a plane at the corners
-    slab = deck_obj8_text(ring, top, thickness_m=1.0, texture="t.dds")
-    st = DeckStrip(((0.0, -1.0), (0.0, -59.0)), 0.15, 0.15, (0.0, 1.0), 10.0, 0.001)
-    paint = overlay_obj8_text(top, texture="l.dds", strips=[st])
-    vt = np.array([list(map(float, r.split()[1:4])) for r in slab.splitlines()
+def test_the_top_is_the_ring_and_the_body_draws_nothing_over_it(tmp_path):
+    """#2442: the top's faces cover exactly the deck's ring (the region the
+    apt.dat lost: no ground line under the deck, none on it left out) and
+    its hard deck is the slab's top as before; the body has no up-facing
+    face at or over the top."""
+    from auto_patch_v2.airport.deck_obj8 import top_obj8_text
+    from shapely.ops import unary_union
+    parts = structure_parts(RING, ENDS, G)
+    kerbs = [p for p in parts if p.name == "kerb"]
+    top = top_obj8_text(RING, _top, texture="t.png", uv=lambda x, z: (0.0, 0.0), kerbs=kerbs)
+    body = deck_obj8_text(RING, _top, thickness_m=1.0, texture="t.png", parts=parts,
+                          with_top=False)
+    old = deck_obj8_text(RING, _top, thickness_m=1.0, texture="t.png", parts=parts)
+    _check_obj8(top)
+    _check_obj8(body)
+    t, b, o = (_write(tmp_path, x, n) for x, n in ((top, "t.obj"), (body, "b.obj"),
+                                                    (old, "o.obj")))
+    tris = [Polygon(t.vertices[i][:, [0, 2]]) for i in t.hard_deck]
+    assert unary_union(tris).symmetric_difference(RING).area < 1e-6
+    key = sorted(tuple(np.round(t.vertices[i].ravel(), 4)) for i in t.hard_deck)
+    assert key == sorted(tuple(np.round(o.vertices[i].ravel(), 4)) for i in o.hard_deck)
+    assert not len(b.hard_deck)
+    vt = np.array([list(map(float, r.split()[1:7])) for r in body.splitlines()
                    if r.startswith("VT")])
-    idx = [int(i) for r in slab.splitlines() if r.startswith(("IDX10 ", "IDX "))
-           for i in r.split()[1:]]
-    n_top = int(next(r for r in slab.splitlines() if r.startswith("TRIS 0 ")).split()[2])
-    tris = [vt[idx[k:k + 3]] for k in range(0, n_top, 3)]
-
-    def slab_y(x, z):
-        for t in tris:
-            (xa, ya, za), (xb, yb, zb), (xc, yc, zc) = t
-            det = (xb - xa) * (zc - za) - (xc - xa) * (zb - za)
-            if abs(det) < 1e-12:
-                continue
-            b = ((x - xa) * (zc - za) - (xc - xa) * (z - za)) / det
-            c = ((xb - xa) * (z - za) - (x - xa) * (zb - za)) / det
-            if b >= -1e-9 and c >= -1e-9 and b + c <= 1 + 1e-9:
-                return ya + b * (yb - ya) + c * (yc - ya)
-        return None
-    pv = [list(map(float, r.split()[1:4])) for r in paint.splitlines() if r.startswith("VT")]
-    lifts = [y - s for x, y, z in pv if (s := slab_y(x, z)) is not None]
-    assert len(lifts) == len(pv) and Point(0.0, -30.0).within(ring)
-    assert min(lifts) > 0.0 and max(lifts) <= 0.0015
+    up = vt[vt[:, 4] > 0.5]                 # an up-facing vertex of the body
+    assert not len(up) or (up[:, 1] < np.array([_top(x, z) for x, z in up[:, [0, 2]]]) - 0.1).all()

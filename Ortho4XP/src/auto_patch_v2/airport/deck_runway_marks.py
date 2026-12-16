@@ -18,20 +18,19 @@ THE ART is X-Plane's own: the runway page's ``RUNWAY_MARKINGS`` row (the
 page ``deck_pavement.surface_page`` names for the runway's surface) names
 the marking atlas (``RWY_markings_1`` / ``_2``: 2048 x 1024, the marks as
 a MASK in the red channel) and its tint.  An object cannot read a mask,
-so the deck carries the atlas re-cast as an RGBA PNG (the tint, alpha =
-the red channel: the paint's wear shows the pavement through), written
-into the pack once per atlas -- X-Plane's pixels, never re-drawn.  The
+so the deck's bake (``deck_objects``, #2442) reads the atlas re-cast as RGBA
+(the tint, alpha = the red channel: the paint's wear shows the pavement
+through) -- X-Plane's pixels, never re-drawn.  The
 cells each mark reads are the atlas's own (:data:`CELLS`, read
 2026-11-17; both atlases share the layout).  An atlas of another size
 reads ``None`` and the deck carries no runway markings.  Nothing here
 names an airport.
 
-Build-time impact: one 2048 x 1024 DDS decode and PNG encode per atlas
-per object-stage write; shapely on a few dozen rectangles per deck.
+Build-time impact: one 2048 x 1024 DDS decode per atlas per object-stage
+write; shapely on a few dozen rectangles per deck.
 """
 from __future__ import annotations
 
-import io
 import math
 import os
 import typing as _t
@@ -63,11 +62,11 @@ _EDGE_INSET_PX = 1.5
 
 
 class _MarkAtlas(_t.NamedTuple):
-    """A runway page's marking art: ``name`` the pack file name and
-    ``png`` its bytes (module doc)."""
+    """A runway page's marking art: ``name`` (the atlas and its tint) and
+    ``rgba`` its pixels, rows top first (module doc)."""
 
     name: str
-    png: bytes
+    rgba: np.ndarray
 
 
 class _Mark(_t.NamedTuple):
@@ -97,45 +96,27 @@ def _markings_row(pol_path: str) -> "tuple[tuple[float, float, float], str] | No
     return None
 
 
-def _pixels(path: str) -> "np.ndarray | None":
-    """RGBA rows (top first) of ``path`` (DDS through the engine's own
-    decoder, else Pillow)."""
-    try:
-        if path.lower().endswith(".dds"):
-            import O4_DDS_Decode as _dds
-            with open(path, "rb") as fh:
-                return _dds.decode_dds(fh.read())[0]
-        from PIL import Image
-        with Image.open(path) as im:
-            return np.asarray(im.convert("RGBA"))
-    except (OSError, ValueError, KeyError):
-        return None
-
-
 def read_atlas(pol_path: "str | None") -> "_MarkAtlas | None":
     """The marking art of the runway page at ``pol_path`` (module doc),
     ``None`` when the page names none or the atlas is not the known
     layout."""
-    from PIL import Image
-
     from .deck_skin import texture_file
+    from .deck_texture import texture_pixels
     row = _markings_row(pol_path) if pol_path else None
     if row is None:
         return None
     tint, name = row
     tex = texture_file(os.path.dirname(pol_path), name)
-    px = _pixels(tex) if tex else None
+    px = texture_pixels(tex) if tex else None
     if px is None or (px.shape[1], px.shape[0]) != _ATLAS_SIZE:
         return None
     out = np.empty(px.shape[:2] + (4,), dtype=np.uint8)
     for k in range(3):
         out[..., k] = int(round(255 * max(0.0, min(1.0, tint[k]))))
     out[..., 3] = px[..., 0]
-    buf = io.BytesIO()
-    Image.fromarray(out, "RGBA").save(buf, "PNG", optimize=True)
     stem = os.path.splitext(os.path.basename(tex))[0]
     tag = "".join(f"{int(round(255 * max(0.0, min(1.0, c)))):02x}" for c in tint)
-    return _MarkAtlas(f"o4_{stem}_{tag}.png", buf.getvalue())
+    return _MarkAtlas(f"o4_{stem}_{tag}", out)
 
 
 def _pair(s0: float, length: float, inner: float, width: float, gap: float, n: int,
@@ -210,7 +191,7 @@ def _uv(mark: _Mark, s: float, t: float) -> tuple[float, float]:
 
 
 def deck_decals(marks: _t.Sequence[_Mark], end0: tuple[float, float],
-                end1: tuple[float, float], R: Polygon, lift_m: float) -> list[DeckDecal]:
+                end1: tuple[float, float], R: Polygon) -> list[DeckDecal]:
     """The ``marks`` that fall on the deck ``R`` (its frame), clipped to
     it: ``end0`` / ``end1`` the runway's ends in the deck's frame."""
     dx, dz = end1[0] - end0[0], end1[1] - end0[1]
@@ -219,17 +200,15 @@ def deck_decals(marks: _t.Sequence[_Mark], end0: tuple[float, float],
         return []
     ux, uz = dx / d, dz / d
     nx, nz = uz, -ux                     # left of travel (deck_obj8 convention)
-    inner = R.buffer(-0.05)
-
     def at(s: float, t: float) -> tuple[float, float]:
         return (end0[0] + s * ux + t * nx, end0[1] + s * uz + t * nz)
     out = []
     for m in marks:
         rect = Polygon([at(m.s0, m.t0), at(m.s1, m.t0), at(m.s1, m.t1), at(m.s0, m.t1)])
-        if not rect.intersects(inner):
+        if not rect.intersects(R):
             continue
         tris = []
-        pieces = [g for g in shapely.get_parts(rect.intersection(inner))
+        pieces = [g for g in shapely.get_parts(rect.intersection(R))
                   if g.geom_type == "Polygon" and g.area > 1e-4]
         for tri in (t for g in pieces
                     for t in shapely.get_parts(shapely.constrained_delaunay_triangles(g))):
@@ -239,5 +218,5 @@ def deck_decals(marks: _t.Sequence[_Mark], end0: tuple[float, float],
                 corners.append((x, z, *_uv(m, rx * ux + rz * uz, rx * nx + rz * nz)))
             tris.append(tuple(corners))
         if tris:
-            out.append(DeckDecal(tuple(tris), lift_m))
+            out.append(DeckDecal(tuple(tris)))
     return out

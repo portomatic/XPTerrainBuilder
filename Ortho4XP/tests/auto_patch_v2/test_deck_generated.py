@@ -11,8 +11,8 @@ from auto_patch_v2.airport.deck_obj8 import (
     DECK_MARK,
     DeckFrame,
     DeckLight,
-    DeckLine,
     deck_obj8_text,
+    top_obj8_text,
 )
 from auto_patch_v2.airport.obj8 import parse_obj8
 from PIL import Image
@@ -71,18 +71,23 @@ def test_every_face_is_clockwise_from_outside(tmp_path):
         assert float(np.dot(n, outward)) < 0     # right-hand normal points in: CW from outside
 
 
-def test_paint_and_lights(tmp_path):
-    lines = [DeckLine(((0.0, -15.0), (0.0, 15.0)), 0.15, "yellow")]
+def test_top_carries_the_lights_and_only_the_slab_is_hard(tmp_path):
+    ring = Polygon([(-10, -20), (10, -20), (12, 20), (-10, 20)])
     lights = [DeckLight("taxi_g", 0.0, 5.0), DeckLight("taxi_g_rev", 0.0, 5.0)]
-    _, text, g = _deck(tmp_path, lines=lines, lights=lights)
+    text = top_obj8_text(ring, _top, texture="t.png", uv=lambda x, z: (x / 30, -z / 50),
+                         lights=lights)
+    path = tmp_path / "top.obj"
+    path.write_text(text, encoding="ascii", newline="\n")
+    g = parse_obj8(str(path))
     rows = text.splitlines()
-    assert "ATTR_poly_os" not in text                  # solid film, no offset (1.0.555)
+    assert "ATTR_poly_os" not in text and "TEXTURE t.png" in rows
     lit = [r.split()[:2] + [float(t) for t in r.split()[2:]] for r in rows
            if r.startswith("LIGHT_NAMED")]
     assert [r[1] for r in lit] == ["taxi_g", "taxi_g_rev"]
     assert lit[0][3] == pytest.approx(_top(0, 5) + 0.05, abs=1e-3)
-    # the paint is not hard: only the top carries the deck flag
-    assert g.solid[g.hardness == 2].shape[0] == g.hard_deck.shape[0]
+    assert g.solid[g.hardness == 2].shape[0] == g.hard_deck.shape[0] > 0
+    uvs = {tuple(map(float, r.split()[7:9])) for r in rows if r.startswith("VT ")}
+    assert (12 / 30, -20 / 50) in {(round(u, 5), round(v, 5)) for u, v in uvs}
 
 
 def test_invalid_ring_is_refused():
@@ -97,7 +102,7 @@ def test_texture_is_deterministic_and_painted_by_region():
     assert img.shape == (tex.SIZE, tex.SIZE, 3)
 
     def at(region):
-        u, v = tex.uv_centre(region)
+        u, v = (region[0] + region[2]) / 2, (region[1] + region[3]) / 2
         return img[int((1 - v) * tex.SIZE), int(u * tex.SIZE)]
     yellow, white = at(tex.YELLOW_UV), at(tex.WHITE_UV)
     assert yellow[0] > 200 and yellow[2] < 80 and min(white) > 200

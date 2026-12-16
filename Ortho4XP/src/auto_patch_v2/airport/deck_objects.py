@@ -1,34 +1,54 @@
-"""ONE GENERATED DECK'S OBJECTS (spec 2123 A2; #2132, #2141): the slab
-and its overlays, as OBJ8 texts at the deck's one anchor.
+"""ONE GENERATED DECK'S OBJECTS (spec 2123 A2; #2132, #2141, #2442): the
+deck's TOP and its BODY, as OBJ8 texts at the deck's one anchor.
 
 ``generated_pack.recipe`` hands each published deck record here.  The
 deck's FRAME runs its carried route along ``-z`` (the route's own chord
 across the ring, so X-Plane's slabs, the tire marks and the directional
 lights all run along the taxiway, #2141 (1)); then:
 
-* the SLAB (``deck_obj8``) in X-Plane's page for the pavement it carries
-  (``deck_pavement``: the apt.dat surface under the ring, runway or
-  taxiway page) with the page's normal and weather map (``deck_skin``;
-  never the page's ``DECAL_LIB``: see :data:`_FILM_STEP_M`), and the bridge
-  under it (``deck_structure``: slab,
-  edge beam, beams, kerbs, piers; two LODs);
-* the PAINT overlay: each dropped apt.dat line in X-Plane's own line art
-  (``deck_line_art``), the expansion joints across the ends, and the
-  named lights (``deck_paint.light_names``);
-* the AUTHOR'S FILMS (#2183 (2), ``deck_author_art``): each draped page
-  the pack's author laid on the taxiway at both ends, one overlay in that
-  page's own art over the whole top -- nothing where the author laid
-  nothing; and the author's painted ``.lin`` lines inside the ring
-  (#2183 (3)) in their pages' own art;
-* the RUNWAY MARKINGS overlay of a deck over a row-100 runway
-  (``deck_runway_marks``: the runway's marks that fall on the deck, in
-  the marking atlas of X-Plane's page for the runway's surface).
+* the TOP (``deck_obj8.top_obj8_text``): every up-facing face -- the
+  slab's top (the hard deck) and the kerbs' tops -- in ONE texture, the
+  deck's paint baked top down in its plan frame (:func:`_bake_top` on
+  ``deck_texture``'s canvas, #2442, as msfs2xp's decal decks): X-Plane's page for the
+  pavement it carries (``deck_pavement``, ``deck_skin``), the pack
+  author's pages at both ends (``deck_author_art``), every dropped apt.dat
+  line, the route's centreline and the author's lines in X-Plane's own
+  line art phased by the ground beside the deck (``deck_line_art``,
+  phased by the ground), the expansion joints and the runway's marks
+  (``deck_runway_marks``) -- and the named lights (``deck_paint``);
+* the BODY (``deck_obj8.deck_obj8_text`` ``with_top=False``): the slab's
+  sides and underside, the edge beam, beams, kerbs' sides and piers
+  (``deck_structure``; two LODs), in the pavement page.
 
-Where the install resolves nothing, one object on the generated atlas
-(``deck_texture``) as before.  Nothing here names an airport.
+The top's footprint IS the ring the apt.dat lost (``apt_flatten``), so no
+line beside the deck is covered and none on it is left out (lines run to
+the ring's edge).  Where the install resolves nothing, the generated
+atlas (``deck_texture``) and the stripes of ``deck_paint``.  Nothing here
+names an airport.
 
 Build-time impact: the object stage only -- shapely on a handful of
-rings, a few thousand vertices per deck.
+rings and one baked texture per deck (``deck_texture``'s canvas).
+
+WHAT THE TOP SHOWS, IN DRAW ORDER (:func:`_bake_top`):
+
+1. the SLAB: X-Plane's page for the pavement the deck carries
+   (``deck_skin.PageArt``), repeated in plan exactly as the slab's own UVs
+   repeated it (``u`` from the route's centreline, ``v`` along it) -- else
+   the generated atlas's concrete (``deck_texture``);
+2. the pack AUTHOR'S PAGES at both ends (``deck_author_art``, #2183 (2)),
+   in X-Plane's draw order, each over the whole top at its ``SCALE``;
+3. the PAINT: the expansion joints, each dropped apt.dat ``120`` line and
+   the route's centreline (``deck_route_paint``) and the author's
+   painted lines, in X-Plane's own line art (``deck_line_art``, any
+   texture) -- every line's layer 0 (a ``_b`` line's black border) before
+   any layer 1, so a border never crosses another line's colour -- phased
+   by the ground beside the deck (``deck_line_art.phase``); where the install
+   has no line art, ``deck_paint``'s stripes;
+4. the RUNWAY MARKS of a deck over a runway (``deck_runway_marks``).
+
+Grime and wear are the pages' own (the slab page's dirt, the author's
+tire-mark pages, the line art's wear); nothing here adds any.  Nothing
+here names an airport.
 """
 from __future__ import annotations
 
@@ -36,20 +56,21 @@ import math
 import os
 import typing as _t
 
-from shapely.geometry import LineString, MultiPoint, Polygon
+from shapely.geometry import LineString, MultiPoint, Point, Polygon
 from shapely.ops import transform
 
 from . import deck_paint as _paint
-from .deck_line_art import LinePage
+from . import deck_texture as _tex
+from .deck_line_art import LinePage, phase
 from .deck_obj8 import (
-    DeckDecal,
     DeckFrame,
     DeckLight,
-    DeckLine,
     DeckSkin,
     DeckStrip,
+    decal_tris,
     deck_obj8_text,
-    overlay_obj8_text,
+    strip_tris,
+    top_obj8_text,
 )
 from .deck_structure import Part
 
@@ -62,29 +83,6 @@ TEXTURE = "o4_deck_concrete.png"
 #: apt.dat ``120`` taxiway CENTRELINE types (plain, ``_b``, wide) and lights
 _CENTRE_TYPES = frozenset((1, 51, 10, 60))
 _CENTRE_LIGHTS = frozenset((101, 107))
-
-#: THE FILMS ARE SOLID GEOMETRY (owner sim read 2026-11-17, app 1.0.555:
-#: the deck's paint did not draw, "the texture moves and changes as the
-#: view changes").  An OBJ is not draped: X-Plane draws ``ATTR_poly_os``
-#: geometry in its own pass, and Laminar puts ``DECAL_LIB`` (an airport
-#: pavement / marking decal) and ``WEATHER_TRANSPARENT`` only on DRAPED
-#: geometry (``ATTR_draped``; no non-draped default-scenery OBJ carries
-#: either).  So the overlays carry none of the three: each film stands
-#: ``[deck_gen] film_lift_m`` / ``paint_lift_m`` (1 mm) over the top and
-#: draws over it by DRAW ORDER, never by height (owner 2026-11-20T15:17Z:
-#: "as close as possible to the pavement so they don't float, but still
-#: draw on top ... try only 1mm"; lane lcross20): the slab is in the depth
-#: buffer first (group ``objects``), the films after it (``ATTR_layer_group
-#: objects 1``), the paint, lines and marks last (``objects 2``), and a
-#: line's layers (a ``_b`` line's black border, then its colour) in one
-#: batch in that order, at one height -- this step between them is 0 (it
-#: was 0.01 m: 1.0.567's overlays floated 3-6 cm over the deck).
-_FILM_STEP_M = 0.0
-
-#: the films' draw order over the slab (``deck_obj8.overlay_obj8_text``
-#: ``layer``): the author's pages first, then the paint and runway marks
-_FILM_LAYER, _PAINT_LAYER = 1, 2
-
 
 def ring_polygon(ring) -> Polygon:
     """A record's ``[[lon, lat], ...]`` ring as a valid polygon."""
@@ -175,15 +173,17 @@ def _top_fn(rec: _t.Mapping, frame: DeckFrame):
 class _Art(_t.NamedTuple):
     """What the install draws decks with: ``slab(page) -> PageArt | None``
     (cached), the ``lines`` pages by apt.dat type, ``links`` (pack path ->
-    install file) filled as art is used,
-    ``marks(page) -> marking atlas | None`` (cached: a runway page's marking
-    art) and ``files`` (pack path -> bytes) filled as marking art is used."""
+    install file) filled as art is linked, ``marks(page) -> marking atlas
+    | None`` (cached: a runway page's marking art), ``files`` (pack path
+    -> bytes) filled with each deck's baked top, and ``tex`` the decoded
+    textures (``deck_texture.Textures``, read once per write)."""
 
     slab: _t.Callable[[str], _t.Any]
     lines: dict
     links: dict
     marks: _t.Callable[[str], _t.Any]
     files: dict
+    tex: _t.Any = None
 
 
 def install_art(g, root: "str | None", resolve) -> _Art:
@@ -210,7 +210,7 @@ def install_art(g, root: "str | None", resolve) -> _Art:
             mcache[page] = _marks.read_atlas(pol)
         return mcache[page]
     return _Art(slab, _lines.line_pages(str(g.line_lib), root, resolve) if root else {}, {},
-                marks, {})
+                marks, {}, _tex.Textures())
 
 
 def _link(art: _Art, path: str) -> str:
@@ -223,73 +223,42 @@ def _link(art: _Art, path: str) -> str:
     return name
 
 
-class _Piece(_t.NamedTuple):
-    line: LineString          # in the deck frame
-    line_type: int
-    light: int
-
-
-def _pieces(dropped, R: Polygon, frame: DeckFrame) -> list[_Piece]:
-    """The dropped apt.dat ``120`` pieces inside the deck, in its frame."""
-    inner = R.buffer(-0.05)
+def _pieces(dropped, R: Polygon, frame: DeckFrame, ground=None) -> list[_LinePiece]:
+    """The dropped apt.dat ``120`` pieces on the deck, in its frame, to
+    its very edge, each with what phases its art (``deck_line_art.phase``):
+    the ground run ending at its entry and the one starting at its exit
+    (``ground``: ``GroundEnds``; ``None`` -- the art from zero)."""
     out = []
     for d in dropped:
-        g = LineString([frame.to_local(lo, la) for lo, la in d.points]).intersection(inner)
+        full = LineString([frame.to_local(lo, la) for lo, la in d.points])
+        if full.length < 0.2:
+            continue
+        before = ground.before_m(tuple(d.points[0]), int(d.line or 0)) if ground else None
+        bound = bool(ground and ground.starts_at(tuple(d.points[-1]), int(d.line or 0)))
+        g = full.intersection(R)
         for piece in getattr(g, "geoms", [g]):
             if not piece.is_empty and piece.geom_type == "LineString" and piece.length >= 0.2:
-                out.append(_Piece(piece, int(d.line or 0), int(d.light or 0)))
+                s0 = full.project(Point(piece.coords[0]))
+                out.append(_LinePiece(piece, int(d.line or 0), s0, full.length, before, bound))
     return out
 
 
-def _lights(pieces: _t.Sequence[_Piece], step: float) -> list[DeckLight]:
+def _lights(dropped, R: Polygon, frame: DeckFrame, step: float) -> list[DeckLight]:
+    """The named lights of the dropped pieces' light codes, every ``step``."""
     out = []
-    for p in pieces:
-        names = _paint.light_names(p.light) if p.light else ()
-        s = step / 2.0
-        while names and s < p.line.length:
-            q = p.line.interpolate(s)
-            out += [DeckLight(n, q.x, q.y) for n in names]
-            s += step
-    return out
-
-
-def _atlas_lines(pieces: _t.Sequence[_Piece], lift: float, stats: dict) -> list[DeckLine]:
-    """The pieces as the generated atlas's stripes (``deck_paint``),
-    ``lift`` over the top (the colours a layer step over the black)."""
-    lines: list[DeckLine] = []
-    for p in pieces:
-        stripes = _paint.stripes_of(p.line_type) if p.line_type else ()
-        if p.line_type and not stripes:
-            stats["unpainted"] += 1
-        for k, (off, w, colour, dash) in enumerate(stripes):
-            ln = p.line.parallel_offset(off, "left") if abs(off) > 1e-6 else p.line
-            for gg in getattr(ln, "geoms", [ln]):
-                if gg.is_empty or gg.length < 0.05:
-                    continue
-                for seg in _paint.dashed_pieces(gg, dash):
-                    lines.append(DeckLine(tuple(seg.coords), w, colour,
-                                          lift + (0.0 if colour == "black"
-                                                  else _FILM_STEP_M * (k + 1))))
-            stats["lines"] += 1
-    return lines
-
-
-def _art_strips(pieces: _t.Sequence[_Piece], pages: "dict[int, LinePage]", lift: float,
-                stats: dict) -> list[DeckStrip]:
-    """The pieces in X-Plane's own line art: one strip per layer."""
-    out: list[DeckStrip] = []
-    for p in pieces:
-        page = pages.get(p.line_type) if p.line_type else None
-        if p.line_type and page is None:
-            stats["unpainted"] += 1
-        if page is None:
+    for d in dropped:
+        names = _paint.light_names(int(d.light)) if d.light else ()
+        if not names:
             continue
-        for k, lay in enumerate(page.layers):
-            left, right = page.span_m(lay)
-            out.append(DeckStrip(tuple(p.line.coords), left, right,
-                                 (lay[0] / page.tex_width, lay[2] / page.tex_width),
-                                 page.scale_m[1], lift + _FILM_STEP_M * k))
-        stats["lines"] += 1
+        g = LineString([frame.to_local(lo, la) for lo, la in d.points]).intersection(R)
+        for p in getattr(g, "geoms", [g]):
+            if p.is_empty or p.geom_type != "LineString" or p.length < 0.2:
+                continue
+            s = step / 2.0
+            while s < p.length:
+                q = p.interpolate(s)
+                out += [DeckLight(n, q.x, q.y) for n in names]
+                s += step
     return out
 
 
@@ -319,37 +288,14 @@ class Authored(_t.NamedTuple):
     lines: tuple = ()
 
 
-def _film(R: Polygon, page, lift: float) -> DeckDecal:
-    """A page laid over the whole top: the ring's triangles, the page's
-    art tiled at its ``SCALE`` in the deck frame."""
-    import shapely
-    w, h = page.scale_m
-    inner = R.buffer(-0.05)
-    tris = []
-    for t in shapely.get_parts(shapely.constrained_delaunay_triangles(inner)):
-        if t.area > 1e-6:
-            tris.append(tuple((x, z, x / w, -z / h) for x, z in list(t.exterior.coords)[:3]))
-    return DeckDecal(tuple(tris), lift)
-
-
-def _author_lines(lines, R: Polygon, frame: DeckFrame, lift: float, stats: dict
-                  ) -> "dict[str, list[DeckStrip]]":
-    """The author's painted lines on the deck, ``{texture: strips}``: one
-    strip per layer of each line's own page (#2183 (3))."""
-    inner = R.buffer(-0.05)
-    out: dict[str, list[DeckStrip]] = {}
+def _author_lines(lines, R: Polygon, frame: DeckFrame) -> list[_LinePiece]:
+    """The author's painted lines on the deck, each in its own page
+    (#2183 (3)); their art from zero at the piece's start."""
+    out = []
     for page, pts in lines:
-        g = LineString([frame.to_local(lo, la) for lo, la in pts]).intersection(inner)
-        for q in getattr(g, "geoms", [g]):
-            if q.is_empty or q.geom_type != "LineString" or q.length < 0.2:
-                continue
-            for k, lay in enumerate(page.layers):
-                left, right = page.span_m(lay)
-                out.setdefault(page.texture, []).append(
-                    DeckStrip(tuple(q.coords), left, right,
-                              (lay[0] / page.tex_width, lay[2] / page.tex_width),
-                              page.scale_m[1], lift + _FILM_STEP_M * k))
-            stats["author_lines"] = stats.get("author_lines", 0) + 1
+        g = LineString([frame.to_local(lo, la) for lo, la in pts]).intersection(R)
+        out += [_LinePiece(q, 0, page=page) for q in getattr(g, "geoms", [g])
+                if not q.is_empty and q.geom_type == "LineString" and q.length >= 0.2]
     return out
 
 
@@ -369,41 +315,62 @@ def _structure(R: Polygon, rec: _t.Mapping, frame: DeckFrame, ends, g) -> "list[
     return structure_parts(R, ends, g, roads=roads, floor_y=floor_y)
 
 
-def _slab_skin(rec: _t.Mapping, R: Polygon, route, art: _Art, g, surface_code
-               ) -> "DeckSkin | None":
-    """The slab's skin: X-Plane's page for the carried pavement's surface
-    (``deck_pavement``), else ``[deck_gen] concrete_pol``; ``None`` when
-    the install resolves neither."""
+def _slab_page(rec: _t.Mapping, art: _Art, g, surface_code):
+    """X-Plane's page for the carried pavement's surface (``deck_pavement``),
+    else ``[deck_gen] concrete_pol``; ``None`` when the install resolves
+    neither."""
     from .deck_pavement import surface_page
     page = surface_page(surface_code, str(rec.get("family") or "")) \
         if surface_code is not None else None
-    pa = (art.slab(page) if page else None) or art.slab(str(g.concrete_pol))
+    return (art.slab(page) if page else None) or art.slab(str(g.concrete_pol))
+
+
+def _body_skin(pa, art: _Art, origin_x: float) -> "DeckSkin | None":
+    """The body's skin: the slab page's own art, linked (``deck_skin``)."""
     if pa is None:
         return None
-    xs = [p[0] for p in route] or [R.centroid.x]
     return DeckSkin(_link(art, pa.albedo), pa.scale_m, _link(art, pa.normal),
-                    _link(art, pa.weather), "", pa.surface or "concrete",
-                    sum(xs) / len(xs))
+                    _link(art, pa.weather), "", pa.surface or "concrete", origin_x)
 
 
-def _film_material(art: _Art, page) -> list[str]:
-    """A film's material rows: its normal map only (:data:`_FILM_STEP_M`)."""
-    out = [f"TEXTURE_NORMAL {_link(art, page.normal)}"] if page.normal else []
-    return out + ["GLOBAL_specular 1"]
+def _marks(runway, R: Polygon, frame: DeckFrame, art: _Art, stats: dict):
+    """``(decals, atlas pixels)`` of the runway marks that fall on the deck
+    (``deck_runway_marks``); ``([], None)`` when none falls or the install
+    has no art."""
+    from . import deck_runway_marks as _rm
+    from .deck_pavement import surface_page
+    if runway is None:
+        return [], None
+    page = surface_page(int(runway.surface), "runway")
+    atlas = art.marks(page) if page else None
+    if atlas is None:
+        return [], None
+    (_d0, la0, lo0, disp0, _o0), (_d1, la1, lo1, disp1, _o1) = runway.ends
+    e0, e1 = frame.to_local(lo0, la0), frame.to_local(lo1, la1)
+    length = math.hypot(e1[0] - e0[0], e1[1] - e0[1])
+    marks = _rm.runway_marks(float(runway.width_m), length, (float(disp0), float(disp1)),
+                             tuple(int(c) for c in runway.markings))
+    decals = _rm.deck_decals(marks, e0, e1, R)
+    stats["runway_marks"] = len(decals)
+    return decals, atlas.rgba
 
 
 def deck_objects(rec: _t.Mapping, dropped, art: _Art, g, *, surface_code: "int | None" = None,
-                 runway=None, authored: "Authored | None" = None
+                 runway=None, authored: "Authored | None" = None, ground=None
                  ) -> tuple[list[tuple[str, str]], dict]:
     """``([(pack path, OBJ8 text)], stats)`` of one deck (module doc):
     ``dropped`` its dropped apt.dat lines (``apt_flatten``), ``art`` the
-    install's (:func:`install_art`), ``g`` the ``[deck_gen]`` law,
-    ``surface_code`` the apt.dat surface it carries, ``runway`` the row-100
-    runway under it (``apt_dat.AptRunway``) or ``None``, ``authored`` the
-    pack author's art on it (:class:`Authored`)."""
+    install's (:func:`install_art`; the baked top lands in ``art.files``),
+    ``g`` the ``[deck_gen]`` law, ``surface_code`` the apt.dat surface it
+    carries, ``runway`` the row-100 runway under it
+    (``apt_dat.AptRunway``) or ``None``, ``authored`` the pack author's
+    art on it (:class:`Authored`), ``ground`` the ground's runs after the
+    cut (``deck_line_art.GroundEnds``) or ``None``."""
+    import time
+
+    from .deck_obj8 import surface_of
     frame = _deck_frame(rec, dropped)
     R = transform(lambda x, y, _z=None: frame.to_local(x, y), ring_polygon(rec["ring"]))
-    from .deck_obj8 import surface_of
     # the slab and every marking on it read ONE drawn top (lane lcross20)
     top_y = surface_of(R, _top_fn(rec, frame))
     rel = str(rec["resource"])
@@ -415,104 +382,179 @@ def deck_objects(rec: _t.Mapping, dropped, art: _Art, g, *, surface_code: "int |
     route_xy = list(getattr(route_in, "coords", ())) if route_in is not None and \
         route_in.geom_type == "LineString" else []
     ends = [[frame.to_local(lo, la) for lo, la in rec[k]] for k in ("seats_a", "seats_b")]
-    stats = {"lines": 0, "unpainted": 0, "lights": 0, "parts": 0, "frame": frame,
-             "top_y": top_y}
-    pieces = _pieces(dropped, R, frame)
-    lights = _lights(pieces, float(g.light_spacing_m))
+    stats: dict = {"frame": frame, "top_y": top_y}
+    lights = _lights(dropped, R, frame, float(g.light_spacing_m))
     stats["lights"] = len(lights)
     parts = _structure(R, rec, frame, ends, g)
     stats["parts"] = len(parts)
     stats["piers"] = sum(1 for p in parts if p.name == "column")
-    skin = _slab_skin(rec, R, route_xy, art, g, surface_code)
-    joints = _joints(R, ends, g)
-    near = float(g.near_lod_m)
-    if skin is None:
-        lift = float(g.paint_lift_m)
-        lines = _atlas_lines(pieces, lift, stats) + \
-            [DeckLine(j, float(g.joint_m), "black", lift) for j in joints]
-        return [(rel, deck_obj8_text(R, top_y, thickness_m=thick, texture=TEXTURE, lines=lines,
-                                     lights=lights, lod_m=lod, comments=comments, parts=parts,
-                                     near_lod_m=near))], stats
-    stats["slab"] = os.path.basename(art.links.get(f"{GENERATED_DIR}/{skin.texture}", ""))
-    out = [(rel, deck_obj8_text(R, top_y, thickness_m=thick, texture=TEXTURE, lod_m=lod,
-                                comments=comments, skin=skin, parts=parts, near_lod_m=near))]
+    pa = _slab_page(rec, art, g, surface_code)
+    xs = [p[0] for p in route_xy] or [R.centroid.x]
+    origin_x = sum(xs) / len(xs)
+    skin = _body_skin(pa, art, origin_x)
+    if pa is not None:
+        stats["slab"] = os.path.basename(pa.albedo)
     authored = authored or Authored()
     films = [p for p in authored.films if p is not None]
     stats["films"] = [os.path.basename(p.albedo) for p in films]
-    for k, page in enumerate(films):
-        out.append((rel[:-4] + f"_film{k}.obj",
-                    overlay_obj8_text(top_y, texture=_link(art, page.albedo),
-                                      decals=[_film(R, page, float(g.film_lift_m)
-                                                    + _FILM_STEP_M * k)],
-                                      lod_m=lod, comments=comments, layer=_FILM_LAYER,
-                                      material=_film_material(art, page))))
-    lift = max(float(g.paint_lift_m), float(g.film_lift_m) + _FILM_STEP_M * len(films))
-    paint = _paint_overlay(pieces, joints, lights, top_y, art, g, lod, comments, stats, lift)
-    if paint:
-        out.append((rel[:-4] + "_paint.obj", paint))
-    by_tex = _author_lines(authored.lines, R, frame, lift, stats)
-    for k, (tex, strips) in enumerate(sorted(by_tex.items())):
-        page = next(p for p, _pts in authored.lines if p.texture == tex)
-        out.append((rel[:-4] + f"_lines{k}.obj",
-                    overlay_obj8_text(top_y, texture=_link(art, tex), strips=strips,
-                                      lod_m=lod, comments=comments, layer=_PAINT_LAYER,
-                                      material=_film_material(art, page))))
-    marks = _runway_marks(runway, R, frame, top_y, art, g, lod, comments, stats, lift) \
-        if runway is not None else ""
-    if marks:
-        out.append((rel[:-4] + "_marks.obj", marks))
+    decals, atlas = _marks(runway, R, frame, art, stats)
+    t0 = time.perf_counter()
+    pieces = _pieces(dropped, R, frame, ground)
+    canvas, bst = _bake_top(R, slab=pa, origin_x=origin_x, films=films,
+                           lines=pieces + _author_lines(authored.lines, R, frame),
+                           joints=_joints(R, ends, g), joint_m=float(g.joint_m),
+                           line_pages=art.lines, marks=decals, mark_atlas=atlas,
+                           tex=art.tex if art.tex is not None else _tex.Textures())
+    name = os.path.basename(rel)[:-4] + "_top.png"
+    art.files[f"{GENERATED_DIR}/{name}"] = canvas.png()
+    stats.update(bst)
+    stats["bake_s"] = round(time.perf_counter() - t0, 3)
+    stats["canvas"] = canvas
+    near = float(g.near_lod_m)
+    kerbs = [p for p in parts if p.name == "kerb"]
+    surface = (pa.surface if pa is not None and pa.surface else "concrete")
+    out = [(rel, top_obj8_text(R, top_y, texture=name, uv=canvas.uv, kerbs=kerbs, lights=lights,
+                               surface=surface, material=["GLOBAL_specular 1"], lod_m=lod,
+                               near_lod_m=near, comments=comments)),
+           (rel[:-4] + "_body.obj",
+            deck_obj8_text(R, top_y, thickness_m=thick, texture=TEXTURE, lod_m=lod,
+                           comments=comments, skin=skin, parts=parts, near_lod_m=near,
+                           with_top=False))]
     return out, stats
 
 
-def _paint_overlay(pieces, joints, lights, top_y, art: _Art, g, lod, comments, stats,
-                   lift: float) -> str:
-    """The paint + lights overlay, ``lift`` over the top: X-Plane's line
-    art where the install has it (the joints in a ``_b`` line's black
-    border), else the atlas."""
-    if art.lines:
-        strips = _art_strips(pieces, art.lines, lift, stats)
-        black = next((p for t, p in sorted(art.lines.items()) if t > 50 and len(p.layers) > 1),
-                     None)
+# -- WHAT THE TOP SHOWS, IN DRAW ORDER (#2442) -----------------------------
+class _LinePiece(_t.NamedTuple):
+    """A line to paint on the deck: ``line`` in the deck frame (a piece
+    of the dropped line inside the ring), its apt.dat ``line_type``, and
+    its phase inputs (``deck_line_art.phase``): ``s0`` metres from the
+    dropped line's start to this piece's, ``length_m`` the dropped line's
+    length, ``before_m`` the ground run ending at its entry (``None``:
+    none) and ``bound_out`` (a ground run starts at its exit).  ``page``
+    a line page of its own (an author's line), else the install's page
+    for ``line_type``."""
+
+    line: LineString
+    line_type: int
+    s0: float = 0.0
+    length_m: float = 0.0
+    before_m: "float | None" = None
+    bound_out: bool = False
+    page: LinePage | None = None
+
+
+def _phased(p: _LinePiece, scale_m: float, mirror: bool) -> tuple[float, float]:
+    """``(v0, scale)`` of piece ``p`` for art repeating every ``scale_m``."""
+    t0, sc = phase(p.length_m or p.line.length, scale_m, mirror, p.before_m, p.bound_out)
+    return t0 + p.s0 / sc, sc
+
+
+def _art_strips(p: _LinePiece, page: LinePage) -> list[tuple[int, str, DeckStrip]]:
+    """``(layer, texture, strip)`` of each layer of ``page`` along ``p``."""
+    v0, sc = _phased(p, page.scale_m[1], page.mirror)
+    out = []
+    for k, lay in enumerate(page.layers):
+        left, right = page.span_m(lay)
+        out.append((k, page.texture,
+                    DeckStrip(tuple(p.line.coords), left, right,
+                              (lay[0] / page.tex_width, lay[2] / page.tex_width),
+                              sc, page.mirror, v0)))
+    return out
+
+
+def _stripe_strips(p: _LinePiece, tex: _tex.Textures) -> list[tuple[int, str, DeckStrip]]:
+    """The fallback (no line art): ``deck_paint``'s stripes along ``p``."""
+    out = []
+    for k, (off, w, colour, dash) in enumerate(_paint.stripes_of(p.line_type)):
+        key = f"stripe:{colour}:{dash}"
+        px, period = _paint.stripe_pixels(colour, dash)
+        tex.put(key, px)
+        v0, sc = _phased(p, period, False)
+        out.append((0 if colour == "black" else 1 + k, key,
+                    DeckStrip(tuple(p.line.coords), off + w / 2.0, w / 2.0 - off,
+                              (0.5, 0.5), sc, False, v0)))
+    return out
+
+
+def _slab(cv: _tex.Canvas, slab, origin_x: float, tex: _tex.Textures, box) -> None:
+    """Layer 1 (module doc)."""
+    if slab is not None and cv.tile(tex.get(slab.albedo),
+                                    lambda X, Z: (X - origin_x) / slab.scale_m[0],
+                                    lambda X, Z: -Z / slab.scale_m[1]):
+        return
+    from .deck_texture import CONCRETE_UV
+    from .deck_texture import SIZE as _S
+    atlas = tex.get("generated:concrete")
+    if atlas is None:
+        import io
+
+        import numpy as np
+        from PIL import Image
+
+        from .deck_texture import deck_texture_png
+        with Image.open(io.BytesIO(deck_texture_png())) as im:
+            full = np.asarray(im.convert("RGBA"))
+        u0, v0, u1, v1 = CONCRETE_UV
+        atlas = full[round((1 - v1) * _S):round((1 - v0) * _S), round(u0 * _S):round(u1 * _S)]
+        tex.put("generated:concrete", atlas)
+    x0, z0, x1, z1 = box
+    cv.tile(atlas, lambda X, Z: (X - x0) / max(x1 - x0, 1e-9),
+            lambda X, Z: (Z - z0) / max(z1 - z0, 1e-9))
+
+
+def _bake_top(R: Polygon, *, slab, origin_x: float, films: _t.Sequence = (),
+             lines: _t.Sequence[_LinePiece] = (), joints: _t.Sequence = (), joint_m: float = 0.08,
+             line_pages: "dict[int, LinePage] | None" = None, marks: _t.Sequence = (),
+             mark_atlas=None,
+             tex: "_tex.Textures | None" = None) -> tuple[_tex.Canvas, dict]:
+    """The deck top ``R`` (deck frame) baked (module doc): ``slab`` its
+    ``PageArt`` (``None``: the atlas), ``origin_x`` the slab's ``u = 0``,
+    ``films`` the author's pages, ``lines`` the :class:`_LinePiece`\\ s,
+    ``joints`` the expansion joints (polylines) ``joint_m`` wide,
+    ``line_pages`` the install's line art by type (``{}``: the fallback
+    stripes), ``marks`` the runway marks (``DeckDecal``) on ``mark_atlas``
+    (``deck_runway_marks``).  Returns ``(canvas, stats)``."""
+    tex = tex or _tex.Textures()
+    box = R.bounds
+    texel = None
+    if slab is not None and (px := tex.get(slab.albedo)) is not None:
+        texel = slab.scale_m[0] / px.shape[1]
+    cv = _tex.Canvas(box, _tex.resolution(texel, max(box[2] - box[0], box[3] - box[1])))
+    stats = {"lines": 0, "unpainted": 0}
+    _slab(cv, slab, origin_x, tex, box)
+    for page in films:                                           # layer 2
+        cv.tile(tex.get(page.albedo), lambda X, Z, _w=page.scale_m[0]: X / _w,
+                lambda X, Z, _h=page.scale_m[1]: -Z / _h)
+    pages = line_pages or {}
+    strips: list[tuple[int, str, DeckStrip]] = []
+    black = next((p for t, p in sorted(pages.items()) if t > 50 and len(p.layers) > 1), None)
+    for j in joints:                                             # layer 3
+        piece = _LinePiece(LineString(j), 0)
         if black is not None:
             lay = black.layers[0]
-            u = (lay[0] / black.tex_width, lay[2] / black.tex_width)
-            strips += [DeckStrip(j, float(g.joint_m) / 2, float(g.joint_m) / 2, u,
-                                 black.scale_m[1], lift) for j in joints]
-        if not strips and not lights:
-            return ""
-        page = art.lines[min(art.lines)]
-        return overlay_obj8_text(top_y, texture=_link(art, page.texture), strips=strips,
-                                 lights=lights, lod_m=lod, comments=comments,
-                                 layer=_PAINT_LAYER, material=_film_material(art, page))
-    lines = _atlas_lines(pieces, lift, stats) + [DeckLine(j, float(g.joint_m), "black", lift)
-                                                 for j in joints]
-    if not lines and not lights:
-        return ""
-    return overlay_obj8_text(top_y, texture=TEXTURE, lines=lines, lights=lights, lod_m=lod,
-                             comments=comments, layer=_PAINT_LAYER)
-
-
-def _runway_marks(runway, R: Polygon, frame: DeckFrame, top_y, art: _Art, g, lod, comments,
-                  stats: dict, lift: float) -> str:
-    """The runway-markings overlay (``deck_runway_marks``): the marks of
-    ``runway`` that fall on the deck, in the marking art of X-Plane's page
-    for its surface; ``""`` when none falls or the install has no art."""
-    from . import deck_runway_marks as _rm
-    from .deck_pavement import surface_page
-    page = surface_page(int(runway.surface), "runway")
-    atlas = art.marks(page) if page else None
-    if atlas is None:
-        return ""
-    (_d0, la0, lo0, disp0, _o0), (_d1, la1, lo1, disp1, _o1) = runway.ends
-    e0, e1 = frame.to_local(lo0, la0), frame.to_local(lo1, la1)
-    length = math.hypot(e1[0] - e0[0], e1[1] - e0[1])
-    marks = _rm.runway_marks(float(runway.width_m), length, (float(disp0), float(disp1)),
-                             tuple(int(c) for c in runway.markings))
-    decals = _rm.deck_decals(marks, e0, e1, R, lift)
-    stats["runway_marks"] = len(decals)
-    if not decals:
-        return ""
-    art.files[f"{GENERATED_DIR}/{atlas.name}"] = atlas.png
-    return overlay_obj8_text(top_y, texture=atlas.name, decals=decals, lod_m=lod,
-                             comments=comments, material=["GLOBAL_specular 1"],
-                             layer=_PAINT_LAYER)
+            strips.append((0, black.texture, DeckStrip(
+                tuple(j), joint_m / 2, joint_m / 2,
+                (lay[0] / black.tex_width, lay[2] / black.tex_width), black.scale_m[1])))
+        elif not pages:
+            px, _p = _paint.stripe_pixels("black", None)
+            tex.put("stripe:black:None", px)
+            strips.append((0, "stripe:black:None", DeckStrip(
+                tuple(piece.line.coords), joint_m / 2, joint_m / 2, (0.5, 0.5), 1.0)))
+    for p in lines:
+        page = p.page if p.page is not None else pages.get(p.line_type) if p.line_type else None
+        if page is not None:
+            strips += _art_strips(p, page)
+        elif not pages and _paint.stripes_of(p.line_type):
+            strips += _stripe_strips(p, tex)
+        else:
+            stats["unpainted"] += 1 if p.line_type else 0
+            continue
+        stats["lines"] += 1
+    for _k, key, st in sorted(strips, key=lambda t: t[0]):       # borders under colours
+        cv.mesh(tex.get(key), strip_tris(st))
+    for d in marks:                                              # layer 4
+        cv.mesh(mark_atlas, decal_tris(d))
+    stats["skipped"] = cv.skipped
+    stats["px"] = (cv.w, cv.h)
+    stats["m_per_px"] = cv.res
+    return cv, stats

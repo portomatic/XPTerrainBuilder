@@ -4,8 +4,6 @@ the pavement it carries, runway markings included where they cross it).
 Headless: ``tmp_path``, a synthetic atlas and a synthetic runway."""
 from __future__ import annotations
 
-import io
-
 import numpy as np
 import pytest
 from auto_patch_v2.airport import deck_objects as objs
@@ -52,7 +50,7 @@ def test_a_visual_end_carries_centreline_only_and_unmarked_carries_nothing():
 def test_decals_are_the_marks_on_the_deck_clipped_with_the_cells_uv():
     marks = rm.runway_marks(45.0, 2000.0, (0.0, 0.0), (3, 3))
     R = Polygon([(-30, -340), (30, -340), (30, -400), (-30, -400)])  # s 340..400
-    decals = rm.deck_decals(marks, (0.0, 0.0), (0.0, -2000.0), R, 0.01)
+    decals = rm.deck_decals(marks, (0.0, 0.0), (0.0, -2000.0), R)
     assert decals
     for d in decals:
         for tri in d.tris:
@@ -62,10 +60,10 @@ def test_decals_are_the_marks_on_the_deck_clipped_with_the_cells_uv():
     # the aiming point (s 310.9-356.6) is cut at the deck's end, s = 340
     x0, _y0, x1, y1 = rm.CELLS["aiming"]
     aim = [c for d in decals for t in d.tris for c in t if x0 / W <= c[2] <= x1 / W]
-    assert aim and min(-c[1] for c in aim) == pytest.approx(340.05, abs=0.01)
+    assert aim and min(-c[1] for c in aim) == pytest.approx(340.0, abs=0.01)
     assert min(c[3] for c in aim) > 1.0 - (y1 - 1.5) / H + 0.1   # the part past s 340 only
     assert not rm.deck_decals(marks, (0.0, 0.0), (0.0, -2000.0),
-                              Polygon([(100, 0), (120, 0), (120, -20), (100, -20)]), 0.0)
+                              Polygon([(100, 0), (120, 0), (120, -20), (100, -20)]))
 
 
 def test_read_atlas_recasts_the_red_mask_as_tinted_alpha(tmp_path):
@@ -76,26 +74,28 @@ def test_read_atlas_recasts_the_red_mask_as_tinted_alpha(tmp_path):
     pol.write_text("A\n850\nDRAPED_POLYGON\nRUNWAY_MARKINGS 0.8 0.8 0.8 1 RWY_markings_9.png\n",
         encoding="utf-8", newline="\n")
     atlas = rm.read_atlas(str(pol))
-    assert atlas.name == "o4_RWY_markings_9_cccccc.png"
-    px = np.asarray(Image.open(io.BytesIO(atlas.png)))
+    assert atlas.name == "o4_RWY_markings_9_cccccc"
+    px = atlas.rgba
     assert (px[..., 3] == a[..., 0]).all() and (px[..., :3] == 204).all()
     Image.fromarray(a[:512], "RGBA").save(tmp_path / "RWY_markings_9.png")
     assert rm.read_atlas(str(pol)) is None                  # not the known layout
     assert rm.read_atlas(None) is None
 
 
-def test_a_deck_over_a_runway_writes_a_marks_overlay():
+def test_a_deck_over_a_runway_bakes_its_marks_into_the_top():
     rec = _pub()["decks"][0]                                # lat 59.003-59.007
     runway = AptRunway(45.0, 1, (("05", 59.0, 17.005, 0.0, 0.0),
                                  ("23", 59.018, 17.005, 0.0, 0.0)), markings=(3, 3))
+    white = np.full((H, W, 4), 255, np.uint8)
     art = objs.install_art(G, "", None)._replace(
         slab=lambda page: PageArt("/x/a_ALB.dds", "", (18.0, 36.0)),
-        marks=lambda page: rm._MarkAtlas("o4_marks.png", b"png") if "runway" in page else None)
+        marks=lambda page: rm._MarkAtlas("o4_marks", white) if "runway" in page else None)
     out, stats = objs.deck_objects(rec, (), art, G, surface_code=1, runway=runway)
-    (text,) = [t for p, t in out if p.endswith("deck_t_marks.obj")]
-    assert "TEXTURE o4_marks.png" in text and "TRIS 0 " in text and "ATTR_no_hard" in text
+    assert sorted(p.rsplit("/", 1)[-1] for p, _t in out) == ["deck_t.obj", "deck_t_body.obj"]
     assert stats["runway_marks"] > 0
-    assert art.files == {f"{objs.GENERATED_DIR}/o4_marks.png": b"png"}
-    _check_obj8(text)
+    lit = (stats["canvas"].rgb > 0.9).all(axis=2).sum()           # the white marks, baked
+    assert lit > 1000
+    for _p, text in out:
+        _check_obj8(text)
     out, stats = objs.deck_objects(rec, (), art, G, surface_code=1, runway=None)
-    assert not any(p.endswith("_marks.obj") for p, _ in out)
+    assert (stats["canvas"].rgb > 0.9).all(axis=2).sum() == 0

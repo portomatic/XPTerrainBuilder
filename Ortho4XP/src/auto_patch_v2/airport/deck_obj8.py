@@ -5,17 +5,20 @@ and its TOP surface go in, the OBJ8 text comes out.  Nothing here reads a
 pack, a DSF or the law; the caller derives the ring, the top, the painted
 lines and the lights and decides where the file lands.
 
-The object is three faces and the redrawn paint:
+The deck is two objects at one anchor (#2442):
 
-* the TOP, flagged ``ATTR_hard_deck concrete`` -- aircraft roll on it and
-  ``airport/obj8.ObjGeometry.hard_deck`` reads it as the deck (it bears
-  plan, so the deck kind is the flag, never a plate);
-* the 1 m FASCIA round every ring (exterior and holes) and the UNDERSIDE,
-  not hard;
-* each :class:`DeckLine` as a strip of quads ``width_m`` wide standing
-  its ``lift_m`` over the top (never ``ATTR_poly_os``: an OBJ is not
-  draped, ``deck_objects._FILM_STEP_M``);
-* each :class:`DeckLight` as a ``LIGHT_NAMED`` a few cm above the top.
+* the TOP (:func:`top_obj8_text`): every up-facing face -- the slab's
+  top, flagged ``ATTR_hard_deck concrete`` (aircraft roll on it and
+  ``airport/obj8.ObjGeometry.hard_deck`` reads it as the deck), and the
+  kerbs' tops -- in ONE texture, the deck's baked top (``deck_objects``:
+  pavement, the author's pages, every line and mark), and each
+  :class:`DeckLight` as a ``LIGHT_NAMED`` a few cm above it;
+* the BODY (:func:`deck_obj8_text` ``with_top=False``): the fascia, the
+  underside and the structure in the pavement page, not hard.
+
+:class:`DeckStrip` / :class:`DeckDecal` are the paint's GEOMETRY (a line's
+band, a runway mark's triangles), handed to the bake as textured
+triangles (:func:`strip_tris`, :func:`decal_tris`).
 
 FRAME.  OBJ8 is x east, y up, z SOUTH before the placement heading turns
 it (``airport/obj8.py``).  :class:`DeckFrame` is that frame for a
@@ -46,9 +49,8 @@ from shapely.geometry.polygon import orient
 from ..geom.place_matrix import authored_ll, ll_authored
 from . import deck_texture as _tex
 
-__all__ = ["DeckFrame", "DeckLine", "DeckLight", "DeckSkin", "DeckStrip", "DeckDecal",
-           "DECK_MARK",
-           "deck_obj8_text", "overlay_obj8_text"]
+__all__ = ["DeckFrame", "DeckLight", "DeckSkin", "DeckStrip", "DeckDecal",
+           "DECK_MARK", "deck_obj8_text", "top_obj8_text", "strip_tris", "decal_tris"]
 
 #: the head comment every generated deck carries (the minted-file test)
 DECK_MARK = "# o4 generated deck"
@@ -72,19 +74,6 @@ class DeckFrame:
     def to_lonlat(self, x: float, z: float) -> XY:
         lat, lon = authored_ll(self.lat, self.lon, self.heading_deg, x, z)
         return lon, lat
-
-
-@_dc.dataclass(frozen=True)
-class DeckLine:
-    """A painted line on the deck: ``points`` ``(x, z)``; ``colour`` is
-    ``"yellow"``, ``"white"`` or ``"black"`` (``airport/deck_paint``)."""
-
-    points: tuple[XY, ...]
-    width_m: float
-    colour: str = "yellow"
-    #: the stripe stands this far over the top (a ``_b`` line's black
-    #: under-stripe at 0, its colour over it), so two never z-fight
-    lift_m: float = 0.0
 
 
 @_dc.dataclass(frozen=True)
@@ -291,25 +280,6 @@ def _part(m: _Mesh, part, top_y, tile: "XY | None", origin_x: float) -> None:
         _sides(m, part.poly, y_hi, y_lo, side)
 
 
-def _paint(m: _Mesh, lines: _t.Sequence[DeckLine], top_y) -> None:
-    for ln in lines:
-        uv = _tex.uv_centre({"yellow": _tex.YELLOW_UV, "black": _tex.BLACK_UV}
-                            .get(ln.colour, _tex.WHITE_UV))
-        h = ln.width_m / 2.0
-        pts = _dense(ln.points)
-        for (xa, za), (xb, zb) in zip(pts[:-1], pts[1:], strict=True):
-            d = math.hypot(xb - xa, zb - za)
-            if d < 1e-6:
-                continue
-            ox, oz = -(zb - za) / d * h, (xb - xa) / d * h
-            corners = ((xa + ox, za + oz), (xb + ox, zb + oz),
-                       (xb - ox, zb - oz), (xa - ox, za - oz))
-            ids = [m.vertex((x, top_y(x, z) + ln.lift_m, z), (0.0, 1.0, 0.0), uv)
-                   for x, z in corners]
-            m.tri(ids[0], ids[1], ids[2], (0.0, -1.0, 0.0))
-            m.tri(ids[0], ids[2], ids[3], (0.0, -1.0, 0.0))
-
-
 @_dc.dataclass(frozen=True)
 class DeckSkin:
     """A TILED texture for the slab (#2132; ``airport/deck_skin``):
@@ -350,60 +320,32 @@ class DeckStrip:
     ``(x, z)``; it reaches ``left_m`` / ``right_m`` either side of them
     (left of the direction of travel, as X-Plane draws a line), ``u`` =
     ``(u at the left edge, u at the right edge)``, ``v`` = metres along
-    over ``v_scale_m`` -- mirrored every repeat when ``mirror_v`` (a
-    texture whose repeat does not meet itself then shows no seam) --
-    standing ``lift_m`` over the top."""
+    over ``v_scale_m`` from ``v0`` (the phase at its first point, in
+    repeats) -- mirrored every repeat when ``mirror_v`` (a texture whose
+    repeat does not meet itself then shows no seam)."""
 
     points: tuple[XY, ...]
     left_m: float
     right_m: float
     u: XY
     v_scale_m: float
-    lift_m: float = 0.0
     mirror_v: bool = False
-
-
-def _gridded(tri) -> list:
-    """One decal triangle ``((x, z, u, v) * 3)`` cut on the top's grid, its
-    ``(u, v)`` interpolated (affine over the triangle)."""
-    (xa, za, ua, va), (xb, zb, ub, vb), (xc, zc, uc, vc) = tri
-    det = (xb - xa) * (zc - za) - (xc - xa) * (zb - za)
-    poly = Polygon([(xa, za), (xb, zb), (xc, zc)])
-    if abs(det) < 1e-12 or max(poly.bounds[2] - poly.bounds[0],
-                               poly.bounds[3] - poly.bounds[1]) <= TOP_STEP_M:
-        return [tri]
-
-    def uv(x: float, z: float) -> tuple[float, float]:
-        b = ((x - xa) * (zc - za) - (xc - xa) * (z - za)) / det
-        c = ((xb - xa) * (z - za) - (x - xa) * (zb - za)) / det
-        return ua + b * (ub - ua) + c * (uc - ua), va + b * (vb - va) + c * (vc - va)
-    return [tuple((x, z, *uv(x, z)) for x, z in list(t.exterior.coords)[:3])
-            for t in _tris(poly)]
+    v0: float = 0.0
 
 
 @_dc.dataclass(frozen=True)
 class DeckDecal:
     """Textured triangles on the top (a runway marking clipped to the
-    deck): ``tris`` each three ``(x, z, u, v)`` corners, standing
-    ``lift_m`` over the top."""
+    deck): ``tris`` each three ``(x, z, u, v)`` corners."""
 
     tris: tuple[tuple[tuple[float, float, float, float], ...], ...]
-    lift_m: float = 0.0
 
 
-def _decal(m: _Mesh, d: DeckDecal, top_y) -> None:
-    """One :class:`DeckDecal`, facing up, each triangle on the top's grid
-    (:data:`TOP_STEP_M`; its texture coordinates interpolated)."""
-    for tri in (q for t in d.tris for q in _gridded(t)):
-        ids = [m.vertex((x, top_y(x, z) + d.lift_m, z), (0.0, 1.0, 0.0), (u, v))
-               for x, z, u, v in tri]
-        m.tri(ids[0], ids[1], ids[2], (0.0, -1.0, 0.0))
-
-
-def _stations(points: _t.Sequence[XY], v_scale: float, mirror: bool
+def _stations(points: _t.Sequence[XY], v_scale: float, mirror: bool, v0: float = 0.0
               ) -> list[tuple[float, float, float]]:
     """``(x, z, s)`` along ``points``, with a station at every repeat
-    boundary when the texture is mirrored (so v folds at a vertex)."""
+    boundary (``v0 + s / v_scale`` whole) when the texture is mirrored (so
+    v folds at a vertex)."""
     out = [(points[0][0], points[0][1], 0.0)]
     s = 0.0
     for (xa, za), (xb, zb) in zip(points[:-1], points[1:], strict=True):
@@ -411,10 +353,10 @@ def _stations(points: _t.Sequence[XY], v_scale: float, mirror: bool
         if d < 1e-6:
             continue
         if mirror:
-            k = math.floor(s / v_scale) + 1
-            while k * v_scale < s + d - 1e-6:
-                f = (k * v_scale - s) / d
-                out.append((xa + f * (xb - xa), za + f * (zb - za), k * v_scale))
+            k = math.floor(v0 + s / v_scale) + 1
+            while (k - v0) * v_scale < s + d - 1e-6:
+                f = ((k - v0) * v_scale - s) / d
+                out.append((xa + f * (xb - xa), za + f * (zb - za), (k - v0) * v_scale))
                 k += 1
         s += d
         out.append((xb, zb, s))
@@ -423,7 +365,7 @@ def _stations(points: _t.Sequence[XY], v_scale: float, mirror: bool
 
 def _strip(m: _Mesh, st: DeckStrip, top_y) -> None:
     """One :class:`DeckStrip`: a mitred quad band, facing up."""
-    pts = _stations(_dense(st.points), st.v_scale_m, st.mirror_v)
+    pts = _stations(_dense(st.points), st.v_scale_m, st.mirror_v, st.v0)
     if len(pts) < 2:
         return
 
@@ -447,7 +389,7 @@ def _strip(m: _Mesh, st: DeckStrip, top_y) -> None:
         return (nx / cos, nz / cos)
 
     def v_of(s: float) -> float:
-        t = s / st.v_scale_m
+        t = st.v0 + s / st.v_scale_m
         if not st.mirror_v:
             return t
         f = t % 2.0
@@ -458,8 +400,8 @@ def _strip(m: _Mesh, st: DeckStrip, top_y) -> None:
         v = v_of(s)
         lx, lz = x + nx * st.left_m, z + nz * st.left_m
         rx, rz = x - nx * st.right_m, z - nz * st.right_m
-        a = m.vertex((lx, top_y(lx, lz) + st.lift_m, lz), (0.0, 1.0, 0.0), (st.u[0], v))
-        b = m.vertex((rx, top_y(rx, rz) + st.lift_m, rz), (0.0, 1.0, 0.0), (st.u[1], v))
+        a = m.vertex((lx, top_y(lx, lz), lz), (0.0, 1.0, 0.0), (st.u[0], v))
+        b = m.vertex((rx, top_y(rx, rz), rz), (0.0, 1.0, 0.0), (st.u[1], v))
         if prev is not None:
             m.tri(prev[0], prev[1], b, (0.0, -1.0, 0.0))
             m.tri(prev[0], b, a, (0.0, -1.0, 0.0))
@@ -486,117 +428,121 @@ def _light_rows(lights, top_y, lift: float) -> list[str]:
             for lt in lights]
 
 
+def _no_top(p):
+    """Part ``p`` without its up-facing face (it is the TOP object's)."""
+    return dataclass_replace(p, faces=tuple(f for f in p.faces if f != "top"))
+
+
 def deck_obj8_text(ring: Polygon, top_y: _t.Callable[[float, float], float], *,
                    thickness_m: float, texture: str,
-                   lines: _t.Sequence[DeckLine] = (),
-                   lights: _t.Sequence[DeckLight] = (),
-                   light_lift_m: float = 0.05,
                    lod_m: tuple[float, float] = (0.0, 6000.0),
                    comments: _t.Sequence[str] = (),
                    skin: "DeckSkin | None" = None,
                    parts: _t.Sequence = (),
-                   near_lod_m: float = 1200.0) -> str:
+                   near_lod_m: float = 1200.0,
+                   with_top: bool = True) -> str:
     """The OBJ8 text of one deck.  ``ring`` is the plan polygon in the
     object frame ``(x, z)``; ``top_y(x, z)`` the deck top's ``y`` there
     (a plane for a ruled deck); ``texture`` the TEXTURE path relative to
     the object file (the atlas of ``deck_texture``).  With ``skin``
-    (#2132) the slab is drawn in that tiled texture instead, and the paint
-    and lights belong in :func:`overlay_obj8_text` (one texture per OBJ8):
-    ``lines`` / ``lights`` must then be empty.
+    (#2132) the slab is drawn in that tiled texture instead.
+    ``with_top=False`` (#2442): the BODY only -- no up-facing face (the
+    slab's top, the kerbs' tops) and no hard deck: :func:`top_obj8_text`
+    draws those in the baked texture.
 
     ``parts`` (``deck_structure.structure_parts``, the slab first): the
     bridge drawn in two LODs -- every part up to ``near_lod_m`` (the slab's
     top the hard deck), then to ``lod_m[1]`` the top, the full-depth
-    fascia and the kerbs only, none of it hard.  No ``parts``: today's
-    one-LOD slab."""
+    fascia and the kerbs only, none of it hard.  No ``parts``: one LOD."""
     if ring.is_empty or not ring.is_valid or ring.area <= 0:
         raise ValueError("deck ring must be a valid, non-empty polygon")
-    if skin is not None and (lines or lights):
-        raise ValueError("a skinned deck carries no paint: draw it in the overlay object")
     tile = skin.tile_m if skin is not None else None
     ox = skin.origin_x if skin is not None else 0.0
     header = skin.header() if skin is not None else [f"TEXTURE {texture}"]
     hard = f"ATTR_hard_deck {skin.surface if skin is not None and skin.surface else 'concrete'}"
+    hor, _side = _uvs(tile, ring.bounds, thickness_m, ox)
+    under = hor if tile else (lambda x, z, _b=ring.bounds: _region_uv(_tex.FASCIA_UV, x, z, _b))
     m = _Mesh()
     if not parts:
-        n_top, _ = _plates(m, ring, top_y, thickness_m, tile, ox)
+        if with_top:
+            _cap(m, ring, top_y, True, hor)
+        n_top = len(m.idx)
+        _cap(m, ring, lambda x, z: top_y(x, z) - thickness_m, False, under)
         _fascia(m, ring, top_y, thickness_m, tile)
         n_solid = len(m.idx)
-        _paint(m, lines, top_y)
-        n_paint = len(m.idx) - n_solid
-        body = [f"ATTR_LOD {lod_m[0]:g} {lod_m[1]:g}", hard, f"TRIS 0 {n_top}",
-                "ATTR_no_hard", f"TRIS {n_top} {n_solid - n_top}"]
-        if n_paint:
-            body.append(f"TRIS {n_solid} {n_paint}")
-        body += _light_rows(lights, top_y, light_lift_m)
+        body = [f"ATTR_LOD {lod_m[0]:g} {lod_m[1]:g}"]
+        if n_top:
+            body += [hard, f"TRIS 0 {n_top}"]
+        body += ["ATTR_no_hard", f"TRIS {n_top} {n_solid - n_top}"]
         return _obj_text(m, header, body, comments)
     slab, rest = parts[0], parts[1:]
-    hor = _uvs(tile, ring.bounds, thickness_m, ox)[0]
-    _cap(m, slab.poly, top_y, True, hor)                      # the hard deck
+    if with_top:
+        _cap(m, slab.poly, top_y, True, hor)                  # the hard deck
     n_top = len(m.idx)
     for p in (slab, *rest):
-        _part(m, dataclass_replace(p, faces=tuple(f for f in p.faces if f != "top"))
-              if p is slab else p, top_y, tile, ox)
+        _part(m, _no_top(p) if p is slab or not with_top else p, top_y, tile, ox)
     n_near = len(m.idx)
-    _plates(m, ring, top_y, thickness_m, tile, ox)            # the far LOD
+    if with_top:
+        _cap(m, ring, top_y, True, hor)                       # the far LOD
+    _cap(m, ring, lambda x, z: top_y(x, z) - thickness_m, False, under)
     _fascia(m, ring, top_y, thickness_m, tile)
     for p in rest:
         if p.name == "kerb":
-            _part(m, p, top_y, tile, ox)
+            _part(m, p if with_top else _no_top(p), top_y, tile, ox)
     n_far = len(m.idx) - n_near
-    _paint(m, lines, top_y)
-    n_paint = len(m.idx) - n_near - n_far
-    body = [f"ATTR_LOD {lod_m[0]:g} {near_lod_m:g}", hard, f"TRIS 0 {n_top}",
-            "ATTR_no_hard", f"TRIS {n_top} {n_near - n_top}"]
-    if n_paint:
-        body.append(f"TRIS {n_near + n_far} {n_paint}")
-    body += _light_rows(lights, top_y, light_lift_m)
-    body += [f"ATTR_LOD {near_lod_m:g} {lod_m[1]:g}", "ATTR_no_hard", f"TRIS {n_near} {n_far}"]
-    if n_paint:
-        body.append(f"TRIS {n_near + n_far} {n_paint}")
+    body = [f"ATTR_LOD {lod_m[0]:g} {near_lod_m:g}"]
+    if n_top:
+        body += [hard, f"TRIS 0 {n_top}"]
+    body += ["ATTR_no_hard", f"TRIS {n_top} {n_near - n_top}",
+             f"ATTR_LOD {near_lod_m:g} {lod_m[1]:g}", "ATTR_no_hard", f"TRIS {n_near} {n_far}"]
     return _obj_text(m, header, body, comments)
 
 
-def overlay_obj8_text(top_y: _t.Callable[[float, float], float], *, texture: str,
-                      lines: _t.Sequence[DeckLine] = (),
-                      strips: _t.Sequence[DeckStrip] = (),
-                      lights: _t.Sequence[DeckLight] = (),
-                      decals: _t.Sequence[DeckDecal] = (),
-                      light_lift_m: float = 0.05,
-                      lod_m: tuple[float, float] = (0.0, 6000.0),
-                      comments: _t.Sequence[str] = (),
-                      material: _t.Sequence[str] = (),
-                      layer: int = 1) -> str:
-    """The OBJ8 text of a deck's OVERLAY (#2132): the painted ``lines``
-    (``texture`` the ``deck_texture`` atlas) or the ``strips`` (one
-    texture's film: the rubber, X-Plane's line art) or the ``decals``
-    (the runway markings), never hard, never casting a shadow, standing
-    each strip's / line's / decal's lift over the slab (no ``ATTR_poly_os``
-    and no ``WEATHER_TRANSPARENT``: an OBJ is not draped, owner sim read
-    1.0.555, ``deck_objects._FILM_STEP_M``) -- placed at the deck's own
-    anchor, in its frame.  ``material``: the header rows after ``TEXTURE``
-    (the page's normal map).
-
-    DRAWN AFTER THE SLAB (owner sim read 2026-11-17T22:25Z, ESSA 1.0.557:
-    "the tire-marks texture ... lets you see through the whole bridge"):
-    the film is alpha-blended and writes depth, and X-Plane draws separate
-    objects of one layer group in no set order -- drawn before the slab, a
-    film pixel blended over the ground UNDER the deck and its depth then
-    hid the slab there.  ``layer``: the film's ``ATTR_layer_group objects
-    <layer>``, Laminar's own way to lay an alpha overlay OBJ on solid
-    geometry (the default autogen's ``retail_signage_*.obj``: a separate
-    film object over its facade, ``ATTR_layer_group objects 1``,
-    ``GLOBAL_no_shadow``) -- the slab (group ``objects``, offset 0) is in
-    the depth buffer before any film blends over it."""
+def top_obj8_text(ring: Polygon, top_y: _t.Callable[[float, float], float], *,
+                  texture: str, uv: _t.Callable[[float, float], XY],
+                  kerbs: _t.Sequence = (), lights: _t.Sequence[DeckLight] = (),
+                  surface: str = "concrete", material: _t.Sequence[str] = (),
+                  light_lift_m: float = 0.05,
+                  lod_m: tuple[float, float] = (0.0, 6000.0), near_lod_m: float = 1200.0,
+                  comments: _t.Sequence[str] = ()) -> str:
+    """The OBJ8 text of a deck's TOP (#2442): the slab's top over
+    ``ring`` (``ATTR_hard_deck surface`` up to ``near_lod_m``, then not
+    hard) and the tops of the ``kerbs`` (``deck_structure.Part``), in ONE
+    ``texture`` -- the deck's baked top, ``uv(x, z)`` its plan mapping
+    (``deck_texture.Canvas.uv``) -- with the named ``lights``.  ``material``:
+    the header rows after ``TEXTURE``.  The body (:func:`deck_obj8_text`
+    ``with_top=False``) draws nothing over these faces."""
+    if ring.is_empty or not ring.is_valid or ring.area <= 0:
+        raise ValueError("deck ring must be a valid, non-empty polygon")
     m = _Mesh()
-    for st in strips:
-        _strip(m, st, top_y)
-    for d in decals:
-        _decal(m, d, top_y)
-    _paint(m, lines, top_y)
-    body = [f"ATTR_LOD {lod_m[0]:g} {lod_m[1]:g}", "ATTR_no_hard"]
-    if m.idx:
-        body.append(f"TRIS 0 {len(m.idx)}")
+    _cap(m, ring, top_y, True, uv)
+    n_top = len(m.idx)
+    for k in kerbs:
+        _cap(m, k.poly, lambda x, z, _h=k.top_m: top_y(x, z) + _h, True, uv)
+    n_all = len(m.idx)
+    body = [f"ATTR_LOD {lod_m[0]:g} {near_lod_m:g}", f"ATTR_hard_deck {surface or 'concrete'}",
+            f"TRIS 0 {n_top}", "ATTR_no_hard"]
+    if n_all > n_top:
+        body.append(f"TRIS {n_top} {n_all - n_top}")
     body += _light_rows(lights, top_y, light_lift_m)
-    return _obj_text(m, [f"ATTR_layer_group objects {int(layer)}", f"TEXTURE {texture}",
-                         *material, "GLOBAL_no_shadow"], body, comments)
+    body += [f"ATTR_LOD {near_lod_m:g} {lod_m[1]:g}", "ATTR_no_hard", f"TRIS 0 {n_all}"]
+    return _obj_text(m, [f"TEXTURE {texture}", *material], body, comments)
+
+
+def _mesh_tris(m: _Mesh) -> list:
+    """The triangles of ``m`` as three ``(x, z, u, v)`` corners each."""
+    return [tuple((m.vt[i][0], m.vt[i][2], m.vt[i][6], m.vt[i][7]) for i in m.idx[k:k + 3])
+            for k in range(0, len(m.idx), 3)]
+
+
+def strip_tris(st: DeckStrip) -> list:
+    """The band :class:`DeckStrip` ``st`` lays, as textured triangles
+    ``(x, z, u, v)`` (the bake's input, ``deck_texture.Canvas.mesh``)."""
+    m = _Mesh()
+    _strip(m, st, lambda x, z: 0.0)
+    return _mesh_tris(m)
+
+
+def decal_tris(d: DeckDecal) -> list:
+    """The triangles of :class:`DeckDecal` ``d`` as ``(x, z, u, v)``."""
+    return [tuple(tuple(c) for c in t) for t in d.tris]

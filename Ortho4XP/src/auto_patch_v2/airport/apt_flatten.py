@@ -50,7 +50,7 @@ from ..model.placement import BACKUP_SUFFIX
 from . import backup_state as _bs
 
 __all__ = ["classify", "read_path", "read_mtime", "apt_dat_of", "pack_flatten",
-           "write_regions", "EDITS_SUFFIX"]
+           "write_regions", "cut_airport_block", "EDITS_SUFFIX"]
 
 #: the transform record beside a region-cut apt.dat
 EDITS_SUFFIX = ".o4_edits.json"
@@ -135,6 +135,26 @@ def _record(apt_path: str) -> dict | None:
 def _cut(data: bytes, icao: str, regions) -> tuple[bytes, list, list]:
     """``data`` with every region cut out of ``icao``'s block
     (``apt_edit.cut_block``), and the edit records and dropped lines."""
+    got = _cut_lines(data, icao, regions)
+    if got is None:
+        return data, [], []
+    lines, eol, records, dropped = got
+    return eol.join(lines).encode("utf-8", "surrogateescape"), records, dropped
+
+
+def cut_airport_block(data: bytes, icao: str, regions) -> "list[str] | None":
+    """``icao``'s block of the apt.dat bytes ``data`` with every region
+    cut out (what :func:`write_regions` writes; ``deck_line_art.GroundEnds`` reads
+    the ground's runs from it), ``None`` when the block or the regions
+    are missing."""
+    got = _cut_lines(data, icao, regions, block_only=True)
+    return got[0] if got is not None else None
+
+
+def _cut_lines(data: bytes, icao: str, regions, block_only: bool = False):
+    """``(lines, eol, records, dropped)`` of the cut (``lines`` the whole
+    file's, or the block's alone when ``block_only``), ``None`` when the
+    block or the regions are missing."""
     from . import apt_dat as _apt
     from .apt_edit import cut_block
     text = data.decode("utf-8", "surrogateescape")
@@ -143,7 +163,7 @@ def _cut(data: bytes, icao: str, regions) -> tuple[bytes, list, list]:
     start = next((i for i, ln in enumerate(lines)
                   if _apt._is_header_for(ln.split(), icao.upper())), None)
     if start is None or not regions:
-        return data, [], []
+        return None
     end = start + 1
     while end < len(lines):
         t = lines[end].split()
@@ -157,8 +177,10 @@ def _cut(data: bytes, icao: str, regions) -> tuple[bytes, list, list]:
         block = res.block
         records += list(res.record)
         dropped += list(res.dropped)
+    if block_only:
+        return block, eol, records, dropped
     lines[start:end] = block
-    return eol.join(lines).encode("utf-8", "surrogateescape"), records, dropped
+    return lines, eol, records, dropped
 
 
 def write_regions(apt_path: str, icao: str, regions) -> tuple[str, list]:
