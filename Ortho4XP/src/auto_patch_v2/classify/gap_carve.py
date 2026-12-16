@@ -32,20 +32,30 @@ def gap_ground(cells):
     return unary_union([Polygon(c.ring, c.holes) for c in cells if is_gap_ref(c.ref)])
 
 
+def _mint_ref(c) -> str:
+    """The gap mint's serial ref ``c`` carries: its own ``gap:`` ref, a gap
+    apron's ``gap_ref``; empty for any other cell."""
+    if is_gap_ref(c.ref):
+        return c.ref
+    return str((getattr(c, "evidence", None) or {}).get("gap_ref", ""))
+
+
 def carve_gap_pieces(cells: list, ribbons: list, law: Law, rules: Rules
                      ) -> dict[str, float]:
     """Cut every gap piece of ``cells`` by the ``ribbons`` (polygons) laid
     through it, in place (module docstring); the cells are renumbered by
     position, as the mint numbers them.  Returns the counts."""
-    stats = {"gap_pieces_carved": 0, "gap_piece_parts": 0,
-             "gap_carved_m2": 0.0, "gap_carve_dropped_m2": 0.0}
+    stats = {"gap_pieces_carved": 0, "gap_piece_parts": 0, "gap_carve_parts_added": 0,
+             "gap_carve_pieces_dropped": 0, "gap_carved_m2": 0.0, "gap_carve_dropped_m2": 0.0}
     if not ribbons:
         return stats
     tree = STRtree(ribbons)
     # a split piece keeps its serial before ``#`` (``gap:0#1``; OTHH capture
-    # on lonepad4 e86d2088c: ValueError)
-    serial = 1 + max((int(c.ref.split(":")[1].split("#")[0]) for c in cells
-                      if is_gap_ref(c.ref)), default=-1)
+    # on lonepad4 e86d2088c: ValueError); a gap-apron part keeps its mint
+    # serial as ``gap_ref``, so it is numbered past too (HECA: a carved part
+    # took ``gap:58``, the last mint serial, a gap apron's)
+    serial = 1 + max((int(r.split(":")[1].split("#")[0]) for r in map(_mint_ref, cells)
+                      if r), default=-1)
     out: list = []
     more: list = []
     for c in cells:
@@ -62,6 +72,8 @@ def carve_gap_pieces(cells: list, ribbons: list, law: Law, rules: Rules
         kept = [q for q in parts if admitted(q, law)]
         stats["gap_pieces_carved"] += 1
         stats["gap_piece_parts"] += len(kept)
+        stats["gap_carve_parts_added"] += max(0, len(kept) - 1)
+        stats["gap_carve_pieces_dropped"] += not kept
         stats["gap_carved_m2"] += float(piece.area - rest.area)
         stats["gap_carve_dropped_m2"] += float(rest.area - sum(q.area for q in kept))
         for k, q in enumerate(kept):

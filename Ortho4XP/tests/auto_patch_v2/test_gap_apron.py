@@ -322,10 +322,21 @@ def test_the_class_table_read_on_a_real_map():
     # hole and no repeat (a gap-apron part keeps its ``gap_ref``)
     gap_idx = sorted([int(c.ref.split(":")[1]) for c in pieces]
                      + [int(c.evidence["gap_ref"].split(":")[1]) for c in aprons])
-    assert gap_idx == list(range(stats["gap_pieces"]))
+    # -- the carve (RULINGS 2026-12-12a, ``classify/gap_carve``: "the others
+    # numbered on"; a remainder under the floor dropped, as at the mint):
+    # the mint's serials less the pieces the carve dropped whole, then the
+    # carve's parts numbered on from the mint's last serial
+    n_mint, gone = stats["gap_pieces"], stats.get("gap_carve_pieces_dropped", 0)
+    added = stats.get("gap_carve_parts_added", 0)
+    assert len(gap_idx) == len(set(gap_idx)), "a gap serial repeats"
+    assert sum(i < n_mint for i in gap_idx) == n_mint - gone
+    assert [i for i in gap_idx if i >= n_mint] == list(range(n_mint, n_mint + added))
+    gap_idx = [i for i in gap_idx if i < n_mint]
     # the base slabs are one block after the pack's pieces, and only the
     # band pieces come after them: adding slabs moves none of the pack's refs
-    slab = sorted(int(c.ref.split(":")[1]) for c in pieces if c.evidence.get("base_slab"))
+    # (a carved slab's parts numbered on carry its evidence: the mint's slabs)
+    slab = sorted(i for i in (int(c.ref.split(":")[1]) for c in pieces
+                              if c.evidence.get("base_slab")) if i < n_mint)
     assert len(slab) == n_slab and slab == list(range(slab[0], slab[0] + n_slab))
     assert sum(i > slab[-1] for i in gap_idx) == n_band
     # every apron-touching road piece is a road BY EVIDENCE (§59 (2))

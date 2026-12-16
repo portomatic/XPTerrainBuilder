@@ -40,7 +40,7 @@ import numpy as np
 
 from ..model.planar import level_pad_ref
 
-__all__ = ["LEVEL_DZ", "LEVEL_CELLS_MIN", "FEET_M", "VOTED", "owned_pads"]
+__all__ = ["LEVEL_DZ", "LEVEL_CELLS_MIN", "FEET_M", "owned_pads"]
 
 #: contact cells this close to a level stand on it (m)
 LEVEL_DZ = 0.25
@@ -78,10 +78,6 @@ class _Pad:
 _pad_key = level_pad_ref
 
 
-#: the pads the last :func:`owned_pads` voted (no stamp), for the report
-VOTED: dict[str, _t.Any] = {}
-
-
 def _stamp_of(stamp: _t.Mapping[str, int], ref: str) -> "int | None":
     """The group stamped on the pad ``ref`` was cut from (its base ref, its
     platform unit's)."""
@@ -91,15 +87,16 @@ def _stamp_of(stamp: _t.Mapping[str, int], ref: str) -> "int | None":
 
 
 def _provenance(planar, law, airport, groups: _t.Mapping[int, int],
-                skip: _t.Container[int], refs: _t.Iterable[str] = ()
-                ) -> tuple[dict[str, int], frozenset[str]]:
+                skip: _t.Container[int], refs: _t.Iterable[str] = (),
+                voted: "dict[str, _t.Any] | None" = None) -> tuple[dict[str, int], frozenset[str]]:
     """``(cluster_pad._base_ref -> gid, the outline additions' base refs)``:
     the group STAMPED on each pad at its mint (``classify/pad_stamp``;
     one-pad review 2026-12-15 rows 21, 38).  A pad of ``refs`` with no
     stamp is VOTED: the group holding most parts of the clusters it was
     minted for (``cluster_pad._face_map``), a pad minted only as outline
     additions (``<cid>/+<k>``) an addition; the voted pads are counted in
-    :data:`VOTED` (target 0)."""
+    ``voted`` (target 0), the caller's dict (no module state: a stage
+    cache would serve it stale)."""
     from .cluster_pad import _base_ref
     stamp = dict(getattr(planar, "pad_groups", None) or {})
     out: dict[str, int] = {}
@@ -111,8 +108,9 @@ def _provenance(planar, law, airport, groups: _t.Mapping[int, int],
         elif g not in skip:
             out[_base_ref(r)] = int(g)
     adds = frozenset(getattr(planar, "pad_additions", None) or ())
-    VOTED.clear()
-    VOTED.update(stamped=len(out), voted=0, refs=[])
+    tally = {} if voted is None else voted
+    tally.clear()
+    tally.update(stamped=len(out), voted=0, refs=[])
     if stamp and not unstamped:
         return out, adds
     from ..geom.outline_pads import is_addition
@@ -132,8 +130,8 @@ def _provenance(planar, law, airport, groups: _t.Mapping[int, int],
             votes.update(groups[p] for p in pids if p in groups and groups[p] not in skip)
         if votes:
             out[base] = min(votes.items(), key=lambda kv: (-kv[1], kv[0]))[0]
-            VOTED["voted"] += 1
-            VOTED["refs"].append(base)
+            tally["voted"] += 1
+            tally["refs"].append(base)
     return out, adds
 
 
@@ -243,11 +241,11 @@ def _registered(lands: _t.Mapping[str, dict], rec: dict, block_yk: "float | None
 
 def owned_pads(planar, law, airport, groups: _t.Mapping[int, int], skip: _t.Container[int],
                cells: _t.Mapping[int, list],
-               roots: _t.Mapping[int, float] = _t.cast(_t.Mapping[int, float], {})
-               ) -> dict[int, list[_Pad]]:
+               roots: _t.Mapping[int, float] = _t.cast(_t.Mapping[int, float], {}),
+               voted: "dict[str, _t.Any] | None" = None) -> dict[int, list[_Pad]]:
     """``gid -> its pads`` with their levels (module doc); ``roots``: each
     group's root level (its record's), the level of its unwitnessed outline
-    additions."""
+    additions; ``voted``, when given, receives the stamped/voted counts."""
     from shapely.ops import unary_union
     from shapely.strtree import STRtree
 
@@ -260,7 +258,8 @@ def owned_pads(planar, law, airport, groups: _t.Mapping[int, int], skip: _t.Cont
         return {}
     keys = [str(_pad_key(p[1])) for p in polys]
     over = _cells_over(STRtree([p[3] for p in polys]), keys, cells)
-    prov, adds = _provenance(planar, law, airport, groups, skip, [str(p[1]) for p in polys])
+    prov, adds = _provenance(planar, law, airport, groups, skip, [str(p[1]) for p in polys],
+                              voted)
     lands = getattr(getattr(planar, "registries", None), "landings", None) or {}
     piece_y = dict(getattr(planar, "pad_levels", None) or {})
     storey = storey_m(law)

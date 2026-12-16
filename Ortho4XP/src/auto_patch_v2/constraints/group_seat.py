@@ -356,32 +356,6 @@ def _door_seat(surf: _Surface, rec: _t.Any, held_d: _t.Mapping[int, float]
     return a - float(door.y), "airside", len(got), [p for _z, _h, p in got]
 
 
-def _floor_zeros(planar: PlanarMap, recs: _t.Sequence[_t.Any]) -> dict[int, float]:
-    """``gid -> F``: the zero the pack cut of an object floor was read from,
-    ``E - offset``, of every group owning a row written whole at it (module
-    doc, rule 1; a row cut between groups is its largest group's), the
-    value most of its rows give."""
-    from collections import Counter
-
-    from ..airport import object_floor as _of
-    from ..airport import terrain_shaped as _ts
-    floors = tuple(getattr(planar, "object_floors", ()) or ())
-    if not floors:
-        return {}
-    at = {str(r["id"]): float(r["elevation"]) for r in _of.seat_records(floors)
-          if r.get("seat") in (_ts.OBJECT_FLOOR_SEAT, _of.FRAME_SEAT)}
-    best: dict[str, tuple[int, int, float]] = {}
-    for rec in recs:
-        for m in rec.members:
-            row = str(m.row)
-            if row in at and len(m.pids) > best.get(row, (-1,))[0]:
-                best[row] = (len(m.pids), int(rec.gid), at[row] - float(m.offset_m))
-    votes: dict[int, Counter] = {}
-    for _n, gid, f in best.values():
-        votes.setdefault(gid, Counter())[round(f, 3)] += 1
-    return {g: max(c.items(), key=lambda kv: (kv[1], kv[0]))[0] for g, c in votes.items()}
-
-
 def _floor_door(door: tuple, rec: _t.Any, f: float) -> "tuple | None":
     """:func:`_door_seat`'s seat re-read on the airside-facing wall level
     (the door line or one of its ``others`` of :data:`MULTI_MIN` cells) that
@@ -392,26 +366,6 @@ def _floor_door(door: tuple, rec: _t.Any, f: float) -> "tuple | None":
     ys = [float(line.y)] + [float(y) for y, k in (line.others or ()) if int(k) >= MULTI_MIN]
     y = min(ys, key=lambda v: abs(a - v - f))
     return None if abs(a - y - f) > _FLOOR_DOOR_M else (a - y, *door[1:])
-
-
-def _floor_body(airport: _t.Any, storey: float) -> "_t.Callable | None":
-    """``f(e, n) -> bool`` per frame point: it stands on a body of the
-    footprint view's outline that is neither a hanging line nor raised nor
-    carried over ``storey`` (``airport/outline_support``, read as the link
-    test reads it); ``None`` for a view drawn without the support."""
-    from ..airport.outline_support import reader
-    drawn = getattr(getattr(getattr(airport, "partition", None), "footprint", None),
-                    "outline", None)
-    read = reader(getattr(drawn, "support", ()) or ()) if drawn is not None else None
-    if read is None:
-        return None
-    g = drawn.grid
-
-    def on(e: np.ndarray, n: np.ndarray) -> np.ndarray:
-        rows, cols = g.cells(e, n, g.step)
-        body, raised, carried = read(rows, cols)
-        return body & ~(raised > storey) & ~(carried > storey)
-    return on
 
 
 def _seat_of(surf: _Surface, st: list, cs: list, door: "tuple | None", held: list,
@@ -425,7 +379,7 @@ def _seat_of(surf: _Surface, st: list, cs: list, door: "tuple | None", held: lis
     contact the stations may not reach; ``floor``: the y of its root level
     (``GroupRecord.root_y``; ``None``: its lowest station), the only
     stations rule 3b reads; ``body(e, n)``: the stations standing on a body
-    of the group's floor (:func:`_floor_body`; ``None``: every station)."""
+    of the group's floor (``airport/group_floor.floor_body``; ``None``: every station)."""
     held = sorted(held, key=lambda r: -r[1])
     if door is not None:
         return door[0], door[1], [(c, z) for z, c in held], door[2]
@@ -560,8 +514,8 @@ def _record_maps(airport: _t.Any, recs: _t.Sequence[_t.Any]
 
 
 def seat_groups(planar: PlanarMap, law: Law, airport: _t.Any,
-                levels: _t.Mapping[int, float], out_rep: "dict | None" = None
-                ) -> list[GroupSeat]:
+                levels: _t.Mapping[int, float], out_rep: "dict | None" = None,
+                floor_reads: "tuple | None" = None) -> list[GroupSeat]:
     """Every non-excepted group's seat and the pads it owns (module doc),
     from the GROUP RECORDS (``Airport.group_records``; their ``under_keys``
     and ``adapted_pids`` as ``airport/group_record.with_planar`` set them).
@@ -570,7 +524,9 @@ def seat_groups(planar: PlanarMap, law: Law, airport: _t.Any,
     zero: door levels it moved / groups it confirms no level of),
     ``held_off`` (a held pad a storey off the door
     line's zero), ``no_riser``.  Rules 0 and 4-6 and ``isolated`` come out
-    with their ``read`` (module doc)."""
+    with their ``read`` (module doc).  ``floor_reads``: rule 1's floor zeros
+    and rule 3b's floor body, ``airport/group_floor.floor_reads`` (read by
+    the orchestrator: ``constraints`` may not import ``airport``)."""
     from ..law.tables import storey_m
     from ..model.group_record import class_counts
     from ..model.planar import face_vertex_set
@@ -589,8 +545,9 @@ def seat_groups(planar: PlanarMap, law: Law, airport: _t.Any,
     iso = [r for r in recs if r.cls == "isolated"]
     skip = frozenset(r.gid for r in recs if r.excepted)
     cells, stations, groups = _record_maps(airport, seat)
-    pads = owned_pads(planar, law, airport, groups, skip, cells, root_levels(seat)) \
-        if cells else {}
+    voted: dict = {}
+    pads = owned_pads(planar, law, airport, groups, skip, cells, root_levels(seat),
+                      voted) if cells else {}
     held_d = _held(planar, law, levels)
     surf = _Surface(planar, law, airport, levels)
     storey = storey_m(law)
@@ -599,11 +556,9 @@ def seat_groups(planar: PlanarMap, law: Law, airport: _t.Any,
     to_xy, to_ll = airport.frame.transformers()
     out: list[GroupSeat] = []
     rep["no_riser"] = sum(1 for ps in pads.values() for p in ps if p.how == "no_riser")
-    from .group_pads import VOTED
     # one-pad review rows 21/38: pads owned by their stamp, and the voted rest
-    rep["pads_stamped"], rep["pads_voted"] = VOTED.get("stamped", 0), VOTED.get("voted", 0)
-    floor = _floor_zeros(planar, seat)
-    on_body = _floor_body(airport, storey)
+    rep["pads_stamped"], rep["pads_voted"] = voted.get("stamped", 0), voted.get("voted", 0)
+    floor, on_body = floor_reads if floor_reads is not None else ({}, None)
     rep["floor_door"] = 0
     for rec in seat:
         gid = int(rec.gid)
@@ -842,8 +797,7 @@ def _addition_ties(planar: PlanarMap, seats: _t.Sequence[GroupSeat], back: _t.Ma
                 d = min(shared, key=lambda v: (v not in const, v not in pinned, v))
             else:
                 c = np.mean([planar.vertices[v].xy for v in vs], axis=0)
-                d = min(at, key=lambda v: (float(np.hypot(*(np.asarray(planar.vertices[v].xy)
-                                                             - c))), v))
+                d = min(at, key=lambda v: (_exact.dist(planar.vertices[v].xy, c), v))
             for v in vs:
                 if v != d and v not in const and v not in keep_out and v not in pinned:
                     out.setdefault(v, (s, d, round(yk[f] - at[d], 3), ref.get(f, "")))
@@ -998,13 +952,14 @@ def _pad_heads(law: Law) -> frozenset[str]:
 
 def group_seat_rewrite(planar: PlanarMap, law: Law, airport: _t.Any, cs: _t.Any,
                        levels: _t.Mapping[int, float],
-                       free: _t.Collection[int] = ()) -> "tuple[_t.Any, dict]":
+                       free: _t.Collection[int] = (), *,
+                       floor_reads: "tuple | None") -> "tuple[_t.Any, dict]":
     """BETWEEN THE STAGES: every group seated (:func:`seat_groups`) and its
     pads pinned (:func:`pin_pads`).  The report carries EVERY seat
     (``seats``, :func:`published`'s input; spec §3.3), the seat conflicts
     (R6), the unseated groups and the counts (``by_source`` over all)."""
     rep: dict[str, _t.Any] = {}
-    seats = seat_groups(planar, law, airport, levels, rep)
+    seats = seat_groups(planar, law, airport, levels, rep, floor_reads)
     rep.update(seats=(), groups=len(seats),
                by_source={k: sum(1 for s in seats if s.source == k) for k in _SOURCES})
     if not seats:

@@ -829,6 +829,7 @@ def _build(icao: str, inputs: Inputs, out_dir: str | Path, config: Config | None
     from ..constraints.deck_floor_follow import floor_follow_rewrite
     from ..constraints.door_pad import blend_release
     from ..constraints.group_seat import REPORT_KEY as _GS
+    from ..airport.group_floor import floor_reads
     from ..constraints.group_seat import group_seat_rewrite
     from ..constraints.group_seat import log_line as _gs_line
     from ..constraints.road_ramp import reach_seed_rewrite
@@ -859,7 +860,8 @@ def _build(icao: str, inputs: Inputs, out_dir: str | Path, config: Config | None
         # RULINGS 2026-12-04a/b/c/d: every object group seated ONCE on
         # stage 1's airside, its pads pinned at z0 + y_k (``constraints/group_seat``)
         cs2, rep[_GS] = group_seat_rewrite(pm, law, airport, cs2, lv1,
-                                           rep.get("stage2_free") or ())
+                                           rep.get("stage2_free") or (),
+                                           floor_reads=floor_reads(pm, airport, law))
         _say(_gs_line(icao, rep[_GS]), out)
         # RULINGS 2026-12-09n (owner choice B): a wall-enclosed apron rises
         # to its group's door level (``constraints/walled_apron_rise``)

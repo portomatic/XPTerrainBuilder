@@ -26,7 +26,8 @@ from shapely.geometry import Polygon
 
 from ..law import Law
 from ..law.tables import is_value_role
-from ..model.outline_pad import OUTLINE_PAD_KEY, cut_off, keep_off_cells, keep_off_m
+from ..geom.outline_pads import cut_off, keep_off_cells
+from ..model.outline_pad import OUTLINE_PAD_KEY, keep_off_m
 
 __all__ = ["kept_off", "yield_to_gap_aprons", "is_addition_cell", "addition_refs",
            "ROAD_LOT_ROLES", "roads_in_pads"]
