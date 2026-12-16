@@ -359,7 +359,10 @@ def _one(station, airport, law, classification, lines, tree) -> "StationCut | No
     if rng is None:
         return None
     ground = [float(airport.dem.z(*q)) for q in poly.representative_point().coords]
-    own = CutStretch(STATION, rng, label, gid, y, 0.0, float(np.median(ground)) + y)
+    shell = max(getattr(poly, "geoms", [poly]), key=lambda g: g.area)
+    own = CutStretch(STATION, rng, label, gid, y, 0.0, float(np.median(ground)) + y,
+                     tuple(tuple(q) for q in poly.convex_hull.exterior.coords)[:-1]
+                     if shell.geom_type == "Polygon" else ())
     decks = _deck_stretches(frame, long_path, airport, law)
     bridges, spans = _bridge_stretches(frame, long_path, airport, law, classification)
     kept = _chain([own, *decks, *bridges], law)

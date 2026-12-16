@@ -854,18 +854,6 @@ def _build(icao: str, inputs: Inputs, out_dir: str | Path, config: Config | None
         cs2, rep[_GS] = group_seat_rewrite(pm, law, airport, cs2, lv1,
                                            rep.get("stage2_free") or ())
         _say(_gs_line(icao, rep[_GS]), out)
-        # RULINGS 2026-12-16b: a buried station's cut, from its group's zero
-        # and stage 1's airside (``constraints/station_cut``)
-        from ..constraints.station_cut import REPORT_KEY as _SC
-        from ..constraints.station_cut import log_line as _sc_line
-        from ..constraints.station_cut import station_cut_levels
-        sc_fixed, rep[_SC] = station_cut_levels(pm, law, cs2, lv1, rep[_GS].get("seats") or (),
-                                                rep.get("stage2_fixed") or {},
-                                                rep.get("stage2_free") or ())
-        if sc_fixed:
-            rep["stage2_fixed"] = {**sc_fixed, **(rep.get("stage2_fixed") or {})}
-        if rep[_SC]["cuts"]:
-            _say(_sc_line(icao, rep[_SC]), out)
         # RULINGS 2026-12-09n (owner choice B): a wall-enclosed apron rises
         # to its group's door level (``constraints/walled_apron_rise``)
         from ..airport.walled_apron import rising_aprons
@@ -878,6 +866,18 @@ def _build(icao: str, inputs: Inputs, out_dir: str | Path, config: Config | None
             rep["stage2_fixed"] = {**wa_fixed, **(rep.get("stage2_fixed") or {})}
         if rep[_WA]["pockets"]:
             _say(f"[{icao}] walled apron (RULINGS 2026-12-09n): {rep[_WA]}", out)
+        # RULINGS 2026-12-16b: a buried station's cut, from its group's zero
+        # and stage 1's airside (``constraints/station_cut``)
+        from ..constraints.station_cut import REPORT_KEY as _SC
+        from ..constraints.station_cut import log_line as _sc_line
+        from ..constraints.station_cut import station_cut_levels
+        sc_fixed, rep[_SC] = station_cut_levels(pm, law, cs2, lv1, rep[_GS].get("seats") or (),
+                                                rep.get("stage2_fixed") or {},
+                                                rep.get("stage2_free") or ())
+        if sc_fixed:
+            rep["stage2_fixed"] = {**sc_fixed, **(rep.get("stage2_fixed") or {})}
+        if rep[_SC]["cuts"]:
+            _say(_sc_line(icao, rep[_SC]), out)
         if bands:
             cs2 = _dc.replace(cs2, bands=(*cs2.bands, *bands))
         # RULINGS 2026-12-12a-n: the roads, the lots and the pack pieces are

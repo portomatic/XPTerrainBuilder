@@ -55,14 +55,34 @@ _SNAP_M = 0.5
 _CAP_SHARE = 0.95
 
 
-def _seat_pinned(cs: _t.Any) -> set[int]:
-    """The vertices a group seat's rows hold (``group_seat:g<gid>``)."""
-    out: set[int] = set()
+def _seat_rows(cs: _t.Any) -> tuple[set[int], dict[int, float]]:
+    """``(held, pinned)``: the vertices a group seat's rows hold
+    (``group_seat:g<gid>``), and the level each one-vertex pin sets
+    (``z0 + y_k``)."""
+    held: set[int] = set()
+    pins: dict[int, float] = {}
     for r in getattr(cs, "linears", ()) or ():
         ins = getattr(getattr(r, "source", None), "inputs", ()) or ()
-        if ins and str(ins[0]).startswith("group_seat:"):
-            out.update(int(v) for v, _c in r.terms)
-    return out
+        if not (ins and str(ins[0]).startswith("group_seat:")):
+            continue
+        held.update(int(v) for v, _c in r.terms)
+        if len(r.terms) == 1 and r.hi is not None and float(r.terms[0][1]) > 0.0:
+            pins[int(r.terms[0][0])] = float(r.hi) / float(r.terms[0][1])
+    return held, pins
+
+
+def _station_level(pm, ring, pins: _t.Mapping[int, float]) -> "float | None":
+    """THE WELD (amended 05:52Z): the level the group's seat pins the
+    station's own pad at -- the median pin of the pad vertices inside the
+    station's footprint -- or ``None`` where no pin stands there."""
+    from shapely.geometry import Point, Polygon
+    from shapely.prepared import prep
+    if len(ring) < 3:
+        return None
+    poly = prep(Polygon(ring).buffer(0.5))
+    zs = [z for v, z in pins.items() if v in pm.vertices
+          and poly.contains(Point(pm.vertices[v].xy))]
+    return float(np.median(zs)) if zs else None
 
 
 def _bridge_top(pm, ring, levels: _t.Mapping[int, float]) -> "float | None":
@@ -77,13 +97,17 @@ def _bridge_top(pm, ring, levels: _t.Mapping[int, float]) -> "float | None":
     return min(zs) if zs else None
 
 
-def _floors(cut, pm, law, z0: _t.Mapping[int, float], levels) -> tuple[list, list]:
+def _floors(cut, pm, law, z0: _t.Mapping[int, float], levels,
+            pins: _t.Mapping[int, float]) -> tuple[list, list]:
     """``([(s0, s1, floor)], report rows)`` of the cut's stretches; a
     stretch whose level is unread is left out (reported)."""
     slab = float(law.tables.structures.deck_gen.thickness_m)
     out, rows = [], []
     for st in cut.stretches:
-        if st.kind in (STATION, DECK):
+        weld = _station_level(pm, st.ring, pins) if st.kind == STATION else None
+        if weld is not None:
+            f, src = weld, {"pad": round(weld, 3)}
+        elif st.kind in (STATION, DECK):
             if st.gid not in z0:
                 rows.append({"kind": st.kind, "key": st.key, "status": "unseated"})
                 continue
@@ -142,10 +166,11 @@ def station_cut_levels(pm, law, cs, levels: _t.Mapping[int, float],
     air = {v for f in pm.faces.values() if f.role in air_roles
            for v in _face_vs(pm, f)}
     kerb = _kerb(pm, air, levels)
-    skip = air | (set(levels) - set(free)) | set(fixed) | _seat_pinned(cs)
+    held, pins = _seat_rows(cs)
+    skip = air | (set(levels) - set(free)) | set(fixed) | held
     out: dict[int, float] = {}
     for cut in cuts:
-        st, rows = _floors(cut, pm, law, z0, levels)
+        st, rows = _floors(cut, pm, law, z0, levels, pins)
         row: dict[str, _t.Any] = {"station": cut.station, "stretches": rows}
         rep["cuts"].append(row)
         if not any(r.get("kind") == STATION and "floor" in r for r in rows):

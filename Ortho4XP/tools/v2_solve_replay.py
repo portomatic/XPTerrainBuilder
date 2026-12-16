@@ -3332,6 +3332,18 @@ def replay(pkl: Path, resume: str, drop: list[str], json_out: Path | None,
                 print(f"[{icao}] walled apron (RULINGS 2026-12-09n): {rep2[_wa.REPORT_KEY]}")
             except ImportError:                   # a tree that predates it
                 pass
+            try:
+                # RULINGS 2026-12-16b: the build's station cut (``pipeline/build``)
+                from auto_patch_v2.constraints import station_cut as _sc
+                _fx, rep2[_sc.REPORT_KEY] = _sc.station_cut_levels(
+                    pm, law, cs2, lv1, (rep2.get("group_seat") or {}).get("seats") or (),
+                    rep2.get("stage2_fixed") or {}, rep2.get("stage2_free") or ())
+                if _fx:
+                    rep2["stage2_fixed"] = {**_fx, **(rep2.get("stage2_fixed") or {})}
+                if rep2[_sc.REPORT_KEY]["cuts"]:
+                    print(_sc.log_line(icao, rep2[_sc.REPORT_KEY]))
+            except ImportError:                   # a tree that predates it
+                pass
             if bands:
                 cs2 = _dc.replace(cs2, bands=(*cs2.bands, *bands))
             try:
