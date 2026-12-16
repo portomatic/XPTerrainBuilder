@@ -67,3 +67,40 @@ def test_a_remainder_enclosed_by_two_levels_is_no_root():
     b = np.nonzero(h[ii, jj] == -12.0)[0]
     lab, _ps = label_pieces(c, g, 0.0, [(-12.0, b), (-6.0, a)], KW)
     assert (lab[(jj >= 14) & (jj < 16) & (ii >= 8) & (ii < 12)] != ROOT).all()
+
+
+def test_a_floor_walled_off_from_its_level_is_the_levels_not_the_roots():
+    """A garage floor 1.8 m over its group's lower level (-11), ringed by
+    wall feet hanging past the level's storey (-15.4) and touching the root
+    only through them: the remainder joins the level it reads nearest,
+    never the root 9 m over it (lane llevelkatl)."""
+    h = np.full((30, 40), np.nan)
+    surf = np.ones_like(h, bool)
+    h[:, :8] = 0.0                               # the root (the terminal)
+    h[:, 8:12] = -11.0                           # the level (the curb road deck)
+    h[2:28, 14:38] = -15.4                       # the garage's wall feet
+    surf[2:28, 14:38] = False
+    h[4:26, 16:36] = -9.2                        # its floor
+    surf[4:26, 16:36] = True
+    h[2:28, 12:14] = -15.4                       # the walls touch the level ...
+    surf[2:28, 12:14] = False
+    h[0:2, 8:40] = -15.4                         # ... and the root's cells
+    surf[0:2, 8:40] = False
+    c, g, ii, jj = _cells(h, surf)
+    lv = np.nonzero(h[ii, jj] == -11.0)[0]
+    lab, ps = label_pieces(c, g, 0.0, [(-11.0, lv)], KW)
+    floor = (ii >= 4) & (ii < 26) & (jj >= 16) & (jj < 36)
+    assert (lab[floor] == 0).all()
+    assert (lab[jj < 8] == ROOT).all()
+
+
+def test_a_remainder_reading_at_the_root_stays_the_roots():
+    """A remainder 1 m under the root beside a level 11 m down joins the
+    root (the nearest), as before."""
+    h = np.zeros((12, 30))
+    h[:, 10:20] = -1.0
+    h[:, 20:] = -11.0
+    c, g, ii, jj = _cells(h)
+    lv = np.nonzero(jj >= 20)[0]
+    lab, _ps = label_pieces(c, g, 0.0, [(-11.0, lv)], KW)
+    assert (lab[(jj >= 10) & (jj < 20)] == ROOT).all()
