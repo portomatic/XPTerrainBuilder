@@ -123,6 +123,28 @@ def test_carve_levels_the_cut_and_never_an_airside_vertex():
     assert rep["o4gen_t"]["evidence"] == ["OSM road -1 highway=primary"]
 
 
+def test_a_held_lower_level_on_the_path_ends_the_cut_at_its_level():
+    """Spec lgav-cut-architecture 3.3 (lane lspan8): a path through a held
+    lower level reads it as a stretch at the level's height -- the floor
+    runs from the deck to the level on one grade, never back up to the
+    terrain between them, and ramps out past the level's far edge."""
+    from shapely.geometry import box
+
+    from auto_patch_v2.constraints.deck_carve import _profiles
+    from auto_patch_v2.law import Law
+    law = Law.load()
+    d = _deck()
+    lvl = [(box(90.0, -30.0, 150.0, 30.0), 166.0, "b1/p1", "datum", set())]
+    (p, _f, s, z, _b), = _profiles([d], {"o4gen_t": _Top()}, law, lvl)[0]
+    x = s - 200.0                                           # the path runs along x
+    assert np.allclose(z[(x >= 91.0) & (x <= 149.0)], 166.0, atol=0.01)   # the level
+    gap = z[(x > 15.0) & (x < 90.0)]
+    assert gap.max() <= 167.0 + 0.05                        # no crest to the level
+    assert z[x > 190.0].max() > 166.5                       # ramps out past it
+    lv = _profiles([d], {"o4gen_t": _Top()}, law, lvl)[1]["o4gen_t"]["paths"][0]["levels"]
+    assert lv[0]["ref"] == "b1/p1" and lv[0]["level"] == 166.0
+
+
 def test_a_path_follows_its_mapped_road_and_runs_straight_on_past_its_end():
     from auto_patch_v2.planar.deck_carve import _extended, _road_lines
     from shapely.geometry import LineString

@@ -182,9 +182,60 @@ def _floor_band(p, top, floor, law) -> tuple[float, float]:
     return floor_band(p, 0.5 * (top.z_st(0.0, 0.5) + top.z_st(1.0, 0.5)) - floor, law)
 
 
-def _profiles(decks, tops, law) -> tuple[list, dict]:
+def _held_levels(pm, law, values, fixed) -> list[tuple]:
+    """``(plan, level, ref, source, vertices)`` of every held LOWER LEVEL
+    (``planar/low_level``: ``registries.landings`` kind ``low_level``): the
+    level its rows hold, ``D + y_lo`` off its block's datum column where
+    stage 1 levelled it (``source`` "datum"), else the run-out's estimate
+    (``model.platform.fill_levels`` ``z_hi``).  A cut whose path runs
+    through it ends there as at a deck: the pad holds itself, the cut welds
+    to its edge (lane lspan8, spec lgav-cut-architecture 3.3)."""
+    from shapely.geometry import Polygon
+    from shapely.ops import unary_union
+
+    from ..model.platform import datum_vertices, fill_levels
+    if not getattr(getattr(pm, "registries", None), "landings", None):
+        return []
+    lands = fill_levels(pm, ("low_level",))
+    if not lands:
+        return []
+    dv, known = datum_vertices(pm, law, fills=True), {**values, **fixed}
+
+    def xy(cyc):
+        return [pm.vertices[v].xy for v in pm.ring_vertices(cyc)]
+    plans: dict[str, list] = {}
+    for f in pm.faces.values():
+        if str(f.ref) in lands and len(f.ring) >= 3:
+            plans.setdefault(str(f.ref), []).append(
+                Polygon(xy(f.ring), [xy(h) for h in f.holes]).buffer(0.0))
+    out = []
+    for ref, rec in lands.items():
+        dz = known.get(dv.get(rec["block"]))
+        z, src = (float(dz) + rec["y"], "datum") if dz is not None else (rec["z_hi"], "z_hi")
+        if plans.get(ref):
+            out.append((unary_union(plans[ref]), z, ref, src, rec["vertices"]))
+    return out
+
+
+def _level_runs(p, levels) -> list[tuple[float, float, float, str]]:
+    """``(s0, s1, level, ref)`` of the path ``p``'s run inside each held
+    lower level (:func:`_held_levels`)."""
+    from shapely.geometry import LineString
+    line, frame, out = LineString(p.coords), PathFrame(p.coords), []
+    for plan, z, ref, _src, _vs in levels:
+        x = line.intersection(plan)
+        pts = [q for g in getattr(x, "geoms", [x]) if not g.is_empty
+               for q in getattr(g, "coords", [])]
+        if len(pts) >= 2 and x.length >= 1.0:
+            s, _n = frame.project([q[0] for q in pts], [q[1] for q in pts])
+            out.append((float(s.min()), float(s.max()), float(z), ref))
+    return out
+
+
+def _profiles(decks, tops, law, levels=()) -> tuple[list, dict]:
     """Per path of every deck's cut: ``(path, frame, s, floor z)``, and the
-    per-deck report."""
+    per-deck report.  ``levels``: the held lower levels a path may end at
+    (:func:`_held_levels`)."""
     floors, srep = _deck_floors(decks, tops, law)
     out, rep = [], {}
     for d in decks:
@@ -202,6 +253,8 @@ def _profiles(decks, tops, law) -> tuple[list, dict]:
                 continue
             frame = PathFrame(p.coords)
             s, r = _path_stations(p)
+            lv = _level_runs(p, levels) if levels else []
+            st += [(a, b, z) for a, b, z, _r in lv]
             z = floor_profile(s, r, st, p.cap * _CAP_SHARE, p.rate)
             band = _floor_band(p, tops.get(d.object_id), floors.get(d.object_id), law)
             ra, rb = ramp_lengths(s, z, r, st)
@@ -216,6 +269,8 @@ def _profiles(decks, tops, law) -> tuple[list, dict]:
                                   "floor_band_m": [round(band[0], 2), round(band[1], 2)],
                                   "need_m": p.clearance_m,
                                   "stretches": stretches,
+                                  "levels": [{"ref": r_, "s": [round(a, 1), round(b, 1)],
+                                              "level": round(z_, 3)} for a, b, z_, r_ in lv],
                                   "ramp_m": [None if math.isinf(ra) else round(ra, 1),
                                              None if math.isinf(rb) else round(rb, 1)],
                                   "max_grade": round(float(g.max()) if len(g) else 0.0, 4)})
@@ -389,9 +444,12 @@ def carve_levels(pm, decks, tops: _t.Mapping[str, _t.Any], air: _t.AbstractSet[i
 
     from ..geom.walled_trench import deck_polygon
     from ..model.deck_bank import bank_past_m
-    profs, rep, floors = _profiles(decks, tops, law)
+    levels = _held_levels(pm, law, values, fixed)
+    profs, rep, floors = _profiles(decks, tops, law, levels)
     if not profs:
         return {}, rep
+    # a held level holds itself (its rows): the cut only welds to its edge
+    held = set().union(*(vs for *_x, vs in levels)) if levels else set()
     bank = deck_bank_slope(law)
     from shapely.geometry import Polygon
     own = prep(unary_union([unary_union([deck_polygon(d)] + [
@@ -401,7 +459,7 @@ def carve_levels(pm, decks, tops: _t.Mapping[str, _t.Any], air: _t.AbstractSet[i
     # a vertex farther off every path than its floor and the deepest bank
     # can reach is never the cut's
     reach = max(max(-b[0], b[1]) for _p, _f, _s, _z, b in profs) + 40.0
-    vids = [v for v in pm.vertices if v not in air and v not in fixed]
+    vids = [v for v in pm.vertices if v not in air and v not in fixed and v not in held]
     # a ROAD's own vertex near a path's floor takes the floor, never the
     # bank (lane lcross21, KJFK ``o4gen_e74205d8``: the ribbon of ``-41758``
     # flaring off ``-6514`` 1.5 m past the floor band stood 1.2 m over it,
@@ -526,4 +584,5 @@ def carve_levels(pm, decks, tops: _t.Mapping[str, _t.Any], air: _t.AbstractSet[i
     for r in rep.values():
         r["bank_slope"] = round(bank, 3)
     rep["_vertices"] = {"levelled": len(out), "abutment_raised": n_fill, "end_landing": n_land}
+    rep["_levels"] = {r: {"level": round(z, 3), "source": src} for _p, z, r, src, _v in levels}
     return out, rep
