@@ -194,10 +194,12 @@ def bore_roads(airport: Airport, law: Law, rail: bool = False) -> list[OsmWay]:
             and not is_tunnel_way(w.tags, tn.admitted_values) and not is_bridge(w)]
 
 
-def underpass_bores(airport: Airport, law: Law, cells, polys
+def underpass_bores(airport: Airport, law: Law, cells, polys, rail: bool = False
                     ) -> tuple[list[OsmWay], dict[int, LineString], list[str]]:
     """A BRIDGE STATES THE CROSSING (spec §34 (5); Fable 2026-09-13i,
-    RULINGS 2026-09-13i item 1 and 2026-09-13q item 3).
+    RULINGS 2026-09-13i item 1 and 2026-09-13q item 3).  ``rail`` bores
+    railways too (``bore_roads``): a GENERATED deck's covered ground
+    (``planar/deck_generated``; owner RULINGS 2026-12-16f, LGAV -379).
 
     An ``aeroway=*`` way tagged ``bridge=yes`` with ``layer >=
     [tunnel] underpass_min_layer`` is a taxiway ON A STRUCTURE: whatever
@@ -237,7 +239,7 @@ def underpass_bores(airport: Airport, law: Law, cells, polys
     # stops at — §34 (12) (3)'s own derivation, imported, never
     # re-spelled (the census-wrapper precedent).
     cut_roles = airside_cut_roles(law)
-    roads = bore_roads(airport, law)
+    roads = bore_roads(airport, law, rail)
     for w in decks:
         ln = LineString(w.points)
         half = carriageway_width_m(w.tags, law) / 2.0

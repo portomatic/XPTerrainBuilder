@@ -122,7 +122,7 @@ def _covered_roads(airport, law, classification) -> list[_Road]:
     tn = law.tables.structures.tunnel
     cells, _gap, polys = standing_cover(classification)
     out: list[_Road] = []
-    ways, parents, _notes = underpass_bores(airport, law, cells, polys)
+    ways, parents, _notes = underpass_bores(airport, law, cells, polys, rail=True)
     # #2181: a piece read from two tiles' extracts is one road
     for w in distinct_ways(ways):
         ln = LineString(w.points)
