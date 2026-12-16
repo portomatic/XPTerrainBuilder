@@ -6,11 +6,15 @@ apt.dat cut returns (``apt_edit``).  Headless: ``tmp_path``, a fake X-Plane
 install and a hand-written DSF dump."""
 from __future__ import annotations
 
+import io
+
+import numpy as np
 import pytest
 from auto_patch_v2.airport import apt_edit, deck_author_art, deck_pavement
 from auto_patch_v2.airport import generated_pack as gen
 from auto_patch_v2.airport.apt_dat import parse_airport_block
 from auto_patch_v2.law.tables import load_default
+from PIL import Image
 from shapely.geometry import box
 from test_deck_bridge_2132 import _check_obj8, _install  # noqa: E402  (sibling twins)
 from test_generated_2123 import REGION, _apt, _pub  # noqa: E402
@@ -74,8 +78,9 @@ def _pack(tmp_path, pages: str):
     (pack / "pols" / "edge.lin").write_text(
         "A\n850\nLINE_PAINT\nTEXTURE edge.png\nTEX_WIDTH 256\nSCALE 8 4\n"
         "S_OFFSET 0 10 20 30\n", encoding="utf-8", newline="\n")
-    for f in ("dirt.dds", "base.dds", "edge.dds"):
-        (pack / "pols" / f).write_bytes(b"DDS ")
+    for f, rgba in (("dirt.png", (255, 0, 0, 128)), ("base.png", (0, 0, 255, 255)),
+                    ("edge.png", (0, 255, 0, 255))):
+        Image.new("RGBA", (256, 64), rgba).save(pack / "pols" / f)
     dsf = pack / "Earth nav data" / "+50+010" / "+59+017.dsf"
     dsf.parent.mkdir(parents=True)
     dsf.write_bytes(b"XPLNEDSF")
@@ -144,33 +149,35 @@ def _recipe(tmp_path, dump: str):
                       read_dump=read_dump)
 
 
-def test_recipe_draws_the_authors_film_and_line_and_nothing_else(tmp_path):
+def _top_png(rec) -> np.ndarray:
+    png = rec["files"][f"{gen.GENERATED_DIR}/deck_t_top.png"]
+    return np.asarray(Image.open(io.BytesIO(png)).convert("RGB")).astype(int)
+
+
+def test_recipe_bakes_the_authors_film_and_line_and_nothing_else(tmp_path):
+    """#2442: the author's page and line are baked into the deck's top
+    (one texture), never films of their own nor links."""
     rec = _recipe(tmp_path, DUMP)
     objs = {k: v.decode("ascii") for k, v in rec["files"].items() if k.endswith(".obj")}
     d = gen.GENERATED_DIR
-    assert sorted(objs) == [f"{d}/deck_t.obj", f"{d}/deck_t_film0.obj",
-                            f"{d}/deck_t_lines0.obj", f"{d}/deck_t_paint.obj"]
-    film = objs[f"{d}/deck_t_film0.obj"]
-    assert "TEXTURE xp_dirt.dds" in film and "ATTR_hard_deck" not in film
-    vts = [tuple(map(float, r.split()[1:9])) for r in film.splitlines() if r.startswith("VT")]
-    xs, us = [v[0] for v in vts], [v[6] for v in vts]
-    # tiled at the page's SCALE (10 m across)
-    assert (max(us) - min(us)) == pytest.approx((max(xs) - min(xs)) / 10.0, rel=1e-3)
-    assert "TEXTURE xp_edge.dds" in objs[f"{d}/deck_t_lines0.obj"]
+    assert sorted(objs) == [f"{d}/deck_t.obj", f"{d}/deck_t_body.obj"]
     for text in objs.values():
         _check_obj8(text)
-    assert f"{d}/xp_dirt.dds" in rec["links"] and f"{d}/xp_base.dds" not in rec["links"]
-    assert any("author film(s) ['dirt.dds']" in n for n in rec["notes"])
-    # the films under the paint
-    assert "ATTR_layer_group objects 1" in film
-    assert "ATTR_layer_group objects 2" in objs[f"{d}/deck_t_paint.obj"]
+    assert not any("dirt" in k or "edge" in k for k in rec["links"])
+    assert any("author film(s) ['dirt.png']" in n for n in rec["notes"])
+    img = _top_png(rec)
+    red = (img[..., 0] > 150) & (img[..., 1] < 120)          # the dirt over the slab
+    green = (img[..., 1] > 200) & (img[..., 0] < 60)         # the author's edge line
+    assert red.mean() > 0.5 and 0 < green.mean() < 0.1
 
 
 def test_films_follow_the_layer_groups(tmp_path):
     both = "\n".join([*HEAD, *_poly(0, 17.003, 59.001, 17.007, 59.009),
                       *_poly(1, 17.003, 59.001, 17.007, 59.009), ""])
     rec = _recipe(tmp_path, both)
-    d = gen.GENERATED_DIR
-    # the base (taxiways) under the dirt (markings +1), though the DSF lists the dirt first
-    assert "TEXTURE xp_base.dds" in rec["files"][f"{d}/deck_t_film0.obj"].decode()
-    assert "TEXTURE xp_dirt.dds" in rec["files"][f"{d}/deck_t_film1.obj"].decode()
+    # the base (taxiways, opaque blue) under the dirt (markings +1, half red),
+    # though the DSF lists the dirt first: red over blue, never blue alone
+    img = _top_png(rec)
+    h, w = img.shape[:2]
+    r, _g, b = img[h // 2, w // 2]
+    assert r > 100 and b > 100

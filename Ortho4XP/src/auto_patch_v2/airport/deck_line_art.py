@@ -15,10 +15,10 @@ wear and the black ``_b`` border are X-Plane's, never re-drawn.
 
 The pages are found by the folder of :data:`[deck_gen] line_lib`
 (the first line page), each ``<n>_*.lin`` there re-resolved through the
-library (an override in the user's install wins); a page on another
-texture than the first is left out (one texture per object).  An install
-that resolves none leaves the deck on the generated atlas
-(``deck_paint``).  Nothing here names an airport.
+library (an override in the user's install wins) -- whatever texture it
+is on: the deck's top is baked into one image (``deck_bake``, #2442), so
+a page on another texture than the first is drawn too.  An install that
+resolves none leaves the deck on the generated paint (``deck_paint``).  Nothing here names an airport.
 
 Build-time impact: a directory listing and a few small text reads per
 object-stage write.
@@ -38,7 +38,8 @@ class LinePage(_t.NamedTuple):
     (``normal`` ``""`` for none), ``tex_width`` pixels across, ``scale_m``
     ``(across, along)`` metres, ``layers`` the ``(left, centre, right)``
     pixels of each ``S_OFFSET`` in layer order, and the page's material
-    rows ``decal_lib`` (verbatim) and ``weather_transparent``."""
+    rows ``decal_lib`` (verbatim) and ``weather_transparent``;
+    ``mirror`` its ``MIRROR`` row (every other repeat along is flipped)."""
 
     texture: str
     normal: str
@@ -47,6 +48,7 @@ class LinePage(_t.NamedTuple):
     layers: tuple[tuple[float, float, float], ...]
     decal_lib: str = ""
     weather_transparent: bool = False
+    mirror: bool = False
 
     def span_m(self, layer: tuple[float, float, float]) -> tuple[float, float]:
         """``(left, right)`` metres of a layer's stripe from the line."""
@@ -86,13 +88,14 @@ def read_page(path: str) -> "LinePage | None":
     dcl = first.get("DECAL_LIB")
     return LinePage(texture, normal or "", width, (across, along),
                     tuple(lay for _k, lay in sorted(layers, key=lambda t: t[0])),
-                    dcl[1] if dcl and len(dcl) >= 2 else "", "WEATHER_TRANSPARENT" in first)
+                    dcl[1] if dcl and len(dcl) >= 2 else "", "WEATHER_TRANSPARENT" in first,
+                    "MIRROR" in first)
 
 
 def line_pages(line_lib: str, xplane_root: "str | None", resolve: "Resolver | None"
                ) -> dict[int, LinePage]:
-    """``{apt.dat line type: LinePage}`` of the install's line pages on
-    one texture (module doc); ``{}`` when nothing resolves."""
+    """``{apt.dat line type: LinePage}`` of the install's line pages
+    (module doc); ``{}`` when nothing resolves."""
     if not line_lib or not xplane_root or resolve is None:
         return {}
     try:
@@ -118,8 +121,5 @@ def line_pages(line_lib: str, xplane_root: "str | None", resolve: "Resolver | No
         page = read_page(path)
         if page is not None:
             out[int(head)] = page
-    if not out:
-        return {}
-    tex = out[min(out)].texture
-    return {k: p for k, p in out.items() if p.texture == tex}
+    return out
 

@@ -26,7 +26,7 @@ import numpy as np
 from PIL import Image
 
 __all__ = ["SIZE", "CONCRETE_UV", "FASCIA_UV", "YELLOW_UV", "WHITE_UV", "BLACK_UV",
-           "uv_centre", "deck_texture_png"]
+           "PAINT_RGB", "deck_texture_png"]
 
 SIZE = 256
 
@@ -49,10 +49,8 @@ _WHITE = (216, 217, 216)
 _BLACK = (38, 38, 38)
 
 
-def uv_centre(region: tuple[float, float, float, float]) -> tuple[float, float]:
-    """The UV point at a region's centre (where a flat-paint quad samples)."""
-    u0, v0, u1, v1 = region
-    return ((u0 + u1) / 2.0, (v0 + v1) / 2.0)
+#: the paint colours by name (``deck_paint``: the fallback stripes)
+PAINT_RGB = {"yellow": _YELLOW, "white": _WHITE, "black": _BLACK}
 
 
 def _px(region: tuple[float, float, float, float]) -> tuple[int, int, int, int]:
