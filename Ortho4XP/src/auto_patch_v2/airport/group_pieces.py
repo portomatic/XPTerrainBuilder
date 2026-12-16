@@ -26,9 +26,15 @@ order:
    a platform or a slab standing in the level's storey, a skirt hanging
    under it.  An unaccepted level a storey or less over an accepted one is
    no level; the pad runs under it.
-4. REMAINDER: a cell with no label joins the root when it touches root
-   cells through unlabelled cells; else the piece it shares the longest
-   edge with.
+4. REMAINDER: the unlabelled cells, 4-connected, join the neighbouring
+   piece (the root among them) whose level their read stands nearest --
+   the median of their floored cells, else of all of them; a sheet's level
+   is the span between its two -- the root on a tie or with no neighbour.
+   A garage floor 1.8 m over its group's lower level, cut off from it by
+   wall feet hanging past the level's storey, is that level's, never the
+   root's 9 m over it (KATL lane llevelkatl: the root won every remainder
+   it touched and stood such a floor -- and the descending roadway beside
+   it -- on the root pad, roads stepping 10 m at its edges).
 
 A piece's ``y`` is the ground its pad stands at (``classify/level_pieces
 .level_ground``: the level's floor less its lift within a storey): the
@@ -190,17 +196,42 @@ def label_pieces(c: _t.Any, g: _t.Any, root: float,
     rest = lab == _NONE                                        # 4. REMAINDER
     if rest.any():
         comp = _components(rest, a, b)
+        surf = np.asarray(c.surf, bool)
         for q in np.unique(comp[comp >= 0]):
             inside = comp == q
             nb = np.concatenate([lab[b[inside[a] & ~inside[b]]], lab[a[inside[b] & ~inside[a]]]])
-            nb = nb[nb != _NONE]
-            to = ROOT if not len(nb) or (nb == ROOT).any() else int(np.bincount(nb).argmax())
             cells = np.nonzero(inside)[0]
+            to = _nearest(h, surf, cells, np.unique(nb[nb != _NONE]), lvl, pieces)
             lab[cells] = to
             if to != ROOT:
                 kind, up, lo, had = pieces[to]
                 pieces[to] = (kind, up, lo, np.concatenate([had, cells]))
     return lab, pieces
+
+
+def _nearest(h: np.ndarray, surf: np.ndarray, cells: np.ndarray, nb: np.ndarray,
+             lvl: _t.Sequence[float], pieces: _t.Sequence[tuple]) -> int:
+    """Rule 4 (module doc): of the labels ``nb`` beside the remainder
+    ``cells``, the one whose level (``lvl[0]`` the root's, ``lvl[k + 1]``
+    level ``k``'s; a sheet's the span between its two) stands nearest their
+    read; ``ROOT`` on a tie or with none."""
+    if not len(nb):
+        return ROOT
+    own = h[cells][surf[cells]]
+    own = own[np.isfinite(own)]
+    if not len(own):
+        own = h[cells][np.isfinite(h[cells])]
+    if not len(own):
+        return ROOT if (nb == ROOT).any() else int(nb[0])
+    y = float(np.median(own))
+
+    def gap(k: int) -> float:
+        if k == ROOT:
+            return abs(y - lvl[0])
+        _kind, up, lo, _c = pieces[k]
+        a, b = sorted((lvl[up + 1], lvl[lo + 1]))
+        return max(a - y, 0.0, y - b)
+    return int(min(nb.tolist(), key=lambda k: (gap(k), k != ROOT, k)))
 
 
 def level_ground(y: float, lift: float, storey: float) -> float:

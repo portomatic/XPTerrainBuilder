@@ -248,6 +248,24 @@ def test_a_pad_meeting_a_kept_landing_or_a_foreign_held_pad_is_a_riser():
     assert set(out) == {6, 7, 8} and back == {}
 
 
+def test_a_riser_strip_under_a_held_column_holds_no_level(monkeypatch):
+    """A held block's datum column shared with a lower level's riser strip
+    (a bank) holds the block's own face only: the strip spans down to the
+    level, whose pad is then pinned, never left as a riser (KATL
+    ``building131/p1`` beside ``building39``)."""
+    from auto_patch_v2.model import platform
+    pm = _PM({1: ("building", [1, 2, 3]), 2: ("building", [3, 4, 5]),
+              3: ("building", [5, 6, 7])})
+    pm.faces[1].ref, pm.faces[2].ref, pm.faces[3].ref = "b39", "b131/p1#strip", "b131/p1"
+    monkeypatch.setattr(platform, "datum_vertices", lambda _pm, _law: {"b39": 3})
+    held = gs._held(pm, Law.load(), {3: 301.0})
+    assert held == {1: 301.0}
+    held_v = {v for f in held for v in pm.faces[f].ring}
+    seat = gs.GroupSeat(6, 301.0, "airside", (), ((3, "b131/p1", -11.0),))
+    out, _r, _d, back = gs._pins(pm, [seat], set(), set(), {}, held_v=held_v)
+    assert set(out) == {5, 6, 7} and back == {}
+
+
 def test_published_carries_every_seat_and_its_parts():
     recs = gs.published([{"gid": 1, "z0": 5.0, "source": "held", "pids": [11, 10]}])
     assert recs == ({"gid": 1, "z0": 5.0, "source": "held", "pids": [10, 11]},)
