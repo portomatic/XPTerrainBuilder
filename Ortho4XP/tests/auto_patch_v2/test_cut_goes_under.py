@@ -97,6 +97,17 @@ def test_pads_read_off_a_hidden_placement_leave():
     # a pack bridge's part kept drawn elsewhere is no building ground either
     out, notes = hidden_cells_off(cl, (_deck(kept_plans=(far,)),))
     assert [c.ref for c in out.cells] == ["building1", "w", "r"] and notes
+    # a level piece, or a pad of a group whose rows hold no hidden
+    # placement, is drawn ground under a hidden hull (MEASURED LGAV station)
+    def pad(ref, **ev):
+        return types.SimpleNamespace(role="building", ref=ref, ring=sq, holes=(), evidence=ev)
+    rec = [types.SimpleNamespace(gid=3, rows=("dsf:obj514",)),
+           types.SimpleNamespace(gid=4, rows=("dsf:obj617",))]
+    cl2 = _Cl(cells=(pad("lvl", group_level_y=-7.29), pad("drawn", group=3),
+                     pad("faked", group=4), pad("loose")))
+    d = _deck(hidden_plans=(sq,), hides=(("dsf:obj617", "Trench_07.obj", (0.0, 0.0)),))
+    out, _n = hidden_cells_off(cl2, (d,), types.SimpleNamespace(group_records=rec))
+    assert [c.ref for c in out.cells] == ["lvl", "drawn"]
 
 
 def test_the_deck_has_straight_sides_and_a_steeper_bank():

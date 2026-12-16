@@ -336,7 +336,7 @@ def _drawn_group_cell(c, hidden_ids: set, rows_of: dict) -> bool:
     hulls of the faked cuts and reach over drawn buildings (MEASURED LGAV:
     Trench_06's 630,004 m2 hull over the station's level pieces)."""
     from ..classify.pad_stamp import LEVEL_KEY, STAMP_KEY
-    ev = c.evidence or {}
+    ev = getattr(c, "evidence", None) or {}
     if LEVEL_KEY in ev:
         return True
     rows = rows_of.get(ev.get(STAMP_KEY))
