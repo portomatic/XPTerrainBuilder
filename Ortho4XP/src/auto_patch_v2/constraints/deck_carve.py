@@ -186,7 +186,8 @@ def _profiles(decks, tops, law, holds=None) -> tuple[list, dict]:
     """Per path of every deck's cut: ``(path, frame, s, floor z)``, and the
     per-deck report.  ``holds(path, frame)``: more ``(s0, s1, level)``
     stretches the floor is held level at (a sunken level piece the path
-    runs onto, ``constraints/span_carve``)."""
+    runs onto, ``constraints/span_carve``); a deck's floor on the path
+    stands within the cap's reach of each."""
     floors, srep = _deck_floors(decks, tops, law)
     out, rep = [], {}
     for d in decks:
@@ -204,7 +205,12 @@ def _profiles(decks, tops, law, holds=None) -> tuple[list, dict]:
                 continue
             frame = PathFrame(p.coords)
             if holds is not None:
-                st += list(holds(p, frame))
+                # a held level the floor must reach within its cap: the
+                # floor under the deck stands no higher than that reach
+                hs = list(holds(p, frame))
+                cd = p.cap * _CAP_SHARE
+                st = [(a, b, min([f] + [h + cd * max(0.0, c - b, a - e) for c, e, h in hs]))
+                      for a, b, f in st] + hs
             s, r = _path_stations(p)
             z = floor_profile(s, r, st, p.cap * _CAP_SHARE, p.rate)
             band = _floor_band(p, tops.get(d.object_id), floors.get(d.object_id), law)
@@ -382,13 +388,13 @@ def _road_flat(ends, xy, landing: float, side: float = _SNAP_M) -> "float | None
 
 def carve_levels(pm, decks, tops: _t.Mapping[str, _t.Any], air: _t.AbstractSet[int],
                  values: _t.Mapping[int, float], fixed: _t.Mapping[int, float], law,
-                 roads: _t.Sequence[_t.Mapping] = (), ends: bool = True,
+                 roads: _t.Sequence[_t.Mapping] = (), landings: bool = True,
                  holds: "_t.Callable | None" = None) -> tuple[dict[int, float], dict]:
     """``({vertex: level}, report)``: the cut's stage-2 constants (module
     doc).  ``tops``: each generated deck's top (``geom/coons_patch``);
     ``air``: the airside vertices; ``values``: their stage-2 levels (and
     the join's); ``fixed``: the vertices already fixed (never re-levelled).
-    ``ends=False`` (a pack road deck's span, owner RULINGS 2026-12-16a):
+    ``landings=False`` (a pack road deck's span, owner RULINGS 2026-12-16a):
     its ends are the group's own -- no end landing and no abutment rule
     under the ring; the floor, its banks and its ramps alone.  ``holds``:
     :func:`_profiles`'."""
@@ -461,7 +467,7 @@ def carve_levels(pm, decks, tops: _t.Mapping[str, _t.Any], air: _t.AbstractSet[i
                                            if getattr(d, "carve", None) is not None})
     kerb = _kerb(pm, air, {**values, **fixed})
     rings = [(prep(deck_polygon(d)), tops[d.object_id], floors[d.object_id]) for d in decks
-             if ends and d.object_id in floors and tops.get(d.object_id) is not None]
+             if landings and d.object_id in floors and tops.get(d.object_id) is not None]
     out: dict[int, float] = {}
     n_fill = n_land = 0
     landing = float(law.tables.structures.deck_gen.end_landing_m)

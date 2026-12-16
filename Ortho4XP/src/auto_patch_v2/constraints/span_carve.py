@@ -14,7 +14,7 @@ underside it reads under a generated deck: ONE cut along the senior
 covered road or rail, floor ``min(survey, underside - design clearance)``,
 ramping back at the way's grade cap (rail 1.25 %) on vertical curves.
 
-Its ends are the group's (``ends=False``): no end landing, no abutment
+Its ends are the group's (``landings=False``): no end landing, no abutment
 rule under the ring -- the pad already stops at the span's footprint
 (15e (2)) and nothing here re-seats (15e (3)).  A vertex pinned (a pad
 seated at its group's level) or on a pad is never levelled.  A SUNKEN
@@ -141,7 +141,7 @@ def span_carve_rewrite(pm, law, airport: _t.Any, cs: _t.Any, levels: _t.Mapping[
     # never levelled: a pad's vertex, a pinned one, a constant already (the
     # values stand for the airside cone only, ``carve_levels``' kerb)
     held = {**{v: 0.0 for v in on_pad if v not in air}, **pinned, **fixed}
-    cut, rep["carve"] = carve_levels(pm, kept, tops, air, levels, held, law, ends=False,
+    cut, rep["carve"] = carve_levels(pm, kept, tops, air, levels, held, law, landings=False,
                                      holds=_holds(_pads(pm, law, pinned)))
     if cut:
         flats = tuple(f2 for f2 in (_dc.replace(f, group=tuple(v for v in f.group
