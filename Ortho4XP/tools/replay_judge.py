@@ -107,16 +107,20 @@ def without_clocks(airport: _t.Any) -> _t.Any:
 
 
 def judge_cache(icao: str, airport: _t.Any, law: _t.Any, root: "str | Path",
-                objects: _t.Any, report: _t.Any) -> _t.Any:
+                objects: _t.Any, report: _t.Any, pack: "str | None" = None) -> _t.Any:
     """The judge's ``FrontCache`` (``pipeline/front_cache``, the ONE
     writer): classify and the planar maps keyed on their code and inputs
     exactly as the build keys them, written to ``root`` (the judge's own
     folder, never the pack's mod cache), so a repeat judge on unchanged
-    code serves them."""
+    code serves them.  ``pack``: the reading's name as the prelude record
+    kept it (:func:`prelude_save`), never re-taken off a revived reading."""
     from auto_patch_v2.pipeline import front_cache as _front
     Path(root).mkdir(parents=True, exist_ok=True)
-    return _front.FrontCache(icao, airport, law, enabled=True, mod_cache_root=str(root),
-                             pack=(objects, report), write=True)
+    fc = _front.FrontCache(icao, airport, law, enabled=True, mod_cache_root=str(root),
+                           pack=(objects, report), write=True)
+    if pack is not None and fc.pack is not None:
+        fc.pack = pack
+    return fc
 
 
 def seat_table(seats: _t.Iterable[_t.Mapping[str, _t.Any]]) -> list[dict]:
@@ -508,7 +512,11 @@ def prelude_save(root: "str | Path", pkl: "str | Path", extra: _t.Mapping[str, _
     path.parent.mkdir(parents=True, exist_ok=True)
     for old in path.parent.glob(f"{_PRELUDE}{Path(pkl).stem}_*.pkl"):
         old.unlink(missing_ok=True)
-    keep = {**value, "cl": None, "pm": None, "stage": None, "law": None}
+    from auto_patch_v2.pipeline.front_cache import pack_name
+    keep = {**value, "cl": None, "pm": None, "stage": None, "law": None,
+            # named HERE, off the reading as read: a revived one pickles
+            # apart and the classify record would miss (KATL, #2440)
+            "pack_name": pack_name((value.get("objs"), value.get("orep")), value["airport"])}
     tmp = path.with_suffix(".tmp")
     with tmp.open("wb") as fh:
         pickle.dump({"value": keep, "lines": list(lines), "stamps": _stamps(value["airport"]),

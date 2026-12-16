@@ -2769,7 +2769,8 @@ def replay_problem(pkl: Path, resume: str, drop: list[str],
             # the outline groups' clock is no input (a capture's partition is
             # named by its value, #2440)
             airport = _without_clocks(airport)
-            _fc = _judge_cache(icao, airport, law, judge_cache, _objs, _orep)
+            _fc = _judge_cache(icao, airport, law, judge_cache, _objs, _orep,
+                               pack=_pre.get("pack_name"))
             airport = _fc.airport(airport)
             _fc.window(True)
             _fc_in = _fc.common_inputs(_crules, _ocache)
