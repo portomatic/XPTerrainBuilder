@@ -1056,9 +1056,6 @@ def _build(icao: str, inputs: Inputs, out_dir: str | Path, config: Config | None
             _late_report["car_lot_terraces"] = _cl_rep["follow"]["terraces"]
     # OWNER RULINGS 2026-09-27a (10): THE RIBBON YIELDS (``emit_stage``)
     pm = with_join_yield(icao, pm, law, airport, sol, _pin_yield, out)
-    from ..constraints.authored_ground import yield_line
-    if (_ag_line := yield_line(_pin_yield, pm, airport)):
-        _say(f"[{icao}] {_ag_line}", out)
     # OWNER RULINGS 2026-10-26b: THE TILE SEAM OUTRANKS A CIFP THRESHOLD
     pm = with_threshold_yield(icao, pm, law, airport, sol, _pin_yield, out)
     # deck redesign §5 (b): a taxi deck's level is the one the airside solved
