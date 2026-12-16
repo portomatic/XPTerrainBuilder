@@ -4,8 +4,6 @@ the pavement it carries, runway markings included where they cross it).
 Headless: ``tmp_path``, a synthetic atlas and a synthetic runway."""
 from __future__ import annotations
 
-
-
 import numpy as np
 import pytest
 from auto_patch_v2.airport import deck_objects as objs

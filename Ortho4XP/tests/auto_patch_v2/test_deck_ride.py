@@ -74,9 +74,10 @@ def test_a_placement_on_a_generated_deck_rides_it_and_one_beside_does_not(tmp_pa
     assert all(17.004 <= float(r[2]) <= 17.006 for r in kerbs)
     assert all(abs(float(r[5]) - 90.0) < 0.5 for r in kerbs)
     assert all(abs(float(r[4]) - 0.1 - _top(59.004)) < 0.005 for r in kerbs)
-    # the generated deck itself is placed after the riders and never rides
+    # the generated deck itself (its baked top and its body, #2442) is placed
+    # after the riders and never rides
     deck = [r for r in rows if r[0] == "OBJECT_MSL" and float(r[4]) == 31.0]
-    assert len(deck) == 1
+    assert len(deck) == 2 and len({tuple(r[2:]) for r in deck}) == 1
 
 
 def test_a_recorded_recipe_keeps_the_deck_tops(tmp_path):

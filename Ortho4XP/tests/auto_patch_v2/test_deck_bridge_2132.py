@@ -236,7 +236,8 @@ def test_recipe_bakes_the_carried_surface_and_line_art_into_one_top(tmp_path):
     objs = {k: v.decode("ascii") for k, v in rec["files"].items() if k.endswith(".obj")}
     assert sorted(objs) == [f"{gen.GENERATED_DIR}/deck_t.obj",
                             f"{gen.GENERATED_DIR}/deck_t_body.obj"]
-    top, body = objs[f"{gen.GENERATED_DIR}/deck_t.obj"], objs[f"{gen.GENERATED_DIR}/deck_t_body.obj"]
+    top = objs[f"{gen.GENERATED_DIR}/deck_t.obj"]
+    body = objs[f"{gen.GENERATED_DIR}/deck_t_body.obj"]
     assert "TEXTURE deck_t_top.png" in top and "ATTR_hard_deck asphalt" in top
     assert "LIGHT_NAMED taxi_g " in top and "ATTR_LOD 0 1200" in top
     assert "TEXTURE xp_a_ALB.dds" in body and "WEATHER xp_a_wm.png" in body

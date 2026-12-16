@@ -30,6 +30,7 @@ from shapely.geometry import LineString, Polygon
 
 from . import deck_bake as _bake
 from . import deck_paint as _paint
+from .deck_line_art import LinePage
 from .deck_line_phase import phase
 from .deck_obj8 import DeckStrip, decal_tris, strip_tris
 
@@ -52,7 +53,7 @@ class LinePiece(_t.NamedTuple):
     length_m: float = 0.0
     before_m: "float | None" = None
     bound_out: bool = False
-    page: _t.Any = None
+    page: LinePage | None = None
 
 
 def _phased(p: LinePiece, scale_m: float, mirror: bool) -> tuple[float, float]:
@@ -61,7 +62,7 @@ def _phased(p: LinePiece, scale_m: float, mirror: bool) -> tuple[float, float]:
     return t0 + p.s0 / sc, sc
 
 
-def _art_strips(p: LinePiece, page) -> list[tuple[int, str, DeckStrip]]:
+def _art_strips(p: LinePiece, page: LinePage) -> list[tuple[int, str, DeckStrip]]:
     """``(layer, texture, strip)`` of each layer of ``page`` along ``p``."""
     v0, sc = _phased(p, page.scale_m[1], page.mirror)
     out = []
@@ -116,7 +117,8 @@ def _slab(cv: _bake.Canvas, slab, origin_x: float, tex: _bake.Textures, box) -> 
 
 def bake_top(R: Polygon, *, slab, origin_x: float, films: _t.Sequence = (),
              lines: _t.Sequence[LinePiece] = (), joints: _t.Sequence = (), joint_m: float = 0.08,
-             line_pages: "dict | None" = None, marks: _t.Sequence = (), mark_atlas=None,
+             line_pages: "dict[int, LinePage] | None" = None, marks: _t.Sequence = (),
+             mark_atlas=None,
              tex: "_bake.Textures | None" = None) -> tuple[_bake.Canvas, dict]:
     """The deck top ``R`` (deck frame) baked (module doc): ``slab`` its
     ``PageArt`` (``None``: the atlas), ``origin_x`` the slab's ``u = 0``,
@@ -157,8 +159,8 @@ def bake_top(R: Polygon, *, slab, origin_x: float, films: _t.Sequence = (),
             strips += _art_strips(p, page)
         elif not pages and _paint.stripes_of(p.line_type):
             strips += _stripe_strips(p, tex)
-        elif p.line_type:
-            stats["unpainted"] += 1
+        else:
+            stats["unpainted"] += 1 if p.line_type else 0
             continue
         stats["lines"] += 1
     for _k, key, st in sorted(strips, key=lambda t: t[0]):       # borders under colours

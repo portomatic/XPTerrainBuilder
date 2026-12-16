@@ -70,7 +70,6 @@ import numpy as np
 import shapely
 from scipy import ndimage as _ndimage
 from shapely.geometry import LineString, Polygon
-from shapely.ops import unary_union
 
 from ..geom.place_matrix import place
 from ..model.frame import XY, rotated_rectangle

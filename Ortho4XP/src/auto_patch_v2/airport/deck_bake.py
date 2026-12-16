@@ -93,22 +93,30 @@ def resolution(texel_m: "float | None", extent_m: float) -> float:
     return max(r, extent_m / (MAX_PX - 2))
 
 
-def _sample(px: np.ndarray, u, v) -> np.ndarray:
-    """Bilinear RGBA (0-1 floats) of ``px`` at OBJ8 ``(u, v)`` (``v`` up
-    from the image's bottom row), the texture repeating both ways."""
+def _sample(px: np.ndarray, u, v, nearest: bool = False) -> np.ndarray:
+    """Bilinear (``nearest``: nearest-texel) RGBA, 0-1 floats, of ``px``
+    at OBJ8 ``(u, v)`` (``v`` up from the image's bottom row), the texture
+    repeating both ways."""
     h, w = px.shape[:2]
     fx = np.asarray(u, float) * w - 0.5
     fy = (1.0 - np.asarray(v, float)) * h - 0.5
+    if nearest:
+        k = np.float32(1.0 / 255.0) if px.dtype == np.uint8 else np.float32(1.0)
+        return px[np.rint(fy).astype(np.int64) % h,
+                  np.rint(fx).astype(np.int64) % w].astype(np.float32) * k
     x0, y0 = np.floor(fx), np.floor(fy)
     ax = (fx - x0)[..., None].astype(np.float32)
     ay = (fy - y0)[..., None].astype(np.float32)
     x0 = x0.astype(np.int64) % w
     y0 = y0.astype(np.int64) % h
     x1, y1 = (x0 + 1) % w, (y0 + 1) % h
-    p = px.astype(np.float32) / 255.0 if px.dtype == np.uint8 else px
-    top = p[y0, x0] * (1 - ax) + p[y0, x1] * ax
-    bot = p[y1, x0] * (1 - ax) + p[y1, x1] * ax
-    return top * (1 - ay) + bot * ay
+    k = np.float32(1.0 / 255.0) if px.dtype == np.uint8 else np.float32(1.0)
+
+    def at(yy, xx):                      # only the texels read are converted
+        return px[yy, xx].astype(np.float32)
+    top = at(y0, x0) * (1 - ax) + at(y0, x1) * ax
+    bot = at(y1, x0) * (1 - ax) + at(y1, x1) * ax
+    return (top * (1 - ay) + bot * ay) * k
 
 
 class Canvas:
@@ -143,13 +151,14 @@ class Canvas:
 
     def tile(self, px: "np.ndarray | None", u_of: _t.Callable, v_of: _t.Callable) -> bool:
         """Lay ``px`` over the whole image, ``u_of(X, Z)`` / ``v_of(X, Z)``
-        (vectorised) its texture coordinates; ``False`` (counted) when the
-        texture did not decode."""
+        (vectorised) its texture coordinates, nearest texel (a page's texel
+        is about the canvas's pixel, :func:`resolution`); ``False``
+        (counted) when the texture did not decode."""
         if px is None:
             self.skipped += 1
             return False
         X, Z = self.centres()
-        self._over(slice(None), slice(None), _sample(px, u_of(X, Z), v_of(X, Z)))
+        self._over(slice(None), slice(None), _sample(px, u_of(X, Z), v_of(X, Z), True))
         return True
 
     def mesh(self, px: "np.ndarray | None", tris: _t.Sequence) -> bool:

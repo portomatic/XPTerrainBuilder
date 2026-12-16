@@ -18,7 +18,8 @@ The pages are found by the folder of :data:`[deck_gen] line_lib`
 library (an override in the user's install wins) -- whatever texture it
 is on: the deck's top is baked into one image (``deck_bake``, #2442), so
 a page on another texture than the first is drawn too.  An install that
-resolves none leaves the deck on the generated paint (``deck_paint``).  Nothing here names an airport.
+resolves none leaves the deck on the generated paint (``deck_paint``).
+Nothing here names an airport.
 
 Build-time impact: a directory listing and a few small text reads per
 object-stage write.
