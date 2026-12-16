@@ -421,7 +421,7 @@ def _tilt(law, ends, roles: CellRoles, at, cap_role: str) -> float:
 
 
 def _blocked(piece: Polygon, taken, blocked, axes=(), packs=(), law=None,
-             why_of=lambda _i: "", roads=()) -> str:
+             why_of=lambda _i: "", roads=(), spans=frozenset()) -> str:
     from .deck_bridge import deck_polygon
     from .deck_pack_cover import pack_refusal
     for db in taken:
@@ -434,7 +434,7 @@ def _blocked(piece: Polygon, taken, blocked, axes=(), packs=(), law=None,
         except Exception:                      # an invalid pack outline
             continue
     return pack_refusal(piece, axes, packs, law, why_of, roads,
-                        _approach_run_m(law)) if packs else ""
+                        _approach_run_m(law), spans) if packs else ""
 
 
 def _approach_run_m(law) -> float:
@@ -570,6 +570,13 @@ def generated_decks(classification, airport, law, taken: _t.Sequence = (),
     # road within the approach run, refuses it too (``deck_pack_cover``)
     packs = pack_decks_near(objects, cache, law, R,
                             deck_region=R.buffer(_approach_run_m(law)))
+    # ... never a pack deck carrying a mapped road or rail bridge and no taxi
+    # route (12-15e spans, the 22n witness): it models no taxiway crossing
+    from ..classify.pad_span_cut import span_footprints
+    sp = unary_union(span_footprints(airport, law))
+    spans = frozenset(p.object_id for p in packs if p.kind == "hard_deck" and p.plan.is_valid
+                      and not sp.is_empty and p.plan.intersection(sp).area > 1.0
+                      and carried_route(airport, p.plan)[0] == "road")
 
     def why_of(oid: str) -> str:
         own = re.compile(re.escape(oid) + r"(?![0-9])")
@@ -605,7 +612,7 @@ def generated_decks(classification, airport, law, taken: _t.Sequence = (),
         why = _blocked(core, [d for d in taken if not (over & {d.object_id, *d.members})],
                        blocked, [r.line for r in under],
                        [p for p in packs if p.object_id not in over], law,
-                       why_of, [r.parent or r.line for r in under]) or refused_pack
+                       why_of, [r.parent or r.line for r in under], spans) or refused_pack
         if over and not why:
             clear = float(law.tables.structures.bridge.clearance_minimum_m)
             notes.append(f"{where}: the pack's {', '.join(sorted(over))} stand(s) over the "
