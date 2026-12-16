@@ -29,7 +29,7 @@ from __future__ import annotations
 import dataclasses as _dc
 import typing as _t
 
-__all__ = ["span_carve_rewrite", "with_span_carve", "log_line", "REPORT_KEY"]
+__all__ = ["with_span_carve", "log_line", "REPORT_KEY"]
 
 #: the rewrite report's key
 REPORT_KEY = "span_carve"
@@ -116,7 +116,7 @@ def _holds(pads, step: float = 2.0) -> _t.Callable:
     return holds
 
 
-def span_carve_rewrite(pm, law, airport: _t.Any, cs: _t.Any, levels: _t.Mapping[int, float],
+def _rewrite(pm, law, airport: _t.Any, cs: _t.Any, levels: _t.Mapping[int, float],
                        seats: _t.Iterable[_t.Mapping], fixed: _t.Mapping[int, float]
                        ) -> tuple[_t.Any, dict[int, float], dict]:
     """``(cs, {vertex: level}, report)`` (module doc).  ``levels``: stage
@@ -165,11 +165,11 @@ def span_carve_rewrite(pm, law, airport: _t.Any, cs: _t.Any, levels: _t.Mapping[
 def with_span_carve(pm, law, airport: _t.Any, cs: _t.Any, levels: _t.Mapping[int, float],
                     rep: dict) -> _t.Any:
     """THE STAGE-2 REWRITE'S STEP, after the group seat (``pipeline/build``,
-    the replay's copy): :func:`span_carve_rewrite` on the seats ``rep``
+    the replay's copy): :func:`_rewrite` on the seats ``rep``
     carries, its levels joined to ``rep["stage2_fixed"]`` (and out of
     ``stage2_free``), its report at :data:`REPORT_KEY`; returns ``cs``."""
     seats = (rep.get("group_seat") or {}).get("seats") or ()
-    cs, cut, rep[REPORT_KEY] = span_carve_rewrite(pm, law, airport, cs, levels, seats,
+    cs, cut, rep[REPORT_KEY] = _rewrite(pm, law, airport, cs, levels, seats,
                                                   rep.get("stage2_fixed") or {})
     if cut:
         rep["stage2_fixed"] = {**(rep.get("stage2_fixed") or {}), **cut}

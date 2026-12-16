@@ -107,16 +107,15 @@ def test_the_floor_stands_the_clearance_under_the_underside_and_the_rail_ramps_a
     assert got[centre] <= under + 1e-6
     line = sorted((vx.xy[0], got.get(v, GROUND)) for v, vx in pm.vertices.items()
                   if vx.xy[1] == 0.0)
-    g = [abs(b[1] - a[1]) / (b[0] - a[0]) for a, b in zip(line, line[1:])]
+    g = [abs(b[1] - a[1]) / (b[0] - a[0]) for a, b in zip(line, line[1:], strict=False)]
     assert max(g) <= 0.0125 + 1e-6
     assert rep[d.object_id]["paths"][0]["max_grade"] <= 0.0125 + 1e-6
 
 
 def test_a_sunken_platform_on_the_path_holds_the_floor_at_its_level():
-    from shapely.geometry import box
-
     from auto_patch_v2.constraints.deck_carve import _profiles
     from auto_patch_v2.constraints.span_carve import _flat_top, _holds
+    from shapely.geometry import box
     law = _law()
     d = _carved(law)
     slab = float(law.tables.structures.deck_gen.thickness_m)
