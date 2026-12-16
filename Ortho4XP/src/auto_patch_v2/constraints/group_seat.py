@@ -797,7 +797,10 @@ def _addition_ties(planar: PlanarMap, seats: _t.Sequence[GroupSeat], back: _t.Ma
                 d = min(shared, key=lambda v: (v not in const, v not in pinned, v))
             else:
                 c = np.mean([planar.vertices[v].xy for v in vs], axis=0)
-                d = min(at, key=lambda v: (_exact.dist(planar.vertices[v].xy, c), v))
+                # platform-exact (§46 (7)), read on the level grid so a vertex
+                # pair symmetric about ``c`` ties to the lower id on every runner
+                d = min(at, key=lambda v: (_exact.on_read_grid(
+                    _exact.dist(planar.vertices[v].xy, c)), v))
             for v in vs:
                 if v != d and v not in const and v not in keep_out and v not in pinned:
                     out.setdefault(v, (s, d, round(yk[f] - at[d], 3), ref.get(f, "")))
