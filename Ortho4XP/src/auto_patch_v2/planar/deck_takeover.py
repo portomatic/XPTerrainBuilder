@@ -259,7 +259,7 @@ def _taken(span: DeckBridge, polys, a_min: float) -> bool:
     return any(p.intersection(g).area >= a_min for g in polys)
 
 
-def _frame_members(fr, placed, gen_polys, cache, law) -> list:
+def _frame_members(fr, placed, gen_polys, cache, law, shell=frozenset()) -> list:
     """The placements of frame ``fr`` (``placed``: every co-placed one) its
     takeover hides: its deck placements (the bridges' bodies), the
     placements riding its decks (:func:`_rides`: within the hull of its
@@ -267,7 +267,9 @@ def _frame_members(fr, placed, gen_polys, cache, law) -> list:
     ``[bridge] abutment_sample_step_m`` out -- its walls, beds, riders),
     and its lights where no other solid shares the anchor.  Never a
     building, never an object on a shared anchor elsewhere (owner
-    2026-11-20T22:39Z, the KDFW shared-anchor read)."""
+    2026-11-20T22:39Z, the KDFW shared-anchor read) -- save a trench shell
+    piece an object floor reads (``shell``): the shell is hidden whole
+    (owner RULINGS 2026-12-16c (3))."""
     decks = {p.object_id for p in fr}
     spans = [deck_polygon(p) for p in fr]
     gens = [g for g in gen_polys if any(g.intersects(s) for s in spans)]
@@ -278,7 +280,7 @@ def _frame_members(fr, placed, gen_polys, cache, law) -> list:
         + float(law.tables.structures.bridge.clearance_minimum_m)
     out, bare, stranger = [], [], False
     for q in placed:
-        if str(q.id) in decks:
+        if str(q.id) in decks or str(q.id) in shell:
             out.append(q)
         elif _plan(q, cache, law) is None:
             bare.append(q)
@@ -290,13 +292,14 @@ def _frame_members(fr, placed, gen_polys, cache, law) -> list:
 
 
 def _takeovers(objects, cache, classification, airport, law, ground=None, trenches=None,
-              everything=None) -> tuple[tuple[_Takeover, ...], list[str]]:
+              everything=None, shell=frozenset()) -> tuple[tuple[_Takeover, ...], list[str]]:
     """``(every walled multi-bridge frame of ``objects`` taken over, one note
     per frame read and per placement hidden)`` (module doc, rules 1-2).
     ``ground``: the author's ground ``deck_bridges`` reads (``None``: the
     pack's, ``airport/below_grade_witness.ground_of``); ``trenches``: the
     pack's trench objects (``None``: read here); ``everything``: the whole
-    pack, when ``objects`` leaves some out (the generated probe reads it)."""
+    pack, when ``objects`` leaves some out (the generated probe reads it);
+    ``shell``: the placements object floors read (:func:`_frame_members`)."""
     everything = objects if everything is None else everything
     if not objects or cache is None or classification is None:
         return (), []
@@ -347,7 +350,7 @@ def _takeovers(objects, cache, classification, airport, law, ground=None, trench
                          + "".join(f"; probe: {n}" for n in why[:4]))
             continue
         placed = _frame_members(fr, [by_id[m] for m in db.members if m in by_id],
-                                polys, cache, law)
+                                polys, cache, law, shell)
         out.append(_Takeover(db.object_id, db.resource,
                             tuple((str(q.id), str(q.path), tuple(reversed(to_ll(*q.xy))))
                                   for q in placed),
@@ -395,7 +398,7 @@ def take_frames(objects, cache, classification, airport, law,
         trenches = (*trenches, *_trenches([o for o in objects if str(o.id) in floor_frame],
                                           cache, airport, law))
     takes, notes = _takeovers(objects, cache, classification, airport, law,
-                             trenches=trenches, everything=objects)
+                             trenches=trenches, everything=objects, shell=floor_frame)
     hid = {m[0] for t in takes for m in t.members}
     if not hid:
         return objects, classification, takes, notes

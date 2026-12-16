@@ -182,12 +182,13 @@ def test_take_frames_reads_an_object_floors_frame_and_its_trench(monkeypatch):
 
     def fake(objects, *a, **k):
         seen["ids"], seen["trenches"] = [o.id for o in objects], list(k["trenches"])
+        seen["shell"] = set(k["shell"])
         return (), []
     monkeypatch.setattr(dt, "_takeovers", fake)
     monkeypatch.setattr(dt, "_trenches", lambda objs, *a: [f"t:{o.id}" for o in objs])
     objs = [types.SimpleNamespace(id=i) for i in ("o", "x")]
     got = dt.take_frames(objs, None, None, None, load_default(), {"o"}, ["t0"])
-    assert seen == {"ids": ["o", "x"], "trenches": ["t0", "t:o"]}
+    assert seen == {"ids": ["o", "x"], "trenches": ["t0", "t:o"], "shell": {"o"}}
     assert got[0] is objs and got[2] == ()
 
 
@@ -447,6 +448,9 @@ def test_a_frame_takeover_hides_only_what_rides_its_bridges(monkeypatch):
     assert [q.id for q in got] == ["o", "bed", "luz"]
     got = dt._frame_members(fr, [P("o"), P("bed"), P("luz"), P("far")], [], None, law)
     assert [q.id for q in got] == ["o", "bed"]
+    # 12-16c (3): an object floor's trench shell piece goes with its frame
+    got = dt._frame_members(fr, [P("o"), P("bed"), P("luz"), P("far")], [], None, law, {"far"})
+    assert [q.id for q in got] == ["o", "bed", "far", "luz"]  # no stranger stays
 
 
 # ── A SPAN BAND OUR DECK TAKES (#2202 KRDU STH_TML, lane lcross22) ─────────
