@@ -175,16 +175,20 @@ def test_without_hands_every_pass_one_list():
     assert a is b and [o.id for o in a] == ["x"]
 
 
-def test_take_frames_leaves_an_object_floors_frame_alone(monkeypatch):
+def test_take_frames_reads_an_object_floors_frame_and_its_trench(monkeypatch):
+    # owner RULINGS 2026-12-16c (3): a trench shell's frame is taken over like
+    # any other; its trench objects (claimed by the pack read) are read too
     seen = {}
 
     def fake(objects, *a, **k):
-        seen["ids"] = [o.id for o in objects]
+        seen["ids"], seen["trenches"] = [o.id for o in objects], list(k["trenches"])
         return (), []
     monkeypatch.setattr(dt, "_takeovers", fake)
+    monkeypatch.setattr(dt, "_trenches", lambda objs, *a: [f"t:{o.id}" for o in objs])
     objs = [types.SimpleNamespace(id=i) for i in ("o", "x")]
-    got = dt.take_frames(objs, None, None, None, load_default(), {"o"}, [])
-    assert seen["ids"] == ["x"] and got[0] is objs and got[2] == ()
+    got = dt.take_frames(objs, None, None, None, load_default(), {"o"}, ["t0"])
+    assert seen == {"ids": ["o", "x"], "trenches": ["t0", "t:o"]}
+    assert got[0] is objs and got[2] == ()
 
 
 def _frames_fixture(monkeypatch, gen_rings):
