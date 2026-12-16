@@ -7937,6 +7937,9 @@ SEA_WALL_TEAR_OUT_OF_SCOPE = "sea_wall"
 DECK_GROUND_TEAR_OUT_OF_SCOPE = "deck_ground_is_the_cut"
 #: the ref prefix of that ground (``auto_patch_v2.model.structures.DECK_GROUND_REF``)
 DECK_GROUND_REF_PREFIX = "deck_ground:"
+#: ... and a generated deck's own cut (``auto_patch_v2.model.deck_carve.CARVE_REF``,
+#: its floor / bank / ground cells): the same cut (owner 2026-12-16T15:31Z, spec D3)
+DECK_CARVE_REF_PREFIX = "deck_carve:"
 #: How far from a shore segment a vertex may stand and still BE on it.
 #: The identity quantum, so this is the 11-dp join and not a proximity
 #: match (``SHARED_VERTEX_TOL_M`` is the census's own weld tolerance).
@@ -8120,7 +8123,8 @@ def stamp_sea_wall_tears(rows, shore_edges_ll, nodes, ll_to_m) -> int:
 
 
 def _deck_ground_way(w) -> bool:
-    return str(getattr(w, "ref", None) or "").startswith(DECK_GROUND_REF_PREFIX)
+    return str(getattr(w, "ref", None) or "").startswith((DECK_GROUND_REF_PREFIX,
+                                                          DECK_CARVE_REF_PREFIX))
 
 
 def stamp_deck_ground_tears(rows) -> int:

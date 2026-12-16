@@ -405,8 +405,12 @@ def test_the_census_names_a_tear_on_the_decks_ground_and_never_adjudicates_it():
     # narrowed (ltrenchpad): a deck-ground row against a PAD is priced
     pad = mk(way_a=mk(ref="deck_ground:dsf:obj1#3", role="graded_strip"),
              way_b=mk(ref="building53", role="building"), out_of_scope=None)
-    assert CG.stamp_deck_ground_tears([on, off, pad]) == 1
+    # a generated deck's own cut is the same cut (owner 2026-12-16T15:31Z, D3)
+    carve = mk(way_a=mk(ref="deck_carve:o4gen_1:bank", role="graded_strip"),
+               way_b=mk(ref="deck_carve:o4gen_1:floor#2", role="graded_strip"),
+               out_of_scope=None)
+    assert CG.stamp_deck_ground_tears([on, off, pad, carve]) == 2
     assert on.out_of_scope == CG.DECK_GROUND_TEAR_OUT_OF_SCOPE and off.out_of_scope is None
-    assert pad.out_of_scope is None
+    assert pad.out_of_scope is None and carve.out_of_scope == on.out_of_scope
     assert CG.DECK_GROUND_TEAR_OUT_OF_SCOPE in CG.OUT_OF_SCOPE_CLASSES
     assert CG.DECK_GROUND_REF_PREFIX == DECK_GROUND_REF + ":"
