@@ -55,7 +55,7 @@ from ..model.planar import SHEET_KIND
 from .underside_levels import LEVEL_DZ, _Contacts, _flat, _lowest, _shift
 
 __all__ = ["SHEET_KIND", "SOURCE", "SheetGrid", "SheetPiece", "plan_cells",
-           "shade_cells", "sheet_pieces", "sheet_law"]
+           "shade_cells", "sheet_pieces", "ramp_piece", "sheet_law"]
 
 #: its ``source``
 SOURCE = "sheet"
@@ -102,6 +102,10 @@ class SheetPiece:
     y_hi: float
     y_join: float
     grid: SheetGrid
+    #: a RAMP's lower level (RULINGS 2026-12-15f (1), the piece table's
+    #: sheet): it runs from ``y_join`` (the upper) down to it; ``None``: a
+    #: sheet over its root
+    y_floor: "float | None" = None
 
 
 def _map_plan(m: _t.Any) -> "tuple[np.ndarray, ...] | None":
@@ -239,3 +243,86 @@ def sheet_pieces(c: _Contacts, ix: np.ndarray, y_join: float, kw: _t.Mapping,
                                                 / (float(kw["grade_max"]) * step))) + 1,
                                     shade)))
     return sorted(out, key=lambda p: -p.area_m2)
+
+
+def ramp_piece(c: _Contacts, ix: np.ndarray, y_join: float, y_floor: float, kw: _t.Mapping,
+               shade: "tuple[np.ndarray, np.ndarray] | None" = None) -> "SheetPiece | None":
+    """A FLOORED RAMP of the piece table (``airport/group_pieces`` rule 2;
+    RULINGS 2026-12-15f (1)) as a graded level: the plan cells ``ix`` of
+    ``c`` under its sheet piece, from its upper level ``y_join`` down to
+    ``y_floor``, its grid held as :func:`_grid` holds a sheet's; ``None``
+    with no cell.  The grid reads the ramp's FLOOR only -- the largest
+    run of cells joined as a sheet joins (:func:`_components`); the cells
+    off it are the ramp's walls (``group_pieces`` takes them into the
+    piece's plan), held at the floor beside them as a shade is (MEASURED
+    KMSO: wall cells read at the upper level along the ramp's side tilted
+    its contour bands 1.2 m across half a metre)."""
+    ix = np.asarray(ix, dtype=np.int64)
+    if not len(ix):
+        return None
+    step = float(np.max(c.step[ix]))
+    grade = float(kw["grade_max"])
+    dz = min(float(SHEET_STEP_M), grade * step)
+    lab = _components(c.e[ix], c.n[ix], c.h[ix], step, dz)
+    on = lab == np.bincount(lab).argmax()
+    floor, walls = ix[on], ix[~on]
+    if len(walls):
+        we, wn = c.e[walls], c.n[walls]
+        shade = (we, wn) if shade is None else (np.concatenate([shade[0], we]),
+                                                 np.concatenate([shade[1], wn]))
+    h = c.h[floor]
+    margin = int(np.ceil(max(y_join - y_floor, 0.0) / (grade * step))) + 1
+    g = _grid(c.e[floor], c.n[floor], h, step, grade, margin, shade)
+    g = _ramp_blend(g, c.e[floor], c.n[floor], h, y_join, y_floor, LEVEL_DZ + dz)
+    return SheetPiece(np.sort(ix), round(float((c.step[ix] ** 2).sum()), 1),
+                      round(float(np.median(h)), 3), round(float(h.min()), 3),
+                      round(float(h.max()), 3), round(float(y_join), 3), g,
+                      round(float(y_floor), 3))
+
+
+def _ramp_blend(g: SheetGrid, e: np.ndarray, n: np.ndarray, h: np.ndarray, y_join: float,
+                y_floor: float, reach: float) -> SheetGrid:
+    """THE RAMP RUNS FROM LEVEL TO LEVEL (RULINGS 2026-12-15f (1): it welds
+    to both with no riser, one grade between): the grid ``g`` of a ramp's
+    cells ``(e, n, h)`` read along the ramp's long axis (the cells'
+    principal axis, run uphill): each cell-wide station's MEDIAN read (a
+    wall row along the side is a minority of the station); the stations
+    between the foot (within ``reach`` of the lowest median) and the lip
+    (within ``reach`` of the highest) give the run's grade (their
+    least-squares line), carried down to the lowest median and up to the
+    highest; the grid is ``y_floor`` to the foot, ``y_join`` from the lip
+    and that grade between.  The cell
+    reads themselves step by a contact's noise from cell to cell (MEASURED
+    KMSO: 0.1-0.45 m across the ramp within 5 m, the lip 0.57 m under its
+    level, the seat pins on them over the pavement grade cap); ``g`` as
+    read where the cells hold no run between two ends."""
+    s = float(g.step)
+    xy = np.column_stack([e, n])
+    c0 = xy.mean(axis=0)
+    u = np.linalg.svd(xy - c0, full_matrices=False)[2][0]
+    t = (xy - c0) @ u
+    if np.corrcoef(t, h)[0, 1] < 0.0:
+        u, t = -u, -t
+    k = np.floor((t - t.min()) / s).astype(np.int64)
+    ks = np.unique(k)
+    med = np.array([float(np.median(h[k == b])) for b in ks])
+    foot = ks[med <= med.min() + reach]
+    lip = ks[med >= med.max() - reach]
+    if not len(foot) or not len(lip) or foot.max() >= lip.min():
+        return g
+    run = (ks > foot.max()) & (ks < lip.min())
+    tc = t.min() + (ks + 0.5) * s
+    t_lo, t_hi = tc[ks == foot.max()][0], tc[ks == lip.min()][0]
+    if run.sum() >= 2:
+        # the run's own grade (its stations' least-squares line) carried
+        # to where it meets the two levels' reads
+        b, a = np.polyfit(tc[run], med[run], 1)
+        if b > 0.0:
+            t_lo, t_hi = (med.min() - a) / b, (med.max() - a) / b
+    nr, nc = g.h.shape
+    jj, ii = np.meshgrid(np.arange(nc), np.arange(nr))
+    gx, gy = g.e0 + (jj + 0.5) * s, g.n0 + (ii + 0.5) * s
+    tg = (gx - c0[0]) * u[0] + (gy - c0[1]) * u[1]
+    f = np.clip((tg - t_lo) / (t_hi - t_lo), 0.0, 1.0)
+    out = float(y_floor) + (float(y_join) - float(y_floor)) * f
+    return SheetGrid(g.e0, g.n0, s, out.astype(np.float32))

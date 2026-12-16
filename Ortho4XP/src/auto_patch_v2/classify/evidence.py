@@ -1012,6 +1012,10 @@ def _pads(airport: Airport, rules: Rules, min_area: float, boundary,
     # one derivation site, so every pad consumer inherits it
     from .pad_cut_corridor import trim_cut_corridors
     parts = trim_cut_corridors(parts, airport, law)
+    # A PAD STOPS AT A SPAN'S ABUTMENTS (owner RULINGS 2026-12-15e): a
+    # mapped road / rail bridge another road or rail passes under is no pad
+    from .pad_span_cut import trim_spans
+    parts = trim_spans(parts, airport, law)
     # RULINGS 2026-09-14ax: THE PAD CLIP IS THE ARRANGEMENT'S, NOT THIS
     # SITE'S.  Round 1 clipped every pad here by ``runway_union |
     # pavement_union`` and MEASURED the reason it cannot live here: at
@@ -1077,7 +1081,14 @@ def _pads(airport: Airport, rules: Rules, min_area: float, boundary,
     # a piece of its group's pad, named with the additions
     from ..model.planar import pad_base_ref
     from .level_pieces import level_pieces
-    _lp, _n0 = level_pieces(airport, law, [q for _r, q in out]), len(out)
+    # ...held by the pads that STAND: a pad the skirts make unnecessary
+    # (09-10ag, below) holds no level -- the level is the group's own floor
+    _kept, _d, skirted = _drop_skirted(airport, law, cache, out, dropped)
+    gone = {r for r, _q in out} - {r for r, _q in _kept}
+    _lplog: list = []
+    _lp, _n0 = level_pieces(airport, law, [q for r, q in out if r not in gone],
+                            _lplog), len(out)
+    CLUSTER_PADS["level_pieces_read"] = _lplog
     PAD_LEVELS.clear()
     for q, gid, y in _lp:            # each its own ref: the seat stands it at y
         n = len(out)
@@ -1085,9 +1096,6 @@ def _pads(airport: Airport, rules: Rules, min_area: float, boundary,
         PAD_LEVELS.update({pad_base_ref(r): (gid, y) for r, _q in out[n:]})
     CLUSTER_PADS["level_pieces"] = [len(_lp), round(sum(q.area for q, _g, _y in _lp), 1),
                                     len(out) - _n0]
-    # a level piece is the group's own floor at its level, never the
-    # sloping-ground pad a skirt makes unnecessary (09-10ag reads relief)
-    levels = frozenset(r for r, _q in out[_n0:])
     _OUTLINE_POLYS[:] = [q for _r, q in out[roots_n:]]
     # R4/R5 (spec pack-pads-beyond-gate-20261215): pad area on the pack's
     # ground, roots (reported) and bodies (0 by construction)
@@ -1109,7 +1117,7 @@ def _pads(airport: Airport, rules: Rules, min_area: float, boundary,
     # this derivation mints pads from the OSM alone again.  A body
     # standing INSIDE an OSM pad still gets that pad's relief offsets
     # (``constraints/pad_relief.py``, §11a (2)) — unchanged.
-    return _drop_skirted(airport, law, cache, out, dropped, levels)
+    return [(r, q) for r, q in out if r not in gone], dropped, skirted
 
 
 def _door(rules: Rules, law, boundary, pavement_union) -> _t.Callable[[Polygon], list]:
@@ -1153,6 +1161,11 @@ def _outline_parts(additions: list, roots: list, airport: Airport, law) -> list:
     out = trim_cut_corridors(out, airport, law)
     CUT_TRIMMED.update(was, outline_parts=CUT_TRIMMED.get("parts", 0),
                        outline_area_m2=CUT_TRIMMED.get("area_m2", 0.0))
+    from .pad_span_cut import SPAN_TRIMMED, trim_spans
+    was = dict(SPAN_TRIMMED)
+    out = trim_spans(out, airport, law)
+    SPAN_TRIMMED.update(was, outline_parts=SPAN_TRIMMED.get("parts", 0),
+                        outline_area_m2=SPAN_TRIMMED.get("area_m2", 0.0))
     return out
 
 
@@ -1385,8 +1398,7 @@ def _with_jetways(parts: list, airport: Airport, law, cache, runway_union,
 
 
 def _drop_skirted(airport: Airport, law, cache, pads: list[tuple[str, Polygon]],
-                  dropped: int, keep: _t.Container[str] = ()
-                  ) -> tuple[list[tuple[str, Polygon]], int, list[str]]:
+                  dropped: int) -> tuple[list[tuple[str, Polygon]], int, list[str]]:
     """Owner RULINGS 2026-09-10ag: a pad whose area is covered by SKIRTED
     placements (``airport/skirt.py``) and whose DEM relief stays inside
     the shallowest of their skirt depths is NEVER MINTED — the building
@@ -1396,8 +1408,10 @@ def _drop_skirted(airport: Airport, law, cache, pads: list[tuple[str, Polygon]],
     cover: the pad stands exactly as 09c / 10y / 10ah leave it.
 
     Returns ``(pads kept, ``dropped`` unchanged, the drop lines)``; the
-    refs are renumbered so ``buildingN`` stays contiguous.  A pad of
-    ``keep`` (a group's level piece) is never dropped here."""
+    refs are renumbered so ``buildingN`` stays contiguous.  It reads the
+    pads before the level pieces are named: a level piece is the group's own
+    floor at its level, never the sloping-ground pad a skirt makes
+    unnecessary, and a dropped pad holds no level (``_pads``)."""
     from ..airport import skirt as _skirt
     if law is None or not pads or not law.tables.structures.skirt.drops_pad:
         return pads, dropped, []
@@ -1432,8 +1446,7 @@ def _drop_skirted(airport: Airport, law, cache, pads: list[tuple[str, Polygon]],
         area = unary_union(parts).area if parts else 0.0
         relief = _skirt.ring_relief_m(airport.dem.z, poly.exterior.coords) \
             if s is not None else math.inf
-        if s is None or poly.area <= 0.0 or area < cover * poly.area or relief > s \
-                or ref in keep:
+        if s is None or poly.area <= 0.0 or area < cover * poly.area or relief > s:
             kept.append((ref, poly))              # the refs never renumber:
             continue                              # two arms join on them
         lines.append(f"{ref} dropped (skirted): {poly.area:.0f} m2, "

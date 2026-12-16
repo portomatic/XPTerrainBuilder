@@ -490,7 +490,10 @@ def _levels(h: np.ndarray, storey_m: float, min_share: float = 0.1) -> tuple[flo
         if cnt[k] < min_share * len(h):
             break
         if all(abs(float(vals[k]) - w) >= storey_m for w in out):
-            out.append(float(vals[k]))
+            # ``+ 0.0``: a bin holding both -0.0 and 0.0 is named by whichever
+            # the unstable sort left first; one level, ONE value (#2440: the
+            # stage cache names a map by its bytes)
+            out.append(float(vals[k]) + 0.0)
     return tuple(sorted(out))
 
 

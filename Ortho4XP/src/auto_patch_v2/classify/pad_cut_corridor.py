@@ -35,7 +35,7 @@ from shapely.ops import unary_union
 from ..airport.deck_signature import is_bridge_way, is_tunnel_way
 from ..airport.road_ways import mapped_width_m
 
-__all__ = ["cutting_corridors", "trim_cut_corridors", "CUT_TRIMMED"]
+__all__ = ["cutting_corridors", "trim_cut_corridors", "CUT_TRIMMED", "less_parts"]
 
 #: the last run's count of pad parts the corridor cut (diagnostics)
 CUT_TRIMMED: dict[str, float] = {}
@@ -95,10 +95,18 @@ def trim_cut_corridors(parts: list, airport, law) -> list:
     corr = cutting_corridors(airport, law, covered=False) if law is not None else None
     if corr is None or corr.is_empty:
         return parts
+    out, n, area = less_parts(parts, corr)
+    CUT_TRIMMED.update(parts=n, area_m2=round(area, 1))
+    return out
+
+
+def less_parts(parts: list, cut) -> tuple[list, int, float]:
+    """``(parts less cut, parts cut, area taken)``: each pad part that
+    meets ``cut`` loses it (an emptied part is dropped)."""
     out, n, area = [], 0, 0.0
     for p in parts:
-        if p.intersects(corr):
-            q = p.difference(corr)
+        if p.intersects(cut):
+            q = p.difference(cut)
             if not q.is_valid:
                 q = q.buffer(0.0)
             n += 1
@@ -107,5 +115,4 @@ def trim_cut_corridors(parts: list, airport, law) -> list:
                 continue
             p = q
         out.append(p)
-    CUT_TRIMMED.update(parts=n, area_m2=round(area, 1))
-    return out
+    return out, n, area

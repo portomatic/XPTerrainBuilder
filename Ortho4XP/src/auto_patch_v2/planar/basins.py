@@ -37,6 +37,10 @@ THE ADMISSION RULE (law ``structures.toml [basin]``; RULINGS 2026-09-04i
 1c. UNDER THE AUTHOR'S GROUND (#1950, ``planar/basin_author_ground``): the
    region's deepest member floor stands ``admission_depth_m`` under the
    pack's own ground plates around its ring, where they read.
+1d. UNDER THE LEVEL IT LIES IN (``planar/basin_level``): a region lying
+   mostly in a group's level piece stands ``admission_depth_m`` under that
+   level (the root ground along its ring + the piece's ``y``), or its
+   floor is the level pad's (pads review 2026-12-15 stage 2).
 2. REGION — the union of the witnessing components' OUTER PLAN
    FOOTPRINTS (spec §24 (4), owner RULINGS 2026-09-13g: the wall face at
    the TOP of the walls, ``FloorWitness.outer``), closed at
@@ -180,6 +184,7 @@ from ..model import pulse as _pulse
 from . import basin_author_ground as _author_ground
 from . import basin_datum as _basin_datum
 from . import basin_floor_width as _floor_width
+from . import basin_level as _basin_level
 from . import basin_rim as _basin_rim
 from . import cut_lines as _cut_lines
 from .basin_geometry import (_floors, _floors_inside, _outer, _ramp_axis, _region_floor,
@@ -635,6 +640,11 @@ def build_basins(airport: Airport, classification: Classification, law: Law,
         deepest = min((o for o in members if o.solid_min_z is not None),
                       key=lambda o: o.solid_min_z)
         smin_z = float(deepest.solid_min_z)
+        # ...AND UNDER THE LEVEL IT LIES IN (``planar/basin_level``)
+        in_level = _basin_level.level_refusal(bid, ring, smin_z, rest, airport, law, site)
+        if in_level is not None:
+            stats.refused.append(in_level)
+            continue
         floor_z = smin_z
         # RULE 5b (RULINGS 2026-09-09ag, spec §13) is applied at its
         # SINGLE DERIVATION SITE — the floor witness (``obj8``, where the

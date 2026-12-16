@@ -519,6 +519,10 @@ class Airport:
     #: pack-pads-beyond-gate-20261215 R4): every floor's footprint, wall band
     #: and bank, which no group body takes; ``None`` = none, or not derived.
     floor_shade: _t.Any = None
+    #: RULINGS 2026-12-15f (2) THE FLOORLESS RAMPS' FOOTPRINTS (``planar/
+    #: ramp_shade``): every wall corridor and garage ramp, which no pad
+    #: takes; ``None`` = none, or not derived.
+    ramp_shade: _t.Any = None
     #: the placements of those floors' frames: a group of them alone is the
     #: structure (class ``pit``, ``airport/group_record``); empty = none.
     floor_frame_ids: frozenset = frozenset()

@@ -82,6 +82,7 @@ import highspy  # noqa: F401
 from .fill_order import FillOrder
 from .linear import RowBlocks, _linear_solve, _objective
 from .round_normal import Prefix, RoundNormal
+from .wide_rows import WideRows
 
 __all__ = ["SOLVERS", "DEFAULT_SOLVER", "QPResult", "solve_one_sided"]
 
@@ -220,6 +221,11 @@ def solve_one_sided(A0: sp.csr_matrix, b0: np.ndarray,
     #: so it keeps the per-try product
     shared = method == "normal" and (U is None or low_rank != "dense")
     Uk = U if U is not None and int(U.shape[0]) else None
+    #: #2440 (``solve/wide_rows``): a wide row joins the datum's border,
+    #: never the normal product — bordered solves only
+    wide = WideRows(A1, sw, bb) if shared and low_rank == "bordered" else None
+    if wide is not None and not wide:
+        wide = None
     norm_pool = ThreadPoolExecutor(_NORMAL_WORKERS) if shared and _NORMAL_WORKERS > 1 else None
     this_round: dict = {}
     #: #1270 (lane ``lsplu``): the QP's ONE fill-reducing ordering, taken
@@ -233,9 +239,14 @@ def solve_one_sided(A0: sp.csr_matrix, b0: np.ndarray,
         order.commit()
         if "pre" not in this_round:
             this_round["pre"] = Prefix(A0, b0, A0T, norm_pool, _NORMAL_WORKERS)
+        Ur, cr = Uk, c
+        if wide is not None:
+            Ur, cr = wide.border(sel, Uk, c)
+            sel = wide.narrow(sel)
         W = (sp.diags(sw[sel]) @ A1[sel]).tocsr() if sel.size else \
             sp.csr_matrix((0, nc))
-        this_round["rn"] = RoundNormal(this_round["pre"], W, sw[sel] * bb[sel], Uk,
+        this_round["c"] = cr
+        this_round["rn"] = RoundNormal(this_round["pre"], W, sw[sel] * bb[sel], Ur,
                                        low_rank, norm_pool, _NORMAL_WORKERS, order)
 
     def step(x: np.ndarray | None, lam: float,
@@ -246,7 +257,7 @@ def solve_one_sided(A0: sp.csr_matrix, b0: np.ndarray,
             sel = active(x)
         rn = this_round.get("rn")
         if rn is not None and x is not None and lam > 0.0:
-            return rn.solve(x, lam, None if Uk is None else c), int(sel.size)
+            return rn.solve(x, lam, this_round["c"]), int(sel.size)
         blocks, rhs = stack(sel)
         if x is not None and lam > 0.0:
             root = float(np.sqrt(lam))

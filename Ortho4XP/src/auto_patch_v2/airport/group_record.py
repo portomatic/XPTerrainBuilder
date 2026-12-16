@@ -263,8 +263,15 @@ def _classes(airport: _t.Any, seat: _t.Any, members_of: _t.Mapping[int, list]) -
     for gid, mems in members_of.items():
         ids = {str(m.id) for m, _pids in mems}
         pids = [p for _m, ps in mems for p in ps]
+        # an ELEVATED STRUCTURE (lonepad5 fix 4 (a); OMDB's people-mover
+        # rail, owner 2026-12-15T13:40Z): every member a deck on piers
+        # (``Member.elevated_deck``, ``deck_signature.elevated_deck``'s pier
+        # test: its underside clears the ground, no floor at grade) is no
+        # pad group; the deck path seats it as a bridge's
         out[gid] = ("long_connector" if gid in seat.connectors else
-                    "bridge" if ids & bridge or all(id(m) in decks for m, _p in mems) else
+                    "bridge" if ids & bridge or all(id(m) in decks for m, _p in mems)
+                    or (mems and all(getattr(m, "elevated_deck", False) for m, _p in mems))
+                    else
                     "pit" if ids & pit or (frame and ids and ids <= frame) else
                     "shell" if pids and 2 * sum(p in adapted for p in pids) > len(pids) else
                     "soft" if gid in soft else "building")
@@ -523,6 +530,8 @@ def build(airport: _t.Any, law: _t.Any, *, framed: bool = True
         return lifts.get(gid, {}).get(q, 0.0) if framed else 0.0
     kw = _ul.water_law(law)
     split, storey = float(kw["split_m"]), float(kw["storey"])
+    pkw = {"split_m": split, "storey": storey, "min_m2": float(kw["level_min_m2"]),
+           "grade_max": float(law.tables.emit.design.bank_slope)}
     cells_min = int(law.tables.structures.building_pad.level_cells_min)
     rms_max = float(law.tables.structures.base_profile.sloped_pad_rms_m)
     by_map = _ul.map_groups(airport, seat.groups, seat.skip, seat.adapted)
@@ -656,7 +665,8 @@ def build(airport: _t.Any, law: _t.Any, *, framed: bool = True
             rec = _with_levels(rec, reads[gid], land.get(gid, ()), storey, split,
                                float(kw["band_m"]), to_ll, judge, float(kw["level_min_m2"]),
                                float(kw["close_m"]),
-                               author=_author_of(author, reads[gid][0], over_pack.get(gid, 0.0)))
+                               author=_author_of(author, reads[gid][0], over_pack.get(gid, 0.0)),
+                               pieces_kw=pkw)
         def lf(q: int, g: int = gid) -> float:
             return lift(g, q)
         seed, air = att.get(gid) == "seed", on_air(rec.contacts)
@@ -793,12 +803,14 @@ def _author_of(author: _t.Any, c: _t.Any, over: float) -> "_t.Callable | None":
 
 def _with_levels(rec: GroupRecord, got: tuple, ends: _t.Sequence, storey: float, split: float,
                  band: float, to_ll: _t.Callable, judge: _t.Callable, min_m2: float = 0.0,
-                 close_m: float = 0.0, author: "_t.Callable | None" = None) -> GroupRecord:
+                 close_m: float = 0.0, author: "_t.Callable | None" = None,
+                 pieces_kw: "_t.Mapping | None" = None) -> GroupRecord:
     """``rec`` with its levels, perimeter, door line, zero and samples; the
     levels' rings drop pieces under ``min_m2`` (:func:`_outline`); the
     root's rings are its pad footprint (:func:`_contact_footprint`, closed
     across ``close_m``); ``author`` the author's-ground witness
-    (:func:`_author_of`)."""
+    (:func:`_author_of`); ``pieces_kw`` the piece table's law
+    (``airport/group_pieces``; ``None``: none)."""
     c, g, rd, how, stretches, door, dem, air, z0, modal, meets = got
     airside = np.zeros(len(c.h), dtype=bool)
     airside[air] = True
@@ -820,13 +832,21 @@ def _with_levels(rec: GroupRecord, got: tuple, ends: _t.Sequence, storey: float,
         c, g, root_cells, meets, rd.root, split, storey, min_m2, close_m), to_ll))
     door_at = modal[::max(1, -(-len(modal) // DOOR_MAX))] if door is not None else ()
     post = _posts(c, g, rd, levels, band, close_m)
+    pieces = ()
+    if pieces_kw is not None:
+        from .group_pieces import record_pieces
+        pieces = record_pieces(
+            c, g, rd.root, [(w, x) for w, x in zip(rd.levels, levels, strict=True)
+                            if w.kind == "lower" and x.accepted], pieces_kw,
+            lambda cells: _rings(cells, c, g, to_ll, min_m2),
+            lambda cells: _centre(cells, c, to_ll))
     floors = near_root[c.surf[near_root]]
     return _dc.replace(rec, levels=(root, *levels), perimeter=stretches, door_line=door,
                        root_how=how, z0_est=z0, posts=_sample(post, c, c.h, to_ll),
                        floors=_sample(floors, c, c.u, to_ll),
                        door_xy=tuple((float(c.e[i]), float(c.n[i])) for i in door_at),
                        door_cells=tuple(p[:2] for p in _ll_of(modal, c, c.h, to_ll, CELLS_MAX)),
-                       contacts=_root_contacts(c, meets, rd.root, to_ll))
+                       contacts=_root_contacts(c, meets, rd.root, to_ll), pieces=pieces)
 
 
 def _posts(c: _t.Any, g: _t.Any, rd: _t.Any, levels: _t.Sequence, band: float,

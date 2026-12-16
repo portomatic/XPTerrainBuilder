@@ -52,6 +52,7 @@ import typing as _t
 from shapely.geometry import Polygon
 from shapely.ops import unary_union
 
+from ..airport.group_pieces import level_ground
 from ..geom.parts import nonempty_polygon_parts
 
 __all__ = ["level_ground", "level_pieces"]
@@ -69,19 +70,23 @@ def _level_polygon(rings: _t.Sequence, to_xy: _t.Callable) -> "Polygon | None":
     return unary_union(ps) if ps else None
 
 
-def level_ground(y: float, lift: float, storey: float) -> float:
-    """The ground a level stands on (module doc): its floor ``y`` less its
-    ``lift`` when that lies in ``(0, storey)``, else ``y``."""
-    return float(y) - float(lift) if 0.0 < float(lift) < float(storey) else float(y)
+def _piece_rings(rec: _t.Any, y: float) -> "tuple | None":
+    """The rings of the record's level piece at ground ``y`` (its piece
+    table, ``airport/group_pieces``: the level and what rides it), ``None``
+    with no such piece."""
+    got = [p.rings for p in getattr(rec, "pieces", ()) or ()
+           if p.kind == "level" and abs(float(p.y) - y) <= 1e-6]
+    return tuple(r for rs in got for r in rs) if got else None
 
 
-def level_pieces(airport: _t.Any, law: _t.Any, held: _t.Sequence[Polygon]
-                 ) -> list[tuple[Polygon, int, float]]:
+def level_pieces(airport: _t.Any, law: _t.Any, held: _t.Sequence[Polygon],
+                 log: "list | None" = None) -> list[tuple[Polygon, int, float]]:
     """The accepted lower levels' footprints no pad of ``held`` holds
     (module doc), as ``(polygon, record gid, level y)``: the seat stands
     each at its level's ground (:func:`level_ground`; ``constraints/
     group_pads``), never at the group's root; ``[]`` when the outline
-    additions are off."""
+    additions are off.  ``log`` takes ``(gid, y, read m2, free m2, minted m2)``
+    per level."""
     from ..law.tables import storey_m
     from ..model.outline_pad import armed
     if law is None or not armed(law):
@@ -97,15 +102,21 @@ def level_pieces(airport: _t.Any, law: _t.Any, held: _t.Sequence[Polygon]
         for lv in rec.levels:
             if lv.kind != "lower" or not lv.accepted or lv.witness == "none":
                 continue
-            g = _level_polygon(lv.rings, to_xy)
+            y = round(level_ground(lv.y, lv.lift, storey), 3)
+            # its PIECE (rides rule): the level and what stands in its storey
+            rings = _piece_rings(rec, y)
+            g = _level_polygon(lv.rings if rings is None else rings, to_xy)
             if g is None:
                 continue
+            read = round(float(g.area), 1)
             if taken is not None and g.intersects(taken):
                 g = g.difference(taken)
             got = [q for q in nonempty_polygon_parts(g if g.is_valid else g.buffer(0.0))
                    if q.area >= min_m2]
+            if log is not None:
+                log.append((int(rec.gid), y, read, round(float(g.area), 1),
+                            round(float(sum(q.area for q in got)), 1)))
             if got:
-                y = round(level_ground(lv.y, lv.lift, storey), 3)
                 out.extend((q, int(rec.gid), y) for q in got)
                 taken = unary_union([taken, *got]) if taken is not None else unary_union(got)
     return out
