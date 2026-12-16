@@ -425,7 +425,12 @@ def deck_bridges(objects, cache, classification, airport, law, trenches=(),
             if not walled and (why := on_upper_level(upper, d.id, piece, bottom)):
                 notes.append(f"{where}: {why}")
                 continue
-            if _beside_a_building(frame, piece, roles):
+            # 22n reads a frame with a building as a building's deck; a taxi
+            # route or runway across the piece is itself the bridge's witness
+            # (an aircraft never rolls onto a building's roof; owner
+            # 2026-12-16T13:12Z: a taxiway bridge works alike everywhere)
+            if (_beside_a_building(frame, piece, roles)
+                    and carried_route(airport, piece)[0] == "road"):
                 notes.append(f"{where}: a building stands beside it in its frame (22n)")
                 continue
             sa, sb = (tuple(to_xy(lo, la) for la, lo in e) for e in pair)
