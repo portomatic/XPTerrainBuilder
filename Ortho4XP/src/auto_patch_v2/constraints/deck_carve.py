@@ -144,9 +144,16 @@ def _one_cut(decks, floors: dict[str, float]) -> dict[str, float]:
     "closer than would allow a full ramp up to grade, then back down again
     ... get cut like a single bridge, full depth between them, only two
     ramps on the outside"; ``geom/carve_profile.merged``) take the deepest
-    floor of the cut, so its floor is one level from deck to deck."""
+    floor of the cut, so its floor is one level from deck to deck.  A pack
+    span (RULINGS 2026-12-16a) keeps its own floor -- its underside's, the
+    pack's deck sized it: the cut between it and a neighbour runs straight
+    at full depth from floor to floor (``carve_profile._design``), never at
+    the deepest floor a kilometre of rail cap away; decks whose stretches
+    overlap stay one floor."""
     from ..geom.carve_profile import merged
     from ..geom.union_find import find_root
+    from ..model.structures import is_pack_span
+    own = {d.object_id for d in decks if is_pack_span(d)}
     ids = sorted(floors)
     at = {oid: k for k, oid in enumerate(ids)}
     parent = list(range(len(ids)))
@@ -159,8 +166,9 @@ def _one_cut(decks, floors: dict[str, float]) -> dict[str, float]:
             for (_a0, a1, oa), (b0, _b1, ob) in zip(st, st[1:], strict=False):
                 m = (s > a1) & (s < b0)
                 peak = float(np.max(r[m])) if m.any() else -math.inf
-                if b0 <= a1 or merged(b0 - a1, floors[oa], floors[ob], peak,
-                                      p.cap * _CAP_SHARE):
+                if b0 <= a1 or (oa not in own and ob not in own and
+                                merged(b0 - a1, floors[oa], floors[ob], peak,
+                                       p.cap * _CAP_SHARE)):
                     parent[find_root(parent, at[ob])] = find_root(parent, at[oa])
     low: dict[int, float] = {}
     for oid in ids:

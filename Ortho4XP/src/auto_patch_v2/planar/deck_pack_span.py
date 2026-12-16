@@ -50,13 +50,15 @@ _OWNED_SHARE = 0.1
 
 
 def _cell(m: _t.Any, x: float, y: float) -> "tuple[float, float] | None":
-    """``(top, low)`` of map ``m``'s cell under ``(x, y)``; ``None`` off it."""
+    """``(top, low)`` of map ``m``'s cell under ``(x, y)``; ``None`` off it
+    and where the cell stands no slab (its low IS its top: a sheet laid on
+    the ground, never a deck with an underside)."""
     g = m.layers
     j, i = int(math.floor((x - g.e0) / g.step)), int(math.floor((y - g.n0) / g.step))
     if not (0 <= i < g.low.shape[0] and 0 <= j < g.low.shape[1]):
         return None
     low, top = float(g.low[i, j]), float(g.top[i, j])
-    return (top, low) if math.isfinite(low) and math.isfinite(top) else None
+    return (top, low) if math.isfinite(low) and math.isfinite(top) and top > low else None
 
 
 def _crossings(bridge: LineString, under: _t.Sequence[LineString]) -> list[Point]:

@@ -150,3 +150,42 @@ def test_railways_are_profiled_and_never_answer_a_road_vertex():
                                 tags={"railway": "rail", "bridge": "yes"}), rail)
     assert not _osm_levelled(NS(points=[(0, 0), (1, 0)], tags={"railway": "rail"}))
     assert _osm_levelled(NS(points=[(0, 0), (1, 0)], tags={"highway": "service"}))
+
+
+def test_a_sheet_laid_on_the_ground_is_no_deck_over_the_way():
+    """A map whose low IS its top (no slab under the crossing) witnesses no
+    underside: no span (LGAV's -35 over a pack trench sheet)."""
+    from auto_patch_v2.planar.deck_pack_span import span_decks
+    law = _law()
+    ap = _airport()
+    m = ap.undersides[("dsf:obj1",)]
+    m.layers.top = m.layers.low.copy()
+    got, _notes = span_decks(ap, law)
+    assert got == ()
+
+
+def test_a_pack_span_keeps_its_own_floor_in_one_cut_with_a_deeper_neighbour():
+    """Two decks one cut joins (a rail cap's reach): a generated pair takes
+    the deepest floor, a pack span keeps its own (RULINGS 2026-12-16a)."""
+    from auto_patch_v2.constraints.deck_carve import _one_cut
+    from auto_patch_v2.model.structures import PACK_SPAN_WITNESS
+    p = NS(stretches=((0.0, 20.0, "a"), (300.0, 320.0, "b")), cap=0.0125,
+           terrain=tuple((float(s), GROUND) for s in range(0, 321, 10)),
+           stations=None)
+    path = NS(paths=(p,))
+
+    def deck(oid, witness):
+        return NS(object_id=oid, carve=path, witness=witness)
+    floors = {"a": 66.4, "b": 70.5}
+    import auto_patch_v2.constraints.deck_carve as dc
+    real = dc._path_stations
+    dc._path_stations = lambda q: (np.array([s for s, _z in q.terrain]),
+                                   np.array([z for _s, z in q.terrain]))
+    try:
+        gen = _one_cut([deck("a", "generated"), deck("b", "generated")], dict(floors))
+        own = _one_cut([deck("a", PACK_SPAN_WITNESS), deck("b", PACK_SPAN_WITNESS)],
+                       dict(floors))
+    finally:
+        dc._path_stations = real
+    assert gen == {"a": 66.4, "b": 66.4}
+    assert own == floors
