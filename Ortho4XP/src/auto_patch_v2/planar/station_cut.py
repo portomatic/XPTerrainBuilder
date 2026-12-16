@@ -26,7 +26,7 @@ chaining, survey and knife; ``geom/carve_profile``) sized by the ways:
   (:func:`_deck_stretches`; floor its underside less the ways' clearance)
   and every taxiway bridge over it (:func:`_bridge_stretches`; floor stage
   1's pavement over it less the slab and the clearance) -- each next one
-  outward from the station within a ramp's reach (``[tunnel]
+  outward from the station within two ramps' reach (``[tunnel]
   max_ramp_length_m``) of the last (:func:`_chain`).
 * ITS BAND (:func:`_band`): at each station of the path the joint corridor
   of the mapped rails and road carriageways (tertiary and up) running with
@@ -221,15 +221,17 @@ def _s_range(frame: PathFrame, geom) -> "tuple[float, float] | None":
     return float(s.min()), float(s.max())
 
 
-def _cell(m, x: float, y: float, slab: float) -> "tuple[float, float] | None":
+def _cell(m, x: float, y: float, slab: float, most: float) -> "tuple[float, float] | None":
     """``(top, low)`` of map ``m``'s cell under ``(x, y)`` where it stands a
-    deck's slab (``top - low >= slab``); ``None`` off it or on a sheet."""
+    deck's slab (``slab <= top - low <= most``); ``None`` off it, on a sheet
+    (a decal laid on the ground) or on a solid deeper than the clearance a
+    deck spans (a trench shell's wall or fill: never ground truth, 16b (1))."""
     g = m.layers
     j, i = int(math.floor((x - g.e0) / g.step)), int(math.floor((y - g.n0) / g.step))
     if not (0 <= i < g.low.shape[0] and 0 <= j < g.low.shape[1]):
         return None
     low, top = float(g.low[i, j]), float(g.top[i, j])
-    ok = math.isfinite(low) and math.isfinite(top) and top - low >= slab
+    ok = math.isfinite(low) and math.isfinite(top) and slab <= top - low <= most
     return (top, low) if ok else None
 
 
@@ -245,6 +247,7 @@ def _deck_stretches(frame: PathFrame, path: LineString, airport, law) -> list[Cu
     if not maps:
         return []
     slab = float(law.tables.structures.deck_gen.thickness_m)
+    most = float(law.tables.structures.tunnel.clearance_m)
     groups = {int(p): int(r.gid) for r in getattr(airport, "group_records", None) or ()
               for p in getattr(r, "pids", ()) or ()}
     gid_of = map_groups(airport, groups, frozenset())
@@ -268,7 +271,7 @@ def _deck_stretches(frame: PathFrame, path: LineString, airport, law) -> list[Cu
             x = bridge.intersection(ln)
             for p in (q for q in getattr(x, "geoms", [x]) if q.geom_type == "Point"):
                 for key, m in maps.items():
-                    got = _cell(m, p.x, p.y, slab) if key in gid_of else None
+                    got = _cell(m, p.x, p.y, slab, most) if key in gid_of else None
                     if got is not None and (best is None or got[1] < best[0]):
                         best = (got[1], got[0], key, float(airport.dem.z(p.x, p.y)))
         if best is None:
@@ -324,9 +327,10 @@ def _bridge_stretches(frame: PathFrame, path: LineString, airport, law, classifi
 
 
 def _chain(stretches: list[CutStretch], law) -> list[CutStretch]:
-    """The station's stretches and each next one outward within a ramp's
-    reach of the last (module doc), and any between them."""
-    gap = float(law.tables.structures.tunnel.max_ramp_length_m)
+    """The station's stretches and each next one outward within two ramps'
+    reach of the last -- the floor may rise between them and sink again
+    (owner 05:48Z) -- and any between them."""
+    gap = 2.0 * float(law.tables.structures.tunnel.max_ramp_length_m)
     own = [st for st in stretches if st.kind == STATION]
     if not own:
         return []
@@ -436,7 +440,8 @@ def _cells(cut: StationCut, law, dem) -> tuple:
 def _note(cut: StationCut, floor, bank) -> str:
     widths = [b[2] - b[1] for b in cut.band]
     return (f"station cut {cut.station} (RULINGS 2026-12-16b): path "
-            f"{PathFrame(cut.path).length:.0f} m, stretches "
+            f"{PathFrame(cut.path).length:.0f} m from {cut.path[0][0]:.0f},{cut.path[0][1]:.0f} to "
+            f"{cut.path[-1][0]:.0f},{cut.path[-1][1]:.0f}, stretches "
             + ", ".join(f"{q.kind} {q.key} s {q.s[0]:.0f}..{q.s[1]:.0f} est {q.estimate:.2f}"
                         for q in cut.stretches)
             + f"; band {min(widths):.1f}..{max(widths):.1f} m; "

@@ -59,14 +59,14 @@ def test_band_is_the_ways_running_together_and_no_wider():
     assert abs(hi - 39.0) < 1e-6                   # within the gap: it runs with them
 
 
-def test_chain_keeps_stretches_within_a_ramp_reach():
+def test_chain_keeps_stretches_within_two_ramps_reach():
     st = [CutStretch(STATION, (1000.0, 1100.0), "st", 1, -7.0, 0.0, 70.0),
           CutStretch(BRIDGE, (1500.0, 1530.0), "-1", -1, 0.0, 5.0, 71.0),
           CutStretch(DECK, (2000.0, 2010.0), "k", 1, -2.0, 5.0, 70.0),
-          CutStretch(DECK, (3000.0, 3010.0), "far", 1, -2.0, 5.0, 70.0),
+          CutStretch(DECK, (3300.0, 3310.0), "far", 1, -2.0, 5.0, 70.0),
           CutStretch(BRIDGE, (300.0, 320.0), "-2", -1, 0.0, 5.0, 71.0)]
     got = {q.key for q in P._chain(st, LAW)}
-    assert got == {"st", "-1", "k"}
+    assert got == {"st", "-1", "k", "-2"}
 
 
 def test_stage_two_levels_the_band_from_the_seat_and_leaves_pads_and_airside(monkeypatch):
