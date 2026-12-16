@@ -50,7 +50,7 @@ def _pack(tmp_path, features, **top):
     doc = {"type": "FeatureCollection", "schema": AG.SCHEMA, "source": "msfs",
            "icao": "ZZZZ", "height_datum": "msl", "features": features}
     doc.update(top)
-    (tmp_path / AG.FILENAME).write_text(json.dumps(doc), encoding="utf-8")
+    (tmp_path / AG.FILENAME).write_text(json.dumps(doc), encoding="utf-8", newline="\n")
     return str(tmp_path)
 
 

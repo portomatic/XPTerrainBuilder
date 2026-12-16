@@ -27,8 +27,9 @@ def _pack(tmp_path, rows):
     doc = {"type": "FeatureCollection", "schema": AG.SCHEMA, "height_datum": "msl",
            "features": [{"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [ring]},
                          "properties": {"kind": "flatten", "z_m": 340.0, "falloff_m": 0}}]}
-    (tmp_path / AG.FILENAME).write_text(json.dumps(doc), encoding="utf-8")
-    (tmp_path / DA.CSV_NAME).write_text("\n".join([HEADER, *rows]) + "\n", encoding="utf-8")
+    (tmp_path / AG.FILENAME).write_text(json.dumps(doc), encoding="utf-8", newline="\n")
+    (tmp_path / DA.CSV_NAME).write_text("\n".join([HEADER, *rows]) + "\n",
+                                        encoding="utf-8", newline="\n")
     return str(tmp_path)
 
 
