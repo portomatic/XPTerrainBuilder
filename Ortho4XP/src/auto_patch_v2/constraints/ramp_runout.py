@@ -452,9 +452,14 @@ def landing_runout_rows(planar: PlanarMap, law: Law, airport=None) -> list:
         z_hi = float(rec["z0_pred"]) + sg * float(rec.get("reach_m", 0.0))
         src = Source(GEN, LANDING_RUNOUT_RULING,
                      (f"face:{f.id}", str(f.ref), f"landing:{rec['landing']}"))
+        own = rec.get("design") is not None
         for v in sorted(face_vertex_set(planar, f)):
+            # a span floor YIELDS at its rim: a vertex it shares with any
+            # other face (a road, a lot) is that face's, never pulled down
+            # into the cut (``planar/span_floor``)
             if v in seen or v == dv or any(
-                    q in F and is_rigid_role(law, F[q].role) and str(F[q].ref) not in banks
+                    q in F and str(F[q].ref) not in banks and (
+                        is_rigid_role(law, F[q].role) or (own and str(F[q].ref) != str(f.ref)))
                     for q in planar.vertices[v].incident_faces):
                 continue
             seen.add(v)

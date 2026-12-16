@@ -50,7 +50,7 @@ def road_bridge_ceiling_rows(planar, law, airport) -> list[Row]:
     """One hard ceiling per lower-road vertex under each generated road
     bridge's span (module doc)."""
     from ..model.road_clearance import carriageway_width_m, deck_at, design_clearance_m
-    spans = _span_ceiling_rows(planar, law)
+    spans = _span_ceiling_rows(planar)
     bridges = [b for b in getattr(airport, "road_bridges", ()) or ()
                if b.get("levels") and len(b.get("axis_xy") or ()) >= 2
                and len(b.get("span_xy") or ()) >= 3]
@@ -83,12 +83,11 @@ def road_bridge_ceiling_rows(planar, law, airport) -> list[Row]:
     return [Band(v, None, z, src) for v, (z, src) in sorted(hi.items())] + spans
 
 
-def _span_ceiling_rows(planar, law) -> list[Row]:
+def _span_ceiling_rows(planar) -> list[Row]:
     """THE PACK'S SPANS (module doc): one hard row ``z_v - z_D <= ceiling``
     per span-floor strip vertex inside a deck's crossing (the lowest
-    ceiling where two crossings hold it); a vertex a rigid face holds (a
-    pad, the level) is that face's, never the strip's."""
-    from ..law.tables import is_rigid_role
+    ceiling where two crossings hold it); a vertex another face holds (a
+    road, a pad, the level) is that face's, never the strip's."""
     from ..model.planar import face_vertex_set
     from ..planar.span_floor import KIND
     from .platform import landing_vertices
@@ -114,7 +113,7 @@ def _span_ceiling_rows(planar, law) -> list[Row]:
                 x, y = planar.vertices[v].xy
                 if v == dv or not (x0 - 0.5 <= x <= x1 + 0.5 and y0 - 0.5 <= y <= y1 + 0.5) \
                         or not pr.covers(Point(x, y)) or any(
-                            q in planar.faces and is_rigid_role(law, planar.faces[q].role)
+                            q in planar.faces and str(planar.faces[q].ref) != str(f.ref)
                             for q in planar.vertices[v].incident_faces):
                     continue
                 if v not in hi or c < hi[v][0]:

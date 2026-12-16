@@ -114,7 +114,7 @@ def test_the_level_vertex_is_the_level_piece_never_its_bank():
 
 
 def test_the_ground_under_the_deck_takes_one_ceiling_over_the_level():
-    rows = span_ceiling_rows(_map(), LAW)
+    rows = span_ceiling_rows(_map())
     assert {r.terms for r in rows} == {((5, 1.0), (1, -1.0)), ((6, 1.0), (1, -1.0))}
     assert all(isinstance(r, Linear) and r.lo is None and r.hi == 0.5 for r in rows)
 
