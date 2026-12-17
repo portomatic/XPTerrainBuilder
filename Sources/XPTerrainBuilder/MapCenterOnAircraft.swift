@@ -1,5 +1,6 @@
 import SwiftUI
 import SceneryKit
+import SceneryMapKit
 
 /// The map's "Center on aircraft" button, beside the zoom controls
 /// (#2016): pans to the aircraft Fly's watch last reported and keeps the

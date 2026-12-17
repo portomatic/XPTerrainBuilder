@@ -1,5 +1,6 @@
 import SwiftUI
 import SceneryKit
+import SceneryMapKit
 
 /// A background airport-core sharpening's row in the Activity list
 /// (#2039, `ImageryCoresProgress`): the tile, "Sharpening airport imagery

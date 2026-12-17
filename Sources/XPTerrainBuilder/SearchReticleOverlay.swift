@@ -1,4 +1,5 @@
 import SwiftUI
+import SceneryMapKit
 
 /// The point a coordinate search went to (#1317). It stays on the map
 /// until the next search, or until the search field is cleared (Esc or

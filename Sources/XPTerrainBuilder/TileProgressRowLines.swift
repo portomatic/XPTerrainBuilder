@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import SceneryKit
+import SceneryMapKit
 
 /// The two text lines of a build-progress row (issue #694). Line one is
 /// the title alone, full width, tail-truncated only when it does not fit.

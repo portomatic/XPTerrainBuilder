@@ -1,5 +1,6 @@
 import SwiftUI
 import SceneryKit
+import SceneryMapKit
 
 /// The Patch box's save bar (patch-editor spec §4, mockup): "● N unsaved
 /// edits", "Revert to auto…" with its confirmation INSIDE the pane, Save

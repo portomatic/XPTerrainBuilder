@@ -1,5 +1,6 @@
 import SwiftUI
 import SceneryKit
+import SceneryMapKit
 
 /// Fly mode's map layers (spec §4.3 (4, 6), §14; #2001; lane U2): the
 /// corridor tiles by key item (#2031: a build under way pulses, a tile not

@@ -1,28 +1,42 @@
 import SwiftUI
 import AppKit
 
+/// A right-click menu a host builds for one map location (#938): the menu
+/// and whatever object its items target, kept alive while it is open.
+public protocol MapContextMenu: AnyObject {
+    var menu: NSMenu { get }
+}
+
 /// Delivers scroll-wheel and trackpad-pinch events to the map without
 /// interfering with clicks or drags. SwiftUI has no scroll-wheel gesture, so
 /// this installs local event monitors and consumes events whose cursor is
 /// over the catcher's frame; hitTest is nil so mouse events pass through to
 /// the SwiftUI gestures beneath.
-struct ScrollZoomCatcher: NSViewRepresentable {
+public struct ScrollZoomCatcher: NSViewRepresentable {
     /// (location in SwiftUI coords, adjusted delta)
-    let onScroll: (CGPoint, Double) -> Void
-    let onMagnify: (CGPoint, Double) -> Void
+    public let onScroll: (CGPoint, Double) -> Void
+    public let onMagnify: (CGPoint, Double) -> Void
     /// A right-click at a location → the menu to show there (#938), or nil
     /// to let the click through.
-    var onRightClick: ((CGPoint) -> TileContextMenu?)? = nil
+    public var onRightClick: ((CGPoint) -> MapContextMenu?)? = nil
 
-    final class Catcher: NSView {
+    public init(onScroll: @escaping (CGPoint, Double) -> Void,
+                onMagnify: @escaping (CGPoint, Double) -> Void,
+                onRightClick: ((CGPoint) -> MapContextMenu?)? = nil) {
+        self.onScroll = onScroll
+        self.onMagnify = onMagnify
+        self.onRightClick = onRightClick
+    }
+
+    public final class Catcher: NSView {
         var onScroll: ((CGPoint, Double) -> Void)?
         var onMagnify: ((CGPoint, Double) -> Void)?
-        var onRightClick: ((CGPoint) -> TileContextMenu?)?
+        var onRightClick: ((CGPoint) -> MapContextMenu?)?
         private var monitors: [Any] = []
 
-        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        public override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-        override func viewDidMoveToWindow() {
+        public override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             removeMonitors()
             guard window != nil else { return }
@@ -69,7 +83,7 @@ struct ScrollZoomCatcher: NSViewRepresentable {
         deinit { removeMonitors() }
     }
 
-    func makeNSView(context: Context) -> Catcher {
+    public func makeNSView(context: Context) -> Catcher {
         let view = Catcher()
         view.onScroll = onScroll
         view.onMagnify = onMagnify
@@ -77,13 +91,13 @@ struct ScrollZoomCatcher: NSViewRepresentable {
         return view
     }
 
-    func updateNSView(_ view: Catcher, context: Context) {
+    public func updateNSView(_ view: Catcher, context: Context) {
         view.onScroll = onScroll
         view.onMagnify = onMagnify
         view.onRightClick = onRightClick
     }
 
-    static func dismantleNSView(_ view: Catcher, coordinator: ()) {
+    public static func dismantleNSView(_ view: Catcher, coordinator: ()) {
         view.removeMonitors()
     }
 }

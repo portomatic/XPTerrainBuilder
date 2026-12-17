@@ -1,5 +1,6 @@
 import Foundation
 import SceneryKit
+import SceneryMapKit
 
 /// Persisted engine tile-scan results (built + installed tiles and the
 /// World pack's tile states), keyed by the exact (working dir, Custom

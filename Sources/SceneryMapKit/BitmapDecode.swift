@@ -12,8 +12,8 @@ import ImageIO
 /// on the main thread — 1.0.590 hung there for good. Redrawing into a
 /// CGBitmapContext leaves an image whose provider is the bitmap's own bytes,
 /// so the render only uploads pixels.
-enum BitmapDecode {
-    static func image(data: Data) -> CGImage? {
+public enum BitmapDecode {
+    public static func image(data: Data) -> CGImage? {
         dispatchPrecondition(condition: .notOnQueue(.main))
         guard let source = CGImageSourceCreateWithData(data as CFData, [
             kCGImageSourceShouldCache: false,
@@ -25,7 +25,7 @@ enum BitmapDecode {
     }
 
     /// `image` drawn into a premultiplied RGBA bitmap context: decoded now.
-    static func bitmap(_ image: CGImage) -> CGImage? {
+    public static func bitmap(_ image: CGImage) -> CGImage? {
         let width = image.width, height = image.height
         guard width > 0, height > 0,
               let ctx = CGContext(data: nil, width: width, height: height,

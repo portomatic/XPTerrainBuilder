@@ -1,5 +1,6 @@
 import SwiftUI
 import SceneryKit
+import SceneryMapKit
 
 /// Detail's "Only these" airports (#2397): the selected tiles' airports,
 /// largest first, from the engine (`detail_airports`), each a checkbox;

@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import SceneryKit
+import SceneryMapKit
 
 /// What the patch layer copies for an issue report (#1281; Qt
 /// `O4_Qt_Patch_Reference` and `PatchEditor.add_copy_actions`): a node's

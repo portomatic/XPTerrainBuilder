@@ -1,5 +1,6 @@
 import SwiftUI
 import SceneryKit
+import SceneryMapKit
 
 /// The app's text size in SwiftUI (#827). macOS has no Dynamic Type, so
 /// the scale (SceneryKit `TextScale`, stored under `TextScale.prefKey`)
@@ -7,16 +8,7 @@ import SceneryKit
 /// (`textScaleRoot`), and text sized by a semantic style reads it through
 /// `scaledFont` — the same style at Actual Size, its macOS point size
 /// times the scale otherwise.
-private struct TextScaleEnvironmentKey: EnvironmentKey {
-    static let defaultValue = TextScale.defaultValue
-}
-
-extension EnvironmentValues {
-    var textScale: Double {
-        get { self[TextScaleEnvironmentKey.self] }
-        set { self[TextScaleEnvironmentKey.self] = newValue }
-    }
-}
+// The environment value itself is SceneryMapKit's (`TextScaleEnvironment`).
 
 extension Font.TextStyle {
     /// The style's macOS point size at Actual Size.

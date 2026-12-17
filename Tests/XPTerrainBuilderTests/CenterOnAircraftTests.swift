@@ -1,5 +1,6 @@
 import XCTest
 import SceneryKit
+import SceneryMapKit
 @testable import XPTerrainBuilder
 
 /// The map's "Center on aircraft" button (#2016): current only while a

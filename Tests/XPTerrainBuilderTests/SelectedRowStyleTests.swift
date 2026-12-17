@@ -1,6 +1,7 @@
 import XCTest
 import SwiftUI
 import SceneryKit
+import SceneryMapKit
 @testable import XPTerrainBuilder
 
 /// Owner 2026-11-17T16:04Z: a selected Activity row is filled with the

@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import SceneryKit
+import SceneryMapKit
 
 // Edit mode on the map (patch-editor spec §4, §3.3; mockup interaction
 // table; #1325: the same table as Qt's `O4_Qt_Patch_Gestures`):

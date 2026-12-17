@@ -2,6 +2,7 @@ import Foundation
 import Combine
 import SwiftUI
 import SceneryKit
+import SceneryMapKit
 
 /// The pack reference outlines under the patch layer (spec §0 A4, §2, §4;
 /// mockup "pack apt.dat"): the pack's own apt.dat pavement and boundary

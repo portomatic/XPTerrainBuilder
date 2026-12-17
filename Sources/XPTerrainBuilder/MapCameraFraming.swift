@@ -1,4 +1,5 @@
 import CoreGraphics
+import SceneryMapKit
 
 /// Framing one 1°×1° tile (issue #816: clicking a tile's Activity row
 /// shows that tile on the map).

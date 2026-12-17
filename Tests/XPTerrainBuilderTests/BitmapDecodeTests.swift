@@ -3,6 +3,7 @@ import CoreGraphics
 import ImageIO
 import UniformTypeIdentifiers
 @testable import XPTerrainBuilder
+import SceneryMapKit
 
 /// #2310: map imagery reaches the renderer as a plain bitmap, decoded off
 /// the main thread — never an ImageIO-backed JPEG whose decode the draw

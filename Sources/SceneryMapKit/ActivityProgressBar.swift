@@ -9,16 +9,21 @@ import SwiftUI
 /// the selected-row style of `SelectedRowStyle` (#2139). Elsewhere it is
 /// the system bar, tinted. Qt twin: `O4_Qt_Activity_Delegate` paints the
 /// same on its selected rows.
-struct ActivityProgressBar: View {
-    let fraction: Double
-    let tint: Color
+public struct ActivityProgressBar: View {
+    public let fraction: Double
+    public let tint: Color
     @Environment(\.backgroundProminence) private var prominence
 
     /// The emphasized bar's colours: what reads on any accent colour.
-    static let emphasizedFill = Color.white
-    static let emphasizedTrack = Color.black.opacity(0.28)
+    public init(fraction: Double, tint: Color) {
+        self.fraction = fraction
+        self.tint = tint
+    }
 
-    var body: some View {
+    public static let emphasizedFill = Color.white
+    public static let emphasizedTrack = Color.black.opacity(0.28)
+
+    public var body: some View {
         let value = min(max(fraction, 0), 1)
         if SelectedRowStyle.isEmphasized(prominence) {
             // The system bar keeps the row's layout; drawn over, hidden.

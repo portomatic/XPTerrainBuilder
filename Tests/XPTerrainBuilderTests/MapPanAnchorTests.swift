@@ -1,5 +1,6 @@
 import XCTest
 @testable import XPTerrainBuilder
+import SceneryMapKit
 
 /// #2214: a click on the map jumped back to the airport looked at before.
 /// A drag SwiftUI cancels never reaches `onEnded`, so the pan anchor it

@@ -1,5 +1,6 @@
 import SwiftUI
 import SceneryKit
+import SceneryMapKit
 
 @main
 struct XPTerrainBuilderApp: App {

@@ -693,5 +693,15 @@
   "path": "Ortho4XP/src/auto_patch_v2/airport/sheet_level.py",
   "name": "SheetPiece",
   "reason": "a graded level's piece (lane lgraded): sheet_pieces' public return type, read by planar/sheet_cut through its fields; pickled into captures"
+ },
+ {
+  "path": "Ortho4XP/src/O4_Imagery_Sources.py",
+  "name": "api_key",
+  "reason": "the imagery-key store's read for another app (XPAirportBuilder, docs/SceneryMapKit.md); read by no module here, pinned by test_imagery_api_key_store"
+ },
+ {
+  "path": "Ortho4XP/src/O4_Imagery_Sources.py",
+  "name": "set_api_key",
+  "reason": "the imagery-key store's write for another app (XPAirportBuilder, docs/SceneryMapKit.md); read by no module here, pinned by test_imagery_api_key_store"
  }
 ]

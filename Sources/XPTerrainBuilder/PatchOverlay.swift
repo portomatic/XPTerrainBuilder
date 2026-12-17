@@ -1,5 +1,6 @@
 import SwiftUI
 import SceneryKit
+import SceneryMapKit
 
 /// A `PatchDocument` projected once into the map's world units (longitude,
 /// mercator Y), so a frame is one multiply-add per point. Shapes are kept

@@ -1,6 +1,7 @@
 import Foundation
 import Combine
 import SceneryKit
+import SceneryMapKit
 
 /// The patch layer's state (patch-editor spec §4 "Display", issue #46):
 /// which airport's patch the zoomed-in map shows, its document, and the
