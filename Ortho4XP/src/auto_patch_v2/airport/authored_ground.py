@@ -53,7 +53,7 @@ import numpy as np
 
 from ..geom.authored_ground import Feature, compose
 
-__all__ = ["FILENAME", "SCHEMA", "read", "path_in", "pack_has_ground", "digest",
+__all__ = ["ENABLED", "FILENAME", "SCHEMA", "read", "path_in", "pack_has_ground", "digest",
            "log_line"]
 
 #: the file a pack ships its authored ground in, at its root
@@ -79,9 +79,16 @@ class Ground:
                 float(b[:, 2].max()) + pad_deg, float(b[:, 3].max()) + pad_deg)
 
 
+#: Owner 2026-12-17T05:31Z: MSFS authored ground is DISABLED until a
+#: better export (two misses, lmsfsA/lmsfsB).  Off, a pack's file is never
+#: seen: its objects go through our grouping and seating like any pack.
+ENABLED = False
+
+
 def path_in(pack_root: str | None) -> str:
-    """The authored-ground file of a pack (``""`` without a pack)."""
-    return os.path.join(pack_root, FILENAME) if pack_root else ""
+    """The authored-ground file of a pack (``""`` without a pack, or while
+    authored ground is disabled)."""
+    return os.path.join(pack_root, FILENAME) if pack_root and ENABLED else ""
 
 
 def pack_has_ground(pack_root: str | None) -> bool:

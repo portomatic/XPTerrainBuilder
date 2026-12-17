@@ -8,11 +8,22 @@ import math
 import sys
 from pathlib import Path
 
+import pytest
+
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent / "tools" / "harness"), str(HERE.parent / "tools")]
 
 import drawn_authored as DA  # noqa: E402
 from auto_patch_v2.airport import authored_ground as AG  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _authored_ground_on(monkeypatch):
+    """The dormant MSFS authored-ground path stays tested while the owner
+    has it disabled (2026-12-17)."""
+    from auto_patch_v2.airport import authored_ground as _AG
+    monkeypatch.setattr(_AG, "ENABLED", True)
+
 
 LON0, LAT0 = -112.0, 33.43
 KX = 111_320.0 * math.cos(math.radians(LAT0))

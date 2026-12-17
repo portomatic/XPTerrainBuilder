@@ -15,6 +15,15 @@ import pytest
 
 from auto_patch_v2.airport import authored_ground as AG
 
+
+@pytest.fixture(autouse=True)
+def _authored_ground_on(monkeypatch):
+    """The dormant MSFS authored-ground path stays tested while the owner
+    has it disabled (2026-12-17)."""
+    from auto_patch_v2.airport import authored_ground as _AG
+    monkeypatch.setattr(_AG, "ENABLED", True)
+
+
 LON0, LAT0 = -112.0, 33.43
 #: metres per degree at LAT0 (the module's own local plane)
 KX = 111_320.0 * math.cos(math.radians(LAT0))
