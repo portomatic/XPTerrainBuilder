@@ -32,32 +32,32 @@
  {
   "path": "Ortho4XP/src/O4_App_Modes.py",
   "name": "flight_loaded",
-  "reason": "public type/helper of a flight-manager / World / lane module used inside it and named in its docstring contract; kept public for the next phase's caller (spec flight-manager-and-world-20261110 \u00a716)"
+  "reason": "public type/helper of a flight-manager / World / lane module used inside it and named in its docstring contract; kept public for the next phase's caller (spec flight-manager-and-world-20261110 §16)"
  },
  {
   "path": "Ortho4XP/src/O4_DDS_Tiers.py",
   "name": "tier_from_dds",
-  "reason": "#1992 P1a's specified tier cut (spec \u00a74.6, \u00a714 P1a round-trip twin); its production readers are the P2 downgrade and P3 tier landing of the same spec, the next phases"
+  "reason": "#1992 P1a's specified tier cut (spec §4.6, §14 P1a round-trip twin); its production readers are the P2 downgrade and P3 tier landing of the same spec, the next phases"
  },
  {
   "path": "Ortho4XP/src/O4_Flight_Plan.py",
   "name": "parse_simbrief_json",
-  "reason": "public API of a flight-manager / World module (spec flight-manager-and-world-20261110 \u00a716) exercised by its twin; the app/engine caller lands in a later phase (W2/F1b/U3)"
+  "reason": "public API of a flight-manager / World module (spec flight-manager-and-world-20261110 §16) exercised by its twin; the app/engine caller lands in a later phase (W2/F1b/U3)"
  },
  {
   "path": "Ortho4XP/src/O4_Flight_Schedule.py",
   "name": "Item",
-  "reason": "public type/helper of a flight-manager / World / lane module used inside it and named in its docstring contract; kept public for the next phase's caller (spec flight-manager-and-world-20261110 \u00a716)"
+  "reason": "public type/helper of a flight-manager / World / lane module used inside it and named in its docstring contract; kept public for the next phase's caller (spec flight-manager-and-world-20261110 §16)"
  },
  {
   "path": "Ortho4XP/src/O4_Flight_Schedule.py",
   "name": "feasible",
-  "reason": "public API of a flight-manager / World module (spec flight-manager-and-world-20261110 \u00a716) exercised by its twin; the app/engine caller lands in a later phase (W2/F1b/U3)"
+  "reason": "public API of a flight-manager / World module (spec flight-manager-and-world-20261110 §16) exercised by its twin; the app/engine caller lands in a later phase (W2/F1b/U3)"
  },
  {
   "path": "Ortho4XP/src/O4_Flight_Schedule.py",
   "name": "margin_s",
-  "reason": "public API of a flight-manager / World module (spec flight-manager-and-world-20261110 \u00a716) exercised by its twin; the app/engine caller lands in a later phase (W2/F1b/U3)"
+  "reason": "public API of a flight-manager / World module (spec flight-manager-and-world-20261110 §16) exercised by its twin; the app/engine caller lands in a later phase (W2/F1b/U3)"
  },
  {
   "path": "Ortho4XP/src/O4_Imagery_OnDemand_Index.py",
@@ -142,17 +142,17 @@
  {
   "path": "Ortho4XP/src/O4_World_Window.py",
   "name": "load_box",
-  "reason": "public API of a flight-manager / World module (spec flight-manager-and-world-20261110 \u00a716) exercised by its twin; the app/engine caller lands in a later phase (W2/F1b/U3)"
+  "reason": "public API of a flight-manager / World module (spec flight-manager-and-world-20261110 §16) exercised by its twin; the app/engine caller lands in a later phase (W2/F1b/U3)"
  },
  {
   "path": "Ortho4XP/src/O4_XPlane_Log.py",
   "name": "DsfLoad",
-  "reason": "public type/helper of a flight-manager / World / lane module used inside it and named in its docstring contract; kept public for the next phase's caller (spec flight-manager-and-world-20261110 \u00a716)"
+  "reason": "public type/helper of a flight-manager / World / lane module used inside it and named in its docstring contract; kept public for the next phase's caller (spec flight-manager-and-world-20261110 §16)"
  },
  {
   "path": "Ortho4XP/src/O4_XPlane_Log.py",
   "name": "parse_dsf_load",
-  "reason": "public API of a flight-manager / World module (spec flight-manager-and-world-20261110 \u00a716) exercised by its twin; the app/engine caller lands in a later phase (W2/F1b/U3)"
+  "reason": "public API of a flight-manager / World module (spec flight-manager-and-world-20261110 §16) exercised by its twin; the app/engine caller lands in a later phase (W2/F1b/U3)"
  },
  {
   "path": "Ortho4XP/src/auto_patch/engine_v2.py",
@@ -207,7 +207,7 @@
  {
   "path": "Ortho4XP/src/auto_patch_v2/airport/zero_level_seat.py",
   "name": "pile_unit_zero",
-  "reason": "one of the module's two \u00a716g unit-zero readers (#2118, spec: rim + pile), composed by unit_zero; public beside rim_unit_zero, which anchor_rule names"
+  "reason": "one of the module's two §16g unit-zero readers (#2118, spec: rim + pile), composed by unit_zero; public beside rim_unit_zero, which anchor_rule names"
  },
  {
   "path": "Ortho4XP/src/auto_patch_v2/airport/zero_level_seat.py",
@@ -217,22 +217,22 @@
  {
   "path": "Ortho4XP/src/auto_patch_v2/airport/touching_steps.py",
   "name": "base_lines",
-  "reason": "#2110 R3 \u00a74 instrument: read-only touching-pair / touch-group / base-plan tables printed by tools/v2_rebake_replay.py touch (the lane bar), never by the engine"
+  "reason": "#2110 R3 §4 instrument: read-only touching-pair / touch-group / base-plan tables printed by tools/v2_rebake_replay.py touch (the lane bar), never by the engine"
  },
  {
   "path": "Ortho4XP/src/auto_patch_v2/airport/touching_steps.py",
   "name": "census_touching_steps",
-  "reason": "#2110 R3 \u00a74 instrument: read-only touching-pair / touch-group / base-plan tables printed by tools/v2_rebake_replay.py touch (the lane bar), never by the engine"
+  "reason": "#2110 R3 §4 instrument: read-only touching-pair / touch-group / base-plan tables printed by tools/v2_rebake_replay.py touch (the lane bar), never by the engine"
  },
  {
   "path": "Ortho4XP/src/auto_patch_v2/airport/touching_steps.py",
   "name": "group_lines",
-  "reason": "#2110 R3 \u00a74 instrument: read-only touching-pair / touch-group / base-plan tables printed by tools/v2_rebake_replay.py touch (the lane bar), never by the engine"
+  "reason": "#2110 R3 §4 instrument: read-only touching-pair / touch-group / base-plan tables printed by tools/v2_rebake_replay.py touch (the lane bar), never by the engine"
  },
  {
   "path": "Ortho4XP/src/auto_patch_v2/airport/touching_steps.py",
   "name": "touching_lines",
-  "reason": "#2110 R3 \u00a74 instrument: read-only touching-pair / touch-group / base-plan tables printed by tools/v2_rebake_replay.py touch (the lane bar), never by the engine"
+  "reason": "#2110 R3 §4 instrument: read-only touching-pair / touch-group / base-plan tables printed by tools/v2_rebake_replay.py touch (the lane bar), never by the engine"
  },
  {
   "path": "Ortho4XP/src/auto_patch_v2/planar/__main__.py",
@@ -382,17 +382,17 @@
  {
   "path": "Ortho4XP/src/o4_engine/flight_commands.py",
   "name": "flight_plan_read",
-  "reason": "public API of a flight-manager / World module (spec flight-manager-and-world-20261110 \u00a716) exercised by its twin; the app/engine caller lands in a later phase (W2/F1b/U3)"
+  "reason": "public API of a flight-manager / World module (spec flight-manager-and-world-20261110 §16) exercised by its twin; the app/engine caller lands in a later phase (W2/F1b/U3)"
  },
  {
   "path": "Ortho4XP/src/o4_engine/flight_commands.py",
   "name": "flight_plans_list",
-  "reason": "public API of a flight-manager / World module (spec flight-manager-and-world-20261110 \u00a716) exercised by its twin; the app/engine caller lands in a later phase (W2/F1b/U3)"
+  "reason": "public API of a flight-manager / World module (spec flight-manager-and-world-20261110 §16) exercised by its twin; the app/engine caller lands in a later phase (W2/F1b/U3)"
  },
  {
   "path": "Ortho4XP/src/o4_engine/flight_commands.py",
   "name": "plan_wire",
-  "reason": "public type/helper of a flight-manager / World / lane module used inside it and named in its docstring contract; kept public for the next phase's caller (spec flight-manager-and-world-20261110 \u00a716)"
+  "reason": "public type/helper of a flight-manager / World / lane module used inside it and named in its docstring contract; kept public for the next phase's caller (spec flight-manager-and-world-20261110 §16)"
  },
  {
   "path": "Ortho4XP/src/o4_engine/flight_job_run.py",
@@ -407,7 +407,7 @@
  {
   "path": "Ortho4XP/src/o4_engine/flight_record.py",
   "name": "flight_id",
-  "reason": "public API of a flight-manager / World module (spec flight-manager-and-world-20261110 \u00a716) exercised by its twin; the app/engine caller lands in a later phase (W2/F1b/U3)"
+  "reason": "public API of a flight-manager / World module (spec flight-manager-and-world-20261110 §16) exercised by its twin; the app/engine caller lands in a later phase (W2/F1b/U3)"
  },
  {
   "path": "Ortho4XP/src/o4_engine/imagery_after_build.py",
@@ -437,12 +437,12 @@
  {
   "path": "Ortho4XP/src/patch_library/checks.py",
   "name": "main",
-  "reason": "entry point: `python -m patch_library.checks` \u2014 the patch library repository's GitHub Actions workflow (library_template/.github/workflows/check.yml) runs it from a sparse checkout"
+  "reason": "entry point: `python -m patch_library.checks` — the patch library repository's GitHub Actions workflow (library_template/.github/workflows/check.yml) runs it from a sparse checkout"
  },
  {
   "path": "Ortho4XP/src/patch_library/index.py",
   "name": "main",
-  "reason": "entry point: `python -m patch_library.index` \u2014 the patch library repository's GitHub Actions workflow (library_template/.github/workflows/index.yml) runs it from a sparse checkout"
+  "reason": "entry point: `python -m patch_library.index` — the patch library repository's GitHub Actions workflow (library_template/.github/workflows/index.yml) runs it from a sparse checkout"
  },
  {
   "path": "Ortho4XP/src/auto_patch_v2/airport/deck_skin.py",
@@ -627,7 +627,7 @@
  {
   "path": "Ortho4XP/src/auto_patch_v2/airport/group_write.py",
   "name": "GroupWrite",
-  "reason": "the result record write_groups returns (spec beta12-seating-core \u00a75, R3 G4); placement_write reads its fields, and the twin and rigidity check build on it"
+  "reason": "the result record write_groups returns (spec beta12-seating-core §5, R3 G4); placement_write reads its fields, and the twin and rigidity check build on it"
  },
  {
   "path": "Ortho4XP/src/auto_patch_v2/geom/water_line.py",
@@ -637,7 +637,7 @@
  {
   "path": "Ortho4XP/src/auto_patch_v2/constraints/group_publish.py",
   "name": "seat_before_pads",
-  "reason": "the contacts rule read blind to the G3b pads (spec beta12-g3-review-20261208 \u00a74 R3, frozen API); resolve calls it in-module, test_group_pad_stage pins it"
+  "reason": "the contacts rule read blind to the G3b pads (spec beta12-g3-review-20261208 §4 R3, frozen API); resolve calls it in-module, test_group_pad_stage pins it"
  },
  {
   "path": "Ortho4XP/src/O4_Machine_Shed.py",
@@ -683,5 +683,20 @@
   "path": "Ortho4XP/src/O4_Imagery_Sources.py",
   "name": "set_api_key",
   "reason": "the imagery-key store's write for another app (XPAirportBuilder, docs/SceneryMapKit.md); read by no module here, pinned by test_imagery_api_key_store"
+ },
+ {
+  "path": "Ortho4XP/src/O4_Airport_Elevation_Insets.py",
+  "name": "inset_index_boxes",
+  "reason": "read through the inset module the pipeline hands to elevation_access.resting_provider_ask (that package never imports the pipeline), so no static import sees it"
+ },
+ {
+  "path": "Ortho4XP/src/O4_Airport_Elevation_Insets.py",
+  "name": "resting_inset_providers",
+  "reason": "read through the inset module the pipeline hands to elevation_access.resting_provider_ask (that package never imports the pipeline), so no static import sees it"
+ },
+ {
+  "path": "Ortho4XP/src/O4_Qt_Map_Host.py",
+  "name": "MapHostLayers",
+  "reason": "the SceneryMapKit host protocol (#2444, owner 2026-12-16): the Qt mirror of the map-host seam XPAirportBuilder implements; typed against, never called"
  }
 ]

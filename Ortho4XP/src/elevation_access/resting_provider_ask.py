@@ -142,7 +142,8 @@ def settle_resting_providers(tile, airports, refetch, insets,
                              wait_s=ASK_WAIT_S):
     """Ask the user about the tile's resting preferred providers (module
     doc) and act on the answer: ``refetch()`` re-runs the inset pass after
-    a wait (``insets``: the caller's inset module); "Build now" lands the codes on ``tile.excused_dem_providers``.
+    a wait (``insets``: the caller's inset module); "Build now" lands
+    the codes on ``tile.excused_dem_providers``.
     Returns the answer last acted on (``"wait"``, ``"build_now"``) or
     ``None`` (nothing resting, nobody to ask, no reply, stopped)."""
     stem = "%+03d%+04d" % (tile.lat, tile.lon)
