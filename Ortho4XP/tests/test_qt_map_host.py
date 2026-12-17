@@ -107,3 +107,20 @@ def test_without_a_host_the_map_is_this_apps(view):
     assert view._host is None and view.favorite_stars
     view.set_custom_airports([("XXXX", 45.5, 5.5, True)])
     assert view._airport_layer._custom[0][3] is True
+
+
+#: The modules another app imports (docs/SceneryMapKit.md).
+HOST_IMPORTS = ("O4_Qt_Map", "O4_Qt_Map_Host", "O4_Airport_Search", "O4_Imagery_Sources",
+                "O4_Qt_Imagery_Menu", "O4_Qt_Activity_List", "O4_Qt_Build_History")
+
+
+def test_the_twins_import_without_the_app_window():
+    """No app model in the library: none of them pulls in the window."""
+    import subprocess
+    src = os.path.join(os.path.dirname(__file__), "..", "src")
+    code = ("import sys; " + "; ".join(f"import {m}" for m in HOST_IMPORTS)
+            + "; print('O4_Qt_GUI' in sys.modules)")
+    out = subprocess.run([sys.executable, "-c", code], cwd=src, capture_output=True,
+                         text=True, check=True,
+                         env={**os.environ, "QT_QPA_PLATFORM": "offscreen"})
+    assert out.stdout.strip().splitlines()[-1] == "False"
