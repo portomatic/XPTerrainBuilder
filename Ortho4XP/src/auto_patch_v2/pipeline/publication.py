@@ -875,6 +875,11 @@ def publication(planar: PlanarMap, law: Law, airport: Airport,
             "eat_rects": ([] if cs is None
                           else _eat_rects(planar, cs)
                           + _eat_report_rects(planar, law, airport)),
+            # hybrid spec msfs-authored-ground §3.3 (Rule H): the kept
+            # authored cores' hard pins ``[lat, lon, order, cut]`` and each
+            # pinned feature's falloff ring, so the census stamps the pack's
+            # own rows apart (``check_grade.stamp_authored``)
+            **_authored_pins(planar, airport, cs),
             "tunnel_objects": tunnel_objects(planar, airport),
             "tunnel_mouth_depths": tunnel_mouth_depths(planar, airport),
             # RULINGS 2026-10-26k (#1343): the cuts a pack PORTAL pins — the
@@ -912,6 +917,28 @@ def publication(planar: PlanarMap, law: Law, airport: Airport,
     if _doc.get("pad_airside_renode") is None:
         _doc.pop("pad_airside_renode", None)
     return _doc
+
+
+def _authored_pins(planar: PlanarMap, airport: Airport, cs: _t.Any) -> dict[str, _t.Any]:
+    """``authored_pins`` / ``authored_falloff`` (Rule H; absent with no pin)
+    and ``authored_classes`` (the drawn gate's populations)."""
+    from ..constraints.authored_ground import CUT_KEPT
+    pins = [p for p in (getattr(cs, "pins", ()) or ()) if p.source.generator == "authored_ground"]
+    ground = getattr(airport, "authored_ground", None)
+    if ground is None:
+        return {}
+    # DEM prep's verdict per feature, for the drawn gate's populations
+    cls = {"authored_classes": {str(k): int(c.cls) for k, c in sorted(ground.classes.items())}
+           } if ground.classes else {}
+    if not pins:
+        return cls
+    from ..airport.authored_ground import falloff_ring_ll
+    orders = sorted({int(p.source.inputs[1]) for p in pins})
+    return {**cls,
+            "authored_pins": [[planar.vertices[p.v].key[0], planar.vertices[p.v].key[1],
+                               int(p.source.inputs[1]), p.source.ruling == CUT_KEPT]
+                              for p in pins if p.v in planar.vertices],
+            "authored_falloff": {str(k): falloff_ring_ll(ground, k) for k in orders}}
 
 
 def _deck_anchor_records(planar: PlanarMap, law: Law) -> list[dict]:

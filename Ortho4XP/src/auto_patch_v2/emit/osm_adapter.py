@@ -177,6 +177,9 @@ SIDECAR_KEYS: tuple[str, ...] = (
     # the band" from the law the BUILD ran under and never from a
     # constant of its own
     "seam_half_width_m",
+    # hybrid spec msfs-authored-ground §3.3 (Rule H): the pack's kept
+    # authored pins and falloff rings (``check_grade.stamp_authored``)
+    "authored_pins", "authored_falloff", "authored_classes",
     "tunnel_objects",   # RULINGS 2026-09-05k-1: the object corridors (``pipeline/publication.tunnel_objects``)
     # #1028: a slid mouth's own depth (``pipeline/publication.tunnel_mouth_depths``)
     "tunnel_mouth_depths",

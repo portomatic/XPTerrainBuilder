@@ -125,21 +125,26 @@ def _raster_z(dem: _t.Any, tile_lat: float, tile_lon: float,
     return out
 
 
-def _airside(root: str, xplane_root: str | None, law: _t.Any) -> _t.Any:
-    """The apt.dat airside (``authored_ground.airside_ll``) of every airport
-    the pack's own apt.dat carries, as the build reads each."""
+def _airside(root: str, xplane_root: str | None, law: _t.Any) -> tuple[_t.Any, _t.Any]:
+    """``(airside, runways)`` (``authored_ground.airside_ll``) of every
+    airport the pack's own apt.dat carries, as the build reads each."""
     import shapely
+    from auto_patch_v2.airport.load import read_apt
     from O4_Scenery_Packs import earth_nav_data
     from auto_patch_v2.airport import authored_ground as AG
     from auto_patch_v2.airport.apt_dat import airports_in
     path = os.path.join(earth_nav_data(root), "apt.dat")
-    parts = []
+    air, rwy = [], []
     for icao in (airports_in(path) if os.path.isfile(path) and xplane_root else ()):
         try:
-            parts.append(AG.airside_ll(icao, xplane_root, law))
+            a, r = AG.airside_ll(read_apt(icao, xplane_root, law)[2])
         except (OSError, ValueError) as error:
             UI.vprint(0, "   [authored-ground] %s: no airside read (%s)" % (icao, error))
-    return shapely.union_all(parts) if parts else shapely.Polygon()
+            continue
+        air.append(a)
+        rwy.append(r)
+    return ((shapely.union_all(air) if air else shapely.Polygon()),
+            (shapely.union_all(rwy) if rwy else shapely.Polygon()))
 
 
 def overlay_authored_ground(tile: _t.Any) -> None:
@@ -164,8 +169,8 @@ def overlay_authored_ground(tile: _t.Any) -> None:
             def real(lo, la):
                 return _raster_z(dem, float(tile.lat), float(tile.lon), lo, la)
             ground = AG.embanked(ground, real, grade)
-            classes = AG.classify(ground, real, _airside(
-                root, getattr(tile, "auto_patch_xplane_root", None), law), law)
+            air, rwy = _airside(root, getattr(tile, "auto_patch_xplane_root", None), law)
+            classes = AG.classify(ground, real, air, law, rwy)
             lat0, lon0 = float(tile.lat), float(tile.lon)
             pad = max(f.reach_m() for f in ground.features) / 111_320.0
             here = {f.order for f in ground.features

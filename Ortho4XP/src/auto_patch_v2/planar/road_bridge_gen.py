@@ -51,6 +51,7 @@ from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
 from shapely.strtree import STRtree
 
+from ..airport import authored_ground as _authored
 from .deck_generated import GLOBAL_OFFER, global_only
 from .road_bridge_clear import clearance_plan, span_cuts, witnessed
 from .structure_approach import carriageway_width_m
@@ -153,6 +154,9 @@ def _bridges(airport, law, objects=(), cache=None, mod_cache_root=None
         half = carriageway_width_m(w.tags, law) / 2.0
         carriage = line.buffer(half, cap_style="flat")
         if carriage.area <= 0.0:
+            continue
+        if _authored.kept_core_xy(airport, carriage):
+            notes.append(_authored.crossing_note(f"road bridge {w.id}", carriage, objects))
             continue
         cover = carriage.intersection(P).area / carriage.area
         lay = max(_layer(w.tags), 1)
@@ -284,12 +288,8 @@ def attach_road_bridges(airport, law, notes: "list[str] | None" = None, objects=
     (:func:`_road_bridges`, on the pavement as loaded; ``objects`` /
     ``cache`` the pack read and ``mod_cache_root`` its DSF dumps, which
     refuse a bridge the pack draws itself, B1 (c)).  A second call is a
-    no-op, and so is every call where the pack's objects stand on its own
-    authored ground: its bridges are the pack's (spec msfs-authored-ground
-    §1 G2, owner 2026-12-16 19:09Z)."""
-    from ..airport.authored_ground import objects_authored
-    if getattr(airport, "road_bridges", ()) or objects_authored(
-            getattr(airport, "authored_ground", None)):
+    no-op."""
+    if getattr(airport, "road_bridges", ()):
         return airport
     bs, bnotes = _road_bridges(airport, law, objects, cache, mod_cache_root)
     if notes is not None:

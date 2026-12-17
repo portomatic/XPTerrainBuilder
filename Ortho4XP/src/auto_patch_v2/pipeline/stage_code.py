@@ -4678,3 +4678,13 @@ for _stages, _names in (
 ):
     for _stage in _stages.split():
         CODE_MODULES[_stage] = tuple(sorted({*CODE_MODULES[_stage]} - {"auto_patch_v2." + _n for _n in _names.split()}))
+# lmsfsB (hybrid spec msfs-authored-ground §3): DEM prep's class stamp read
+# by the production DEM; the hard pins read the class (airport.authored_ground);
+# the sidecar publishes the pins (Rule H)
+for _stages, _names in (
+        ("flat_site", "airport.authored_ground geom.authored_ground"),
+        ("constraints.authored_ground", "airport airport.authored_ground airport.dem"),
+        ("emit verify", "constraints.authored_ground constraints.terrain_shaped"),
+):
+    for _stage in _stages.split():
+        CODE_MODULES[_stage] = tuple(sorted({*CODE_MODULES[_stage], *_mods(_names)}))

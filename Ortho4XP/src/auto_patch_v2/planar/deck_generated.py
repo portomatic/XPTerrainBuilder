@@ -61,6 +61,7 @@ from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import linemerge, unary_union
 from shapely.strtree import STRtree
 
+from ..airport import authored_ground as _authored
 from ..airport.airside_deck_seat import facing_contacts
 from ..classify.roles import TAXI_FAMILY
 from ..law.tables import role_cap
@@ -589,6 +590,9 @@ def generated_decks(classification, airport, law, taken: _t.Sequence = (),
         where = f"generated deck at ({c.x:.0f}, {c.y:.0f}) {piece.area:,.0f} m2 over " \
                 + ", ".join(f"{r.id} {r.tags.get('highway') or r.tags.get('railway')} "
                             f"{r.covered_m:.1f} m" for r in under)
+        if _authored.kept_core_xy(airport, piece):
+            notes.append(_authored.crossing_note("generated deck", piece, objects))
+            continue
         long_ = [r for r in under if r.covered_m > float(g.max_cover_m)]
         if long_:
             notes.append(f"{where}: REFUSED -- a tunnel, covered over max_cover_m "

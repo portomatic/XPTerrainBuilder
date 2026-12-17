@@ -354,6 +354,9 @@ SIDECAR_LAW_KEYS: Dict[str, str] = {
     # priced at the built grade and reported under ``yielded_by_08d``;
     # the law-true count of the same rows is the family's own.
     "yielded_rows": "yielded_rows",
+    # hybrid spec msfs-authored-ground §3.3 (Rule H): the pack's kept pins
+    "authored_pins": "authored_pins_ll",
+    "authored_falloff": "authored_falloff_ll",
     # THE BOUND TRANSECTS (owner ruling 2026-08-21; spec section 11 +
     # AMENDMENT A1 section 8b).  LAW INPUT, not evidence: the census
     # re-walks the emitted ring and joins these to report priced / bound /
@@ -779,6 +782,8 @@ def law_context_from_sidecar(osm_path, *, announce: bool = False) -> dict:
     ctx["relaxed_rows"] = data.get("relaxed_rows") or None
     ctx["late_stage"] = data.get("late_stage") or None
     ctx["yielded_rows"] = data.get("yielded_rows") or None
+    ctx["authored_pins_ll"] = data.get("authored_pins") or None
+    ctx["authored_falloff_ll"] = data.get("authored_falloff") or None
     ctx["apron_tier"] = data.get("apron_tier") or None
     if announce:
         print(f"  (axes sidecar loaded: {len(ctx['taxi_axes_ll'] or [])} axes"

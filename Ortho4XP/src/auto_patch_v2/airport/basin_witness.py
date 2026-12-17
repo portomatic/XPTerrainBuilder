@@ -48,6 +48,7 @@ import shapely
 from shapely.geometry import Point, Polygon
 from shapely.ops import unary_union
 
+from . import authored_ground as _authored
 from . import deck_signature, obj8
 from . import frame_entry as _fe
 from . import pack_work as _work
@@ -107,7 +108,10 @@ def read_objects(airport, law: "Law", cache: obj8.ResourceCache | None = None,
                                          fine=_fine_of(airport.dem),
                                          water=getattr(airport.dem, "water_many", None),
                                          hidden=_hidden_terrain(airport),
-                                         airside=_floor_witness(airport, law))
+                                         airside=_floor_witness(airport, law),
+                                         authored=_authored.take_out_ids(
+                                             getattr(airport, "authored_ground", None),
+                                             airport.frame))
     # EVERYTHING INSIDE A BUILDING MOVES WITH THE BUILDING (owner RULINGS
     # 2026-11-19f, #2177): a flagged floor inside a building of its frame
     # is no deck — before the signature, which reads its family as the

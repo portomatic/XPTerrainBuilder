@@ -1,29 +1,24 @@
-"""THE PATCH INSIDE A PACK'S AUTHORED GROUND MEETS IT (owner 2026-12-16,
-the MSFS port; spec msfs-authored-ground-design-20261216 §4).
+"""THE PATCH HOLDS A PACK'S KEPT AUTHORED GROUND (owner 2026-12-16, the
+MSFS port; hybrid spec msfs-authored-ground-hybrid-spec-20261216 §3,
+option D, owner yes 23:21Z).
 
-A pack that ships its terraforming (``airport/authored_ground``) has its
-objects kept as authored on that ground, and DEM prep has already written
-it into the raster (``O4_Authored_Ground_DEM``); the build reads every
-core sharp (``airport/authored_ground.AuthoredDem``).
+DEM prep judged every feature once (``airport/authored_ground.classify``)
+and the build holds only the KEPT ones (class 1 JOIN, class 2 CUT); the
+build reads each core sharp (``airport/authored_ground.AuthoredDem``).
 
-* A2 (OWNER CALL 1): every map vertex inside a feature's CORE whose faces
-  are none of the runway's (:data:`RUNWAY_ROLES`) takes ONE soft target at
-  the authored height there (:func:`authored_ground_rows`).  Where the
-  authored heights pass our law -- every row among the targeted vertices
-  under a ``[design] hard_rulings`` / ``apron_hard_rulings`` /
-  ``fronting_hard_rulings`` head, and every ``Flat``, holds at them within
-  :data:`KEEP_TOL_M` -- the target is KEPT:
-  a yielding pin at the authored height (:func:`keep_legal`, :data:`KEPT`),
-  released to the target again only where its own rows will not hold it
-  (``solve/pin_yield``).  Elsewhere the target stays soft: the law wins.
-  Runways never take an authored row (CIFP wins, OWNER CALL 6).  Inside the
-  falloff the raster already carries the blend, and no row is written.
-* R2 (OWNER CALL 2): under a pack structure -- authored ground at least
-  ``[road_gen] pack_top_min_m`` below stage 1's no-bridge airside -- the
-  airside vertex takes the authored ground in stage 2
-  (:func:`released_under_structures`): the pack's bridge carries the
-  traffic, and the apt.dat pavement drawn there is the pack's defect,
-  reported apart (OWNER CALL 3).
+* Every map vertex inside a kept core is a HARD pin at the authored height
+  (:func:`authored_ground_rows`, :data:`KEPT`), taxiway faces included --
+  the class test is what makes our free airside outside able to meet it
+  within the law (class 1), or what says the ground there lies under a
+  pack structure (class 2, the cut: apt.dat pavement over it drapes on the
+  cut floor under the pack's bridge, OWNER CALL 2).
+* Runways never take an authored row (CIFP wins, OWNER CALL 6): a vertex
+  on a runway-family face or on a RUNWAY's own zone face (a strip, a
+  clearance, an OLS cut) is ours.  A TAXIWAY's strip zone
+  (``adjacent_ground:taxi:...``) is ground and follows its core.
+* Inside the falloff the raster already carries the blend: no row.
+* The pins' law rows are counted apart (``tools/check_grade.
+  stamp_authored``, Rule H): never dropped, never in the airside count.
 """
 from __future__ import annotations
 
@@ -34,142 +29,62 @@ import numpy as np
 from ..geom.authored_ground import Surface
 from ..law import Law
 from ..model.airport import Airport
-from ..model.constraints import Flat, Linear, Pin, Row, Source, row_vertices, row_violation_m
+from ..model.constraints import Pin, Row, Source
 from ..model.planar import PlanarMap
 from .terrain_shaped import _ground
 
-__all__ = ["RULING", "KEPT", "KEEP_TOL_M", "RUNWAY_ROLES", "REPORT_KEY",
-           "authored_ground_rows", "keep_legal", "released_under_structures"]
+__all__ = ["KEPT", "CUT_KEPT", "RUNWAY_FAMILY", "RUNWAY_ZONE_ROLES", "TAXI_ZONE",
+           "authored_ground_rows"]
 
-#: the ruling head of the target (soft: in no ``[design]`` register)
-RULING = "authored_ground target (owner 2026-12-16: MSFS on aprons and taxiways, ours on rwy)"
-#: the ruling of a KEPT target: a pin in ``[design] yielding_pin_rulings``
-#: and ``groundside_pin_rulings``
-KEPT = "authored_ground kept (legal core, spec msfs-authored-ground §4 A2)"
-#: "within 0.05 m" (OWNER CALL 1): the pavement visibility bar (RULINGS
-#: 2026-10-15, 12y) -- a core whose hard rows hold to this is our law
-KEEP_TOL_M = 0.05
-#: the roles that never take an authored row: the runway, its crossing, and
-#: the runway-centred grounds the runway's own law shapes
-RUNWAY_ROLES = frozenset({"runway", "runway_crossing", "runway_clearance",
-                          "graded_strip", "ols_cut"})
-#: the stage-2 report key of :func:`released_under_structures`
-REPORT_KEY = "authored_released"
+#: the ruling head of a pin in a class-1 (JOIN) core
+KEPT = "authored_ground kept (hybrid spec §3, class 1)"
+#: the ruling head of a pin in a class-2 (CUT) core: under a pack structure
+CUT_KEPT = "authored_ground kept (hybrid spec §3, class 2: under pack structure)"
+#: the runway's own faces
+RUNWAY_FAMILY = frozenset({"runway", "runway_crossing"})
+#: zone roles a runway AND a taxiway draw: read by their parent (the ref)
+RUNWAY_ZONE_ROLES = frozenset({"runway_clearance", "graded_strip", "ols_cut"})
+#: a taxiway's zone face ref (``planar/zones``: ``adjacent_ground:<family>:...``)
+TAXI_ZONE = "adjacent_ground:taxi:"
 
 
-def _surface(airport: Airport) -> Surface | None:
-    ground = getattr(airport, "authored_ground", None)
-    if ground is None or not ground.features:
-        return None
-    lat0, lon0 = airport.frame.origin
-    return Surface(ground.features, lon0, lat0)
-
-
-def _core_z(planar: PlanarMap, airport: Airport, surf: Surface,
-            ids: _t.Sequence[int]) -> tuple[np.ndarray, np.ndarray]:
-    """The authored height and core flag at map vertices ``ids``."""
-    xy = np.array([planar.vertices[v].xy for v in ids], dtype=float).reshape(-1, 2)
-    _to_xy, to_ll = airport.frame.transformers()
-    ll = np.array([to_ll(float(x), float(y)) for x, y in xy], dtype=float).reshape(-1, 2)
-    z, core = surf.at(ll[:, 1], ll[:, 0], _ground(airport.dem, xy))
-    return z, core & np.isfinite(z)
+def _runway_owned(planar: PlanarMap, v: int) -> bool:
+    """Does a RUNWAY own vertex ``v`` (module docstring)?"""
+    for f in planar.vertices[v].incident_faces:
+        face = planar.faces[f]
+        if face.role in RUNWAY_FAMILY:
+            return True
+        if face.role in RUNWAY_ZONE_ROLES and not str(face.ref).startswith(TAXI_ZONE):
+            return True
+    return False
 
 
 def authored_ground_rows(planar: PlanarMap, law: Law, airport: Airport) -> list[Row]:
-    """The soft targets (module docstring, A2) of ``airport``'s authored ground."""
-    surf = _surface(airport)
-    if surf is None or not planar.vertices:
+    """The hard pins (module docstring) of ``airport``'s kept authored ground."""
+    from ..airport.authored_ground import CUT
+    ground = getattr(airport, "authored_ground", None)
+    if ground is None or not ground.features or not planar.vertices:
         return []
     ids = [v for v in planar.vertices
-           if planar.vertices[v].incident_faces
-           and not RUNWAY_ROLES.intersection(planar.roles_at(v))]
+           if planar.vertices[v].incident_faces and not _runway_owned(planar, v)]
     if not ids:
         return []
-    z, core = _core_z(planar, airport, surf, ids)
-    src = Source("authored_ground", RULING, (airport.authored_ground.sha256,))
-    return [Linear(((int(ids[k]), 1.0),), float(z[k]), float(z[k]), src)
-            for k in np.flatnonzero(core)]
-
-
-def keep_legal(rows: list[Row], law: Law, counts: dict[str, int]) -> list[Row]:
-    """``rows`` with every authored target whose core passes our law KEPT
-    (module docstring, A2): a vertex is kept unless a hard row among the
-    targeted vertices fails at the authored heights by more than
-    :data:`KEEP_TOL_M`, or another generator pins it elsewhere."""
-    target = {r.terms[0][0]: float(r.lo) for r in rows
-              if isinstance(r, Linear) and r.source.generator == "authored_ground"}
-    if not target:
-        return rows
-    d = law.tables.emit.design
-    heads = frozenset({*d.hard_rulings, *d.apron_hard_rulings, *d.fronting_hard_rulings})
-    drop: set[int] = set()
-    pinned: set[int] = set()
-    why: dict[str, int] = {}
-    for r in rows:
-        if r.source.generator == "authored_ground":
-            continue
-        if isinstance(r, Pin):
-            if r.v in target:
-                pinned.add(r.v)
-                if abs(float(r.z) - target[r.v]) > KEEP_TOL_M:
-                    drop.add(r.v)
-            continue
-        vs = row_vertices(r)
-        if not all(v in target for v in vs):
-            continue
-        head = r.source.ruling.split(" (")[0].strip()
-        if isinstance(r, Flat):
-            zs = [target[v] for v in vs]
-            bad = max(zs) - min(zs) > KEEP_TOL_M
-        else:
-            bad = head in heads and row_violation_m(r, target) > KEEP_TOL_M
-        if bad:
-            drop.update(vs)
-            why[head] = why.get(head, 0) + 1
-    kept = {v for v in target if v not in drop and v not in pinned}
-    counts["authored_ground.kept"] = len(kept)
-    counts["authored_ground.soft"] = len(target) - len(kept) - len(pinned - drop)
-    top = sorted(why.items(), key=lambda kv: -kv[1])[:6]
-    print(f"  [authored-ground] A2 (spec §4): {len(target)} core vertices, {len(kept)} kept "
-          f"at the author's height, {len(drop)} soft (our law fails there: {top}), "
-          f"{len(pinned - drop)} already pinned")
-    if not kept:
-        return rows
-    out: list[Row] = []
-    for r in rows:
-        if (isinstance(r, Linear) and r.source.generator == "authored_ground"
-                and r.terms[0][0] in kept):
-            out.append(Pin(r.terms[0][0], float(r.lo),
-                           Source("authored_ground", KEPT, r.source.inputs)))
-        else:
-            out.append(r)
-    return out
-
-
-def released_under_structures(planar: PlanarMap, law: Law, airport: Airport,
-                              levels: _t.Mapping[int, float]
-                              ) -> tuple[dict[int, float], dict]:
-    """R2 (module docstring): ``({vertex: authored z}, report)`` for every
-    stage-1 airside vertex (``levels``, the no-bridge airside) in an
-    authored core at least ``[road_gen] pack_top_min_m`` below its level,
-    runways aside."""
-    surf = _surface(airport)
-    rep: dict = {"vertices": 0, "max_drop_m": 0.0, "sites": []}
-    if surf is None or not levels:
-        return {}, rep
-    ids = [int(v) for v in levels if int(v) in planar.vertices
-           and not RUNWAY_ROLES.intersection(planar.roles_at(int(v)))]
-    if not ids:
-        return {}, rep
-    z, core = _core_z(planar, airport, surf, ids)
-    lv = np.array([float(levels[v]) for v in ids])
-    drop = lv - z
-    under = core & (drop >= float(law.tables.structures.road_gen.pack_top_min_m))
-    out = {ids[k]: float(z[k]) for k in np.flatnonzero(under)}
-    if out:
-        _to_xy, to_ll = airport.frame.transformers()
-        worst = sorted(np.flatnonzero(under), key=lambda k: -drop[k])[:5]
-        rep = {"vertices": len(out), "max_drop_m": round(float(drop[under].max()), 2),
-               "sites": [tuple(round(float(c), 6) for c in to_ll(*planar.vertices[ids[k]].xy))
-                         + (round(float(drop[k]), 2),) for k in worst]}
-    return out, rep
+    lat0, lon0 = airport.frame.origin
+    xy = np.array([planar.vertices[v].xy for v in ids], dtype=float).reshape(-1, 2)
+    _to_xy, to_ll = airport.frame.transformers()
+    ll = np.array([to_ll(float(x), float(y)) for x, y in xy], dtype=float).reshape(-1, 2)
+    z, core, order = Surface(ground.features, lon0, lat0).at(
+        ll[:, 1], ll[:, 0], _ground(airport.dem, xy), which=True)
+    cls = getattr(ground, "classes", {}) or {}
+    rows: list[Row] = []
+    n_cut = 0
+    for k in np.flatnonzero(core & np.isfinite(z)):
+        c = cls.get(int(order[k]))
+        cut = c is not None and c.cls == CUT
+        n_cut += cut
+        rows.append(Pin(int(ids[k]), float(z[k]),
+                        Source("authored_ground", CUT_KEPT if cut else KEPT,
+                               (ground.sha256, str(int(order[k]))))))
+    print(f"  [authored-ground] hard pins (hybrid spec §3): {len(rows)} vertices in kept "
+          f"cores, {n_cut} of them in class-2 cuts (under pack structures)")
+    return rows

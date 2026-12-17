@@ -7837,6 +7837,9 @@ def _check_pad_airside_weld(ways, nodes, ll_to_m, cap: float,
 _PAD_CLUSTER_MISMATCH_KEY = "pad_cluster_mismatch"
 
 
+from check_grade_lib.authored_stamp import (  # noqa: E402,F401,I001
+    AUTHORED_OUT_OF_SCOPE, stamp_authored)
+from check_grade_lib import authored_stamp as _authored_stamp  # noqa: E402,I001
 from check_grade_lib.families.pad_cluster_mismatch import (  # noqa: E402,F401,I001
     _check_pad_cluster_mismatch,
 )
@@ -11618,6 +11621,12 @@ HAIRLINE_ABOVE_FLOOR_OUT_OF_SCOPE = "above_degenerate_floor"
 #: within the 11-dp identity quantum (:data:`HAIRLINE_ON_EDGE_M`).
 HAIRLINE_ON_EDGE_OUT_OF_SCOPE = "on_the_edge"
 OUT_OF_SCOPE_CLASSES: Dict[str, str] = {
+    AUTHORED_OUT_OF_SCOPE:
+        "THE PACK'S AUTHORED GROUND (hybrid spec msfs-authored-ground §3.3, "
+        "Rule H): every vertex of the row is a kept authored core's hard pin, "
+        "or it joins one to the same feature's falloff band -- the pack's "
+        "grade, counted in its family, reported in the pack grade notes, "
+        "never in the airside acceptance count",
     GROUNDSIDE_CUTBACK_OUT_OF_SCOPE:
         "THE CUT-BACK STRIP'S INTENT IS OPEN (issue #97 M1; Q-97 on #58): "
         "the terrace across the stand-off a zone band is cut back from a "
@@ -12977,6 +12986,8 @@ def run_checks(
     apron_tier: Optional[dict] = None,
     yielded_rows: Optional[list] = None,
     late_stage: Optional[dict] = None,
+    authored_pins_ll: Optional[list] = None,
+    authored_falloff_ll: Optional[dict] = None,
 ) -> Tuple[List[Violation], List[Violation], List[EdgeStep]]:
     """``taxi_axes_ll`` (the builder's APT.DAT taxi centerlines as
     ``[(latlon_points, cL, cT), …]``) supplies the within-shape grade graph's
@@ -14205,6 +14216,15 @@ def run_checks(
             print(f"  ({len(relaxed_rows)} relaxed row(s) in the sidecar [04t(1)]; "
                   f"{n_relaxed_stamped} census row(s) hold at their relaxed cap "
                   f"and are reported under {RELAXED_OUT_OF_SCOPE!r})")
+    # ── OUT OF SCOPE: THE PACK'S AUTHORED GROUND (hybrid spec §3.3) ──
+    if authored_pins_ll:
+        _ag = stamp_authored(within + cross + steps + mid_steps, authored_pins_ll,
+                             authored_falloff_ll or {}, ll_to_m)
+        if not quiet:
+            print(f"  pack grade notes ({AUTHORED_OUT_OF_SCOPE!r}, hybrid spec §3.3): "
+                  f"{sum(n for n, _w in _ag.values())} row(s)")
+            for line in _authored_stamp.notes_table(_ag):
+                print(line)
     # ── OUT OF SCOPE: THE YIELDING FAMILIES' ROWS (RULINGS 2026-09-08d) ──
     if yielded_rows:
         n_yielded_stamped = stamp_relaxed_rows(within + cross, yielded_rows, ll_to_m,

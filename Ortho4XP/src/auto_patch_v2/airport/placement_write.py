@@ -394,7 +394,8 @@ def _host_riders(dump: _t.Any, pack_root: str, surface: _t.Callable, rebake_plan
              | frozenset(s.placement.index for s in splits)
              | frozenset(k.index for k in kept) | frozenset(a.index for a in aseats)
              | _seat.kept_rows(getattr(rebake_plan, "authored_seats", ()) or ())
-             | landed_keeps(ss) | _tf.feature_rows(dump, pack_root))
+             | landed_keeps(ss)
+             | _tf.feature_rows(dump, pack_root, getattr(rebake_plan, "authored_kept", None)))
     return _ar.host_seats(dump, pack_root, surface, aseats, taken, law)
 
 
@@ -496,7 +497,7 @@ def dump_rows(dump: _t.Any, rebake_plan: _t.Any, ss: _t.Any, splits: _t.Sequence
     # owner RULINGS 2026-10-20aq (#1169): a terrain feature's origin set
     # keeps its authored row — never converted, never re-seated
     from . import terrain_feature as _tf
-    features = _tf.feature_rows(dump, pack_root)
+    features = _tf.feature_rows(dump, pack_root, getattr(rebake_plan, "authored_kept", None))
     # #1201: a placement the stage KEPT because its authored seat lands
     # (owner RULINGS 2026-10-14g (3)) keeps its authored row — converting
     # its OBJECT_MSL row to on-ground is not "kept as authored"

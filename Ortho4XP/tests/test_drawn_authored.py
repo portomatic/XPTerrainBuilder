@@ -92,3 +92,10 @@ def test_the_skirt_aware_seat_credits_a_foundation_and_refuses_a_float(tmp_path)
     assert DA.seat_layer(root, rows, ground, ground, every)["regions"]["all"]["n"] == 5
     inner = DA.seat_layer(root, rows, ground, ground, every, core_only=True)
     assert inner["regions"]["all"]["n"] == 4
+    # hybrid spec §6.3: DEM prep's verdict splits kept / withdrawn / off-core
+    split = DA.seat_layer(root, rows, ground, ground, every, core_only=True, classes={0: 3})
+    assert {k: split["regions"][k]["n"] for k in ("kept", "withdrawn", "off-core")} == \
+        {"kept": 0, "withdrawn": 4, "off-core": 1}
+    assert split["regions"]["all"]["n"] == 0                 # a site counts kept rows only
+    kept = DA.seat_layer(root, rows, ground, ground, every, core_only=True, classes={0: 1})
+    assert kept["regions"]["kept"]["n"] == kept["regions"]["all"]["n"] == 4

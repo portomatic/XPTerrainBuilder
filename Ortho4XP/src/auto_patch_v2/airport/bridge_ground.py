@@ -52,6 +52,7 @@ from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
 from shapely.strtree import STRtree
 
+from .authored_ground import kept_core_xy
 from ..geom.station_runs import section_runs
 from ..law import Law
 from ..law.tables import snap_margin_m
@@ -181,13 +182,8 @@ def _ribbon(st: _t.Sequence[_Station], probe: float) -> Polygon | None:
 
 def bridge_runs(airport, law: Law) -> BridgeRuns:
     """Every run of deck-in-DEM stations along the airport's mapped highway
-    bridges (module doc).  None where the pack's objects stand on its own
-    authored ground (spec msfs-authored-ground §1 G2): its ground under a
-    bridge is the author's."""
-    from .authored_ground import objects_authored
+    bridges (module doc), none in a kept authored core (hybrid spec §2.4)."""
     dem = getattr(airport, "dem", None)
-    if objects_authored(getattr(airport, "authored_ground", None)):
-        dem = None
     runs: list[BridgeRun] = []
     for w in getattr(airport, "osm_ways", ()) if dem is not None else ():
         t = w.tags or {}
@@ -202,7 +198,9 @@ def bridge_runs(airport, law: Law) -> BridgeRuns:
         probe = _probe_m(dem, law, half)
         for run in section_runs(_stations(dem, law, ln, half, probe), _STATION_M):
             poly = _ribbon(run, probe)
-            if poly is not None:
+            # hybrid spec §2.4: in a kept authored core the DEM is the
+            # author's cut, not a deck baked into it
+            if poly is not None and not kept_core_xy(airport, poly):
                 runs.append(BridgeRun(int(w.id), ln, probe, tuple(run), poly))
     return BridgeRuns(runs)
 

@@ -388,7 +388,15 @@ def plan(airport: Airport, objects: _t.Sequence[_obj8.PlacedObject],
                       footprint_groups=groups,
                       footprint_chains=tuple(getattr(fv, "chains", None) or ()),
                       group_seats=tuple(dict(r) for r in group_seats),
-                      groups=tuple(dict(r) for r in group_records))
+                      groups=tuple(dict(r) for r in group_records),
+                      authored_kept=_authored_kept(airport))
+
+
+def _authored_kept(airport) -> "tuple[int, ...] | None":
+    """The kept authored cores' orders (``RebakePlan.authored_kept``)."""
+    from .authored_ground import objects_authored
+    g = getattr(airport, "authored_ground", None)
+    return tuple(sorted(g.kept_orders())) if objects_authored(g) else None
 
 
 def _witness(pack_root: "str | None", airport) -> _t.Callable[..., "str | None"]:

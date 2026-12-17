@@ -323,6 +323,18 @@ def build_structures(airport: Airport, classification: Classification, law: Law,
     # 1 withholds (``planar/deck_airside``): the carve is stage 2's
     from .deck_airside import drop_bores, withheld
     tunnel_ways, _n_held = drop_bores(tunnel_ways, withheld())
+    # hybrid spec §2.4: a bore whose line lies at least half in a kept
+    # authored core is the pack's (its ground there is the author's cut)
+    from shapely.geometry import LineString as _Line
+    from ..airport import authored_ground as _authored
+    _mine = []
+    for w in tunnel_ways:
+        if _authored.kept_core_xy(airport, _Line(w.points)):
+            stats.hard_decks.append(_authored.crossing_note(f"bore {w.id}", _Line(w.points),
+                                                            objects))
+        else:
+            _mine.append(w)
+    tunnel_ways = _mine
     if _n_held:
         stats.hard_decks.append(f"{_n_held} bore(s) under withheld generated deck(s) "
                                 f"dropped from stage 1's map (RULINGS 2026-11-19s (1))")

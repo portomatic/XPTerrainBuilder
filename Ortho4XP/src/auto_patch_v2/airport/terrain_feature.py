@@ -23,6 +23,14 @@ at 0.44 km2 with an underside of 28 m, and none passes.
 A terrain feature's ORIGIN SET — every row sharing its origin (the
 author's one frame) — is kept as authored: never converted, never
 re-seated, never split, and never read as ground the patch grades to.
+
+THE SAME PATH carries a pack's AUTHORED CORES (hybrid spec
+msfs-authored-ground-hybrid-spec-20261216 §2.2, owner 2026-12-16 22:16Z):
+a row ``authored_ground.taken_out`` takes -- anchored in a kept core, or
+straddling one (Rule S) -- is held like a terrain feature's, its origin set
+with it, at the read (:func:`feature_ids`'s ``authored``) and at the write
+(:func:`feature_rows`'s ``authored_kept``, the build's verdict in the
+rebake plan).
 """
 from __future__ import annotations
 
@@ -87,10 +95,13 @@ def file_is_terrain_feature(path: str) -> bool:
     return _file_verdict(path, st.st_mtime_ns, st.st_size)
 
 
-def feature_rows(dump: _t.Any, pack_root: str) -> frozenset[int]:
+def feature_rows(dump: _t.Any, pack_root: str,
+                 authored_kept: "_t.Collection[int] | None" = None) -> frozenset[int]:
     """The dump rows (ordinals) a terrain feature holds: every row of a
     pack resource that is one, and every row sharing its origin (lat,
-    lon, heading, elevation)."""
+    lon, heading, elevation); with ``authored_kept`` (the rebake plan's
+    kept feature orders, module docstring) every row the pack's authored
+    ground takes out, and its origin set."""
     from .msl_feet import origin_of_row
     from .obj8 import is_stock_library_resource
     rows = list(getattr(dump, "placements", ()) or ())
@@ -100,15 +111,49 @@ def feature_rows(dump: _t.Any, pack_root: str) -> frozenset[int]:
              if getattr(p, "def_path", "")
              and not is_stock_library_resource(p.def_path)
              and file_is_terrain_feature(os.path.join(pack_root, p.def_path))}
+    seeds |= {origin_of_row(rows[i]) for i in _authored_rows(rows, pack_root, authored_kept)}
     return frozenset(i for i, p in enumerate(rows) if seeds and origin_of_row(p) in seeds)
 
 
-def feature_ids(placements: _t.Sequence[tuple], geometry: _t.Callable[[str], _t.Any]
-                ) -> frozenset[str]:
+def _authored_rows(rows: _t.Sequence, pack_root: str,
+                   kept: "_t.Collection[int] | None") -> list[int]:
+    """The ordinals of ``rows`` the pack's kept authored cores take out."""
+    from . import authored_ground as _ag
+    if kept is None or not _ag.pack_has_ground(pack_root):
+        return []
+    ground = _ag.read(_ag.path_in(pack_root))
+    if ground is None:
+        return []
+    import dataclasses as _dc
+    ground = _dc.replace(ground, features=tuple(f for f in ground.features
+                                                if f.order in set(kept)))
+    rings = [_ring_of(pack_root, getattr(p, "def_path", "")) for p in rows]
+    a, s = _ag.taken_out(ground, [p.lon for p in rows], [p.lat for p in rows], rings,
+                         [p.heading_deg for p in rows])
+    return [int(i) for i in np.flatnonzero(a | s)]
+
+
+@functools.lru_cache(maxsize=8192)
+def _ring_of(pack_root: str, def_path: str) -> _t.Any:
+    from . import authored_ground as _ag
+    from .obj8 import is_stock_library_resource, parse_obj8, resolve_resource
+    if not def_path or is_stock_library_resource(def_path):
+        return None
+    phys = resolve_resource(def_path, pack_root, None)
+    try:
+        return _ag.base_ring(parse_obj8(phys)) if phys else None
+    except (OSError, ValueError):
+        return None
+
+
+def feature_ids(placements: _t.Sequence[tuple], geometry: _t.Callable[[str], _t.Any],
+                authored: "_t.Callable[[_t.Sequence[tuple], _t.Callable], _t.Collection[str]]"
+                          " | None" = None) -> frozenset[str]:
     """The obj8 reader's half: ``placements`` are ``(id, def path, xy,
     heading, elevation, kind)``; ``geometry(def path)`` is the parsed
     geometry or ``None``.  The ids of every placement sharing an origin
-    (xy, heading, elevation) with a terrain feature."""
+    (xy, heading, elevation) with a terrain feature, or with a row
+    ``authored(placements, geometry)`` takes out (module docstring)."""
     from .msl_feet import origin_key
     from .obj8 import is_stock_library_resource
 
@@ -124,4 +169,6 @@ def feature_ids(placements: _t.Sequence[tuple], geometry: _t.Callable[[str], _t.
     rows = [(i, d, xy, h, None if k == "OBJECT_MSL" else e)
             for i, d, xy, h, e, k in placements]
     seeds = {key(xy, h, e) for _i, d, xy, h, e in rows if verdict[d]}
+    taken = frozenset(authored(placements, geometry)) if authored is not None else frozenset()
+    seeds |= {key(xy, h, e) for i, _d, xy, h, e in rows if i in taken}
     return frozenset(i for i, _d, xy, h, e in rows if seeds and key(xy, h, e) in seeds)

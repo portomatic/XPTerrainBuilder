@@ -1,9 +1,11 @@
 """A pack's AUTHORED GROUND (its shipped terraforming, the MSFS port, owner
 2026-12-16): read from ``<pack>/msfs_terrain.geojson``, composed in layer
-order over the ground, written into the tile raster, drawn into the patch
-on every vertex but the runway's (kept exactly where our law holds it), and
-every object of the pack kept as authored and never read (spec
-msfs-authored-ground-design-20261216 §1/§2/§4/§0.5, twins T1-T8).
+order over the ground, classed once per feature in DEM prep (JOIN / CUT /
+NO_JOIN), the kept cores written into the tile raster and HARD-pinned on
+every vertex but a runway's, the rows anchored in (or straddling) a kept
+core taken out of our list, no crossing or pad of ours in a kept core, and
+the pack's own grade counted apart (hybrid spec
+msfs-authored-ground-hybrid-spec-20261216 §2/§3, twins §6.4).
 Synthetic files in ``tmp_path``; no airport, no corpus, no network."""
 from __future__ import annotations
 
@@ -122,9 +124,11 @@ def test_dem_prep_shapes_only_the_posts_the_ground_reaches(tmp_path):
     assert dem.alt_dem[0, 0] == pytest.approx(300.0)      # ~1.3 km out: untouched
 
 
-def _planar(roles, xy):
+def _planar(roles, xy, refs=None):
+    refs = refs or {}
     return types.SimpleNamespace(
         vertices={v: types.SimpleNamespace(xy=xy[v], incident_faces=(v,)) for v in xy},
+        faces={v: types.SimpleNamespace(role=roles[v], ref=refs.get(v, f"f{v}")) for v in xy},
         roles_at=lambda v: (roles[v],))
 
 
@@ -135,17 +139,51 @@ def _airport(g, base=300.0):
         dem=types.SimpleNamespace(z_many=lambda xs, ys: np.full(len(xs), base)))
 
 
-def test_the_patch_takes_the_ground_everywhere_but_the_runway(tmp_path):
+def _classed(g, cls):
+    return AG.with_classes(g, {f.order: AG.CoreClass(f.order, cls, 0.0, 1.0, 1, "test")
+                               for f in g.features})
+
+
+# ── T-hard / T-cut: hard pins by class, runways by their parent (§3.2) ──
+def test_a_kept_core_pins_every_vertex_but_a_runways(tmp_path):
     from auto_patch_v2.constraints import authored_ground as CA
-    from auto_patch_v2.law.tables import load_default
-    g = AG.read(AG.path_in(_pack(tmp_path, [_square(100, 340.0, 50)])))
+    from auto_patch_v2.model.constraints import Pin
+    g = _classed(AG.read(AG.path_in(_pack(tmp_path, [_square(100, 340.0, 50)]))), AG.JOIN)
     roles = {0: "apron", 1: "service_road", 2: "primary_parallel", 3: "runway",
-             4: "apron", 5: "groundside_pavement"}
-    xy = {0: (0.0, 0.0), 1: (20.0, 0.0), 2: (40.0, 0.0), 3: (60.0, 0.0),
-          4: (120.0, 0.0), 5: (500.0, 0.0)}              # 4: in the falloff; 5: outside
-    rows = CA.authored_ground_rows(_planar(roles, xy), load_default(), _airport(g))
-    assert sorted(r.terms[0][0] for r in rows) == [0, 1, 2]     # the taxiway too (A2)
-    assert all(r.lo == r.hi == pytest.approx(340.0) for r in rows)
+             4: "graded_strip", 5: "graded_strip", 6: "apron", 7: "groundside_pavement"}
+    refs = {4: "adjacent_ground:runway:4:zone1#2", 5: "adjacent_ground:taxi:E:zone1#3"}
+    xy = {0: (0.0, 0.0), 1: (20.0, 0.0), 2: (40.0, 0.0), 3: (60.0, 0.0), 4: (70.0, 0.0),
+          5: (80.0, 0.0), 6: (120.0, 0.0), 7: (500.0, 0.0)}   # 6: in the falloff; 7: out
+    rows = CA.authored_ground_rows(_planar(roles, xy, refs), _law(), _airport(g))
+    assert all(isinstance(r, Pin) for r in rows)
+    assert sorted(r.v for r in rows) == [0, 1, 2, 5]   # the taxiway and its strip too
+    assert all(r.z == pytest.approx(340.0, abs=0.01) and r.source.ruling == CA.KEPT
+               for r in rows)
+    head = "authored_ground kept"
+    assert head in _law().tables.emit.design.groundside_pin_rulings
+    assert head not in (_law().tables.emit.design.yielding_pin_rulings or ())
+
+
+def test_a_taxiway_over_a_cut_takes_the_cut_floor(tmp_path):
+    from auto_patch_v2.constraints import authored_ground as CA
+    g = _classed(AG.read(AG.path_in(_pack(tmp_path, [_ribbon(290.0, 290.0, 200, 40, 5)]))),
+                 AG.CUT)
+    roles = {0: "primary_parallel", 1: "runway"}
+    rows = CA.authored_ground_rows(_planar(roles, {0: (50.0, 0.0), 1: (60.0, 0.0)}),
+                                   _law(), _airport(g))
+    assert [(r.v, r.source.ruling) for r in rows] == [(0, CA.CUT_KEPT)]
+    assert rows[0].z == pytest.approx(290.0, abs=0.01)
+
+
+def test_a_withdrawn_feature_shapes_nothing_and_takes_nothing(tmp_path):
+    """T-withdrawn: a class-3 feature gives no row, no core, no take-out."""
+    from auto_patch_v2.constraints import authored_ground as CA
+    g = _classed(AG.read(AG.path_in(_pack(tmp_path, [_square(100, 340.0, 50)]))), AG.NO_JOIN)
+    assert not g.features
+    rows = CA.authored_ground_rows(_planar({0: "apron"}, {0: (0.0, 0.0)}), _law(), _airport(g))
+    assert rows == []
+    lon, lat = _ll(0.0, 0.0)
+    assert not AG.taken_out(g, [lon], [lat])[0].any()
 
 
 def test_no_ground_no_rows():
@@ -210,23 +248,6 @@ def test_an_empty_need_plate_off_real_ground_is_handed_back(tmp_path):
     assert g.empty_need == {1: 0.0, 2: 0.0}
     got = AG.classify(g, lambda lo, la: np.zeros(np.shape(lo)), shapely.Polygon(), _law())
     assert (got[0].cls, got[1].cls, got[2].cls) == (AG.JOIN, AG.NO_JOIN, AG.JOIN)
-
-
-def test_an_authored_pack_feeds_no_inset_footprint(tmp_path):
-    """G4 (OWNER CALL 4): the lidar inset mask reads no MSFS pack's DSF."""
-    import O4_File_Names as FNAMES
-    import O4_Airport_Elevation_Insets as INS
-    cs = tmp_path / "Custom Scenery"
-    pack = cs / "ZZZZ pack"
-    nav = pack / "Earth nav data"
-    dsf = nav / (FNAMES.long_latlon(33, -112) + ".dsf")
-    dsf.parent.mkdir(parents=True)
-    dsf.write_bytes(b"")
-    (nav / "apt.dat").write_text("I\n", encoding="utf-8", newline="\n")
-    box = (-112.01, 33.42, -111.99, 33.44)
-    assert INS._airport_pack_dsf_paths(str(tmp_path), box) == [str(dsf)]
-    _pack(pack, [_square(50, 1.0, 0)])
-    assert INS._airport_pack_dsf_paths(str(tmp_path), box) == []
 
 
 # ── schema tolerance (spec §7.2) ─────────────────────────────────────────
@@ -316,46 +337,6 @@ def test_the_sampler_reads_the_cores_sharp_and_the_raster_elsewhere(tmp_path):
     assert back.z_many(xs, ys).tolist() == pytest.approx([332.5, 300.0], abs=0.05)
 
 
-# ── T3/T4: kept where our law holds, soft where it does not (A2) ─────────
-def test_a_legal_core_is_kept_and_an_illegal_one_stays_soft():
-    from auto_patch_v2.constraints import authored_ground as CA
-    from auto_patch_v2.law.tables import load_default
-    from auto_patch_v2.model.constraints import Diff, Linear, Pin, Source
-    law = load_default()
-    head = "rulesets.taxi.longitudinal centreline"
-    assert head in law.tables.emit.design.hard_rulings
-    tgt = Source("authored_ground", CA.RULING, ("sha",))
-    law_src = Source("taxi", head + " (test)", ())
-    rows = [Linear(((v, 1.0),), z, z, tgt)
-            for v, z in ((0, 340.0), (1, 340.2), (2, 345.0), (3, 341.0), (4, 341.0))]
-    rows += [Diff(0, 1, 0.015, 20.0, law_src),     # 0.2 m over 20 m at 1.5 %: holds
-             Diff(1, 2, 0.015, 20.0, law_src),     # 4.8 m over 20 m: fails
-             Pin(3, 341.0, Source("seam", "seam (test)", ())),
-             Pin(4, 342.0, Source("seam", "seam (test)", ()))]
-    counts: dict = {}
-    out = CA.keep_legal(rows, law, counts)
-    kept = {r.v for r in out if isinstance(r, Pin) and r.source.ruling == CA.KEPT}
-    assert kept == {0}
-    soft = {r.terms[0][0] for r in out if isinstance(r, Linear)}
-    assert soft == {1, 2, 3, 4}
-    assert counts["authored_ground.kept"] == 1
-    assert "authored_ground kept" in law.tables.emit.design.yielding_pin_rulings
-
-
-# ── T5: released under the pack's structures (R2) ────────────────────────
-def test_the_airside_over_a_pack_structure_takes_the_authored_ground(tmp_path):
-    from auto_patch_v2.constraints import authored_ground as CA
-    from auto_patch_v2.law.tables import load_default
-    g = AG.read(AG.path_in(_pack(tmp_path, [_square(100, 330.0, 20)])))
-    roles = {0: "primary_parallel", 1: "apron", 2: "runway", 3: "apron"}
-    xy = {0: (0.0, 0.0), 1: (10.0, 0.0), 2: (20.0, 0.0), 3: (400.0, 0.0)}
-    fixed, rep = CA.released_under_structures(
-        _planar(roles, xy), load_default(), _airport(g),
-        {0: 336.0, 1: 331.0, 2: 336.0, 3: 336.0})
-    assert fixed == {0: pytest.approx(330.0)}
-    assert rep["vertices"] == 1 and rep["max_drop_m"] == pytest.approx(6.0)
-
-
 def test_a_ribbon_ends_in_square_caps(tmp_path):
     """Square end caps (coordinator 2026-12-16, measured on KPHX v11): the
     core runs W/2 past each end, its corners square; a short wide ribbon
@@ -378,3 +359,71 @@ def test_an_interior_joint_stays_round(tmp_path):
     g = AG.read(AG.path_in(_pack(tmp_path, [bent])))
     _z, core = _at(g.features, [(107, -7), (109, -9)], base=300.0)
     assert core.tolist() == [True, False]                # 9.9 m / 12.7 m from the joint
+
+
+# ── T-take / T-straddle: the rows a kept core holds leave our list (§2) ──
+def _geom(xz):
+    """A parsed OBJ8 stand-in: its vertices ``(x, y, z)`` and no drape."""
+    v = np.asarray(xz, dtype=float)
+    return types.SimpleNamespace(vertices=v, draped=(), solid=np.array([[0, 1, 2]]),
+                                 animated=np.zeros(1, dtype=bool))
+
+
+def test_a_row_in_or_across_a_kept_core_is_taken_out(tmp_path):
+    from auto_patch_v2.airport import terrain_feature as TF
+    g = _classed(AG.read(AG.path_in(_pack(tmp_path, [_square(50, 340.0, 10)]))), AG.JOIN)
+    frame = _airport(g).frame
+    to_xy = frame.transformers()[0]
+    box = _geom([(-1, 0, -1), (1, 0, -1), (1, 0, 1), (-1, 0, 1)])
+    wall = _geom([(-30, 0, 0), (30, 0, 0), (0, 5, 0)])     # 60 m long at its base
+    at = {"in": (0.0, 0.0), "edge": (70.0, 0.0), "out": (300.0, 0.0)}
+    xy = {k: to_xy(*_ll(*v)) for k, v in at.items()}
+    placements = [("dsf:obj1", "box.obj", xy["in"], 0.0, None, "obj"),
+                  ("dsf:obj2", "wall.obj", xy["edge"], 0.0, None, "obj"),
+                  ("dsf:obj3", "box.obj", xy["out"], 0.0, None, "obj")]
+    geometry = {"box.obj": box, "wall.obj": wall}.get
+    take = AG.take_out_ids(g, frame)
+    assert take(placements, geometry) == {"dsf:obj1", "dsf:obj2"}   # T-straddle: obj2
+    assert TF.feature_ids(placements, geometry, authored=take) >= {"dsf:obj1", "dsf:obj2"}
+    assert "dsf:obj3" not in TF.feature_ids(placements, geometry, authored=take)
+    assert AG.take_out_ids(None, frame) is None                    # no file: both ours
+
+
+# ── T-cross / T-pad: no crossing or pad of ours in a kept core (§2.4/§2.5) ─
+def test_a_footprint_in_a_kept_core_is_the_packs(tmp_path):
+    import shapely
+    g = _classed(AG.read(AG.path_in(_pack(tmp_path, [_square(50, 340.0, 10)]))), AG.JOIN)
+    ap = _airport(g)
+    to_xy = ap.frame.transformers()[0]
+    deck_in = shapely.Polygon([to_xy(*_ll(x, y)) for x, y in
+                               ((-20, -10), (20, -10), (20, 10), (-20, 10))])
+    deck_out = shapely.Polygon([to_xy(*_ll(x + 400, y)) for x, y in
+                                ((-20, -10), (20, -10), (20, 10), (-20, 10))])
+    line_half = shapely.LineString([to_xy(*_ll(0, 0)), to_xy(*_ll(200, 0))])
+    assert AG.kept_core_xy(ap, deck_in) and not AG.kept_core_xy(ap, deck_out)
+    assert not AG.kept_core_xy(ap, line_half)                      # 50 of 200 m in it
+    assert not AG.kept_core_xy(_airport(None), deck_in)
+    assert "NO hard pack row" in AG.crossing_note("generated deck", deck_in)
+
+
+# ── T-stamp: Rule H moves exactly the pack's rows (§3.3) ──────────────────
+def test_rule_h_stamps_the_packs_rows_apart():
+    import sys
+    sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[2] / "tools"))
+    from check_grade_lib import authored_stamp as S
+
+    def row(a, b, roles=("apron", "apron")):
+        return types.SimpleNamespace(pt_a=a, pt_b=b, out_of_scope=None, excess_pct=1.5,
+                                     role_a=roles[0], role_b=roles[1])
+    ll_to_m = lambda la, lo: (lo * 1000.0, la * 1000.0)            # noqa: E731
+    pins = [[0.0, 0.0, 7, False], [0.0, 0.01, 7, False], [0.0, 0.05, 8, True]]
+    band = {"7": [[-0.02, -0.02], [-0.02, 0.03], [0.02, 0.03], [0.02, -0.02]]}
+    rows = [row((0.0, 0.0), (10.0, 0.0)),            # pin - pin: stamped
+            row((0.0, 0.0), (20.0, 5.0)),            # pin - its band: stamped
+            row((0.0, 0.0), (100.0, 0.0)),           # pin - outside: ours
+            row((0.0, 0.0), (10.0, 0.0), ("runway", "apron")),   # a runway: never
+            row((50.0, 0.0), (60.0, 0.0))]           # class-2 pin, no band: ours
+    got = S.stamp_authored(rows, pins, band, ll_to_m)
+    assert [r.out_of_scope is not None for r in rows] == [True, True, False, False, False]
+    assert got == {(7, False): [2, 1.5]}
+    assert S.notes_table(got)[0].strip().startswith("feature    7 class 1")

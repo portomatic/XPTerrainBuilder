@@ -3545,12 +3545,8 @@ def _airport_pack_dsf_paths(xplane_root, bounding_box_wgs84):
     time), and the OpenStreetMap side of the union already covers those
     real-world buildings; per-airport custom packs are the placements this
     source exists for.  Disabled packs (``scenery_packs.ini``) do not
-    render and are skipped.  A pack whose objects stand on its own
-    authored ground (``auto_patch_v2.airport.authored_ground``, an MSFS
-    port) is skipped too (spec msfs-authored-ground §1 G4, OWNER CALL 4):
-    its DSF is never read, so the mask is OpenStreetMap's there.
+    render and are skipped.
     """
-    from auto_patch_v2.airport import authored_ground as _authored
     custom_scenery_directory = os.path.join(xplane_root, "Custom Scenery")
     if not os.path.isdir(custom_scenery_directory):
         return []
@@ -3564,10 +3560,6 @@ def _airport_pack_dsf_paths(xplane_root, bounding_box_wgs84):
     dsf_paths = []
     for pack_name in sorted(os.listdir(custom_scenery_directory)):
         if pack_name == "Global Airports" or pack_name in disabled:
-            continue
-        pack_root = os.path.join(custom_scenery_directory, pack_name)
-        if _authored.pack_has_ground(pack_root) and _authored.objects_authored(
-                _authored.read(_authored.path_in(pack_root))):
             continue
         nav_data_directory = _scenery_packs.earth_nav_data(   # any case, #1887
             os.path.join(custom_scenery_directory, pack_name))

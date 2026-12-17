@@ -611,9 +611,14 @@ def _authored_seat(args, root, patch, sampler):
     except Exception as exc:                      # the gate reports, never dies here
         return {"verdict": "NOT MEASURED", "why": f"{type(exc).__name__}: {exc}"}
     # the bar's populations are "in core"; off-core rows stand on the pack's
-    # missing base terrain (msfs-authored-ground addendum) and are not ours
-    return {"in core": seat_layer(root, rows, z, z, regions, core_only=True),
-            "whole": seat_layer(root, rows, z, z, regions)}
+    # missing base terrain (msfs-authored-ground addendum) and are not ours.
+    # With DEM prep's verdict in the sidecar (hybrid spec §6.3) the anchor
+    # population splits kept / withdrawn / off-core, per --site
+    from roadstep import _sidecar
+    cls = _sidecar(patch).get("authored_classes")
+    cls = {int(k): int(v) for k, v in cls.items()} if cls else None
+    return {"in core": seat_layer(root, rows, z, z, regions, core_only=True, classes=cls),
+            "whole": seat_layer(root, rows, z, z, regions, classes=cls)}
 
 
 def parse_site(text):

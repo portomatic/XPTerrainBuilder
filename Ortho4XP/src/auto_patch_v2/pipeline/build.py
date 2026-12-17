@@ -873,15 +873,6 @@ def _build(icao: str, inputs: Inputs, out_dir: str | Path, config: Config | None
             _say(f"[{icao}] walled apron (RULINGS 2026-12-09n): {rep[_WA]}", out)
         if bands:
             cs2 = _dc.replace(cs2, bands=(*cs2.bands, *bands))
-        # spec msfs-authored-ground §4 R2: under a pack structure the
-        # airside takes the authored ground (``constraints/authored_ground``)
-        from ..constraints.authored_ground import REPORT_KEY as _AR
-        from ..constraints.authored_ground import released_under_structures
-        ag_fixed, rep[_AR] = released_under_structures(pm, law, airport, lv1)
-        if ag_fixed:
-            rep["stage2_fixed"] = {**(rep.get("stage2_fixed") or {}), **ag_fixed}
-            _say(f"[{icao}] authored ground under pack structures (spec §4 R2, "
-                 f"apt.dat pavement there is the pack's): {rep[_AR]}", out)
         # RULINGS 2026-12-12a-n: the roads, the lots and the pack pieces are
         # one network (``pipeline/connected_pavement``)
         cs2, lot_z, rep[_CP] = connected_pavement_rewrite(

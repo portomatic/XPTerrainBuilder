@@ -79,6 +79,7 @@ The rule reads the FILE only (RULINGS 05e -- no names, no airport table).
 from __future__ import annotations
 
 import dataclasses as _dc
+import functools
 import hashlib
 import json
 import math
@@ -91,7 +92,8 @@ from ..geom.authored_ground import Feature, Metric, Surface, compose, core_polyg
 
 __all__ = ["FILENAME", "SCHEMA", "JOIN", "CUT", "NO_JOIN", "CoreClass", "AuthoredDem",
            "read", "path_in", "pack_has_ground", "objects_authored", "digest", "log_line",
-           "embanked", "classify", "with_classes", "sampler", "compose"]
+           "embanked", "classify", "with_classes", "base_ring", "taken_out", "take_out_ids",
+           "kept_core_xy", "crossing_note", "falloff_ring_ll", "sampler", "compose"]
 
 #: the file a pack ships its authored ground in, at its root
 FILENAME = "msfs_terrain.geojson"
@@ -107,6 +109,17 @@ KEPT_CLASSES = frozenset({JOIN, CUT})
 EDGE_OUT_M = 10.0
 #: ... every this far along its edge (m)
 EDGE_SPACING_M = 5.0
+#: where the author's height is read: this far INSIDE the core's edge (m)
+EDGE_IN_M = 0.5
+#: an object's BASE RING: its vertices this close to its lowest one (m;
+#: the drawn gate's seat band, ``tools/harness/drawn_authored``)
+RING_BAND_M = 0.3
+#: ... at most this many of them, evenly picked
+RING_POINTS = 64
+#: a crossing left to the pack names whether a kept row this near carries
+#: ``ATTR_hard`` (hybrid spec §2.4 "not verified": a REPORT radius, m)
+HARD_NEAR_M = 250.0
+_M_PER_DEG = 111_320.0
 
 #: the producers the contract names (spec §7.2)
 SOURCES = ("msfs", "xplane_mesh", "xplane_patch")
@@ -405,18 +418,25 @@ def embanked(ground: Ground, base_z: _t.Callable[[np.ndarray, np.ndarray], np.nd
     return _dc.replace(ground, features=feats)
 
 
-def airside_ll(icao: str, xplane_root: str, law: _t.Any) -> _t.Any:
-    """The airport's apt.dat taxiway and apron pavement in ``(lon, lat)``
-    (shapely), its runways cut out: the ground our airside law holds at a
-    feature's edge (:func:`classify`; read as DEM prep's flat site reads
-    the airport, ``load.read_apt``)."""
+def airside_ll(apt: _t.Any) -> tuple[_t.Any, _t.Any]:
+    """``(airside, runways)`` in ``(lon, lat)`` (shapely): the airport's
+    apt.dat pavement polygons its TAXI NETWORK crosses, runways cut out --
+    the taxiway and apron our airside law holds at a feature's edge (master
+    2026-12-16, lmsfsB Arm 0: every row-110 polygon also carries roads,
+    lots and garage decks, 52 class-3 features at KPHX against 16) -- and
+    the runways, the ground CIFP fixes.  ``apt``: the airport as DEM prep's
+    flat site reads it (``load.read_apt``'s parsed block)."""
     import shapely
-    from .load import read_apt
-    _sel, _block, apt, _bres, _frame = read_apt(icao, xplane_root, law)
+    nodes = apt.taxi_nodes
+    net = shapely.union_all([shapely.LineString([(nodes[e.a].lon, nodes[e.a].lat),
+                                                 (nodes[e.b].lon, nodes[e.b].lat)])
+                             for e in apt.taxi_edges if e.a in nodes and e.b in nodes])
     polys = []
     for p in apt.pavements:
         g = shapely.Polygon(p.rings[0], list(p.rings[1:]))
-        polys.append(g if g.is_valid else shapely.make_valid(g))
+        g = g if g.is_valid else shapely.make_valid(g)
+        if not net.is_empty and g.intersects(net):
+            polys.append(g)
     pave = shapely.union_all(polys) if polys else shapely.Polygon()
     cuts = []
     for rw in apt.runways:
@@ -427,17 +447,25 @@ def airside_ll(icao: str, xplane_root: str, law: _t.Any) -> _t.Any:
             float(rw.width_m) / 2.0, cap_style="flat")
         cuts.append(shapely.transform(
             strip, lambda c, m=m: np.column_stack(m.ll(c[:, 0], c[:, 1]))))
-    return pave.difference(shapely.union_all(cuts)) if cuts else pave
+    runways = shapely.union_all(cuts) if cuts else shapely.Polygon()
+    return (pave.difference(runways) if cuts else pave), runways
 
 
 def classify(ground: Ground, real_z: _t.Callable[[np.ndarray, np.ndarray], np.ndarray],
-             airside: _t.Any, law: _t.Any) -> dict[int, CoreClass]:
+             airside: _t.Any, law: _t.Any, runways: _t.Any = None) -> dict[int, CoreClass]:
     """THE ONE VERDICT PER FEATURE (hybrid spec §3.1), made in DEM prep on
     the raster ``real_z(lon, lat)`` before any feature is applied, against
-    ``airside`` (:func:`airside_ll`, ``(lon, lat)``).  ``step`` is the
-    author's height just inside the core's edge minus the real ground
-    :data:`EDGE_OUT_M` past its falloff, median over the edge points our
-    airside pavement holds; existing law numbers only."""
+    ``airside`` and ``runways`` (:func:`airside_ll`, ``(lon, lat)``).
+
+    ``step`` is the author's height :data:`EDGE_IN_M` INSIDE the core
+    (a falloff-0 plate's own outline reads the ground below it, not the
+    plate) minus the real ground :data:`EDGE_OUT_M` past its falloff,
+    median over the edge points our airside pavement holds.  The join
+    CAPACITY is the visual bar plus the pavement ceiling over the falloff,
+    plus the ramp room our own pavement gives on the airside side of the
+    seam: the ceiling over the (median) distance to the nearest runway,
+    the fixed holder, capped by the visual bar (master 2026-12-16, Q2).
+    Existing law numbers only; a step equal to the capacity joins."""
     import shapely
     visual = float(law.tables.emit.cockpit.visual_m)
     grade = float(law.tables.common.pavement_max_grade)
@@ -448,8 +476,11 @@ def classify(ground: Ground, real_z: _t.Callable[[np.ndarray, np.ndarray], np.nd
         return {}
     m = Metric((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0)
     surf = Surface(ground.features, m.lon0, m.lat0)
-    air = shapely.transform(airside, lambda c: np.column_stack(m.xy(c[:, 0], c[:, 1])))
+    def to_m(g):
+        return shapely.transform(g, lambda c: np.column_stack(m.xy(c[:, 0], c[:, 1])))
+    air = to_m(airside)
     shapely.prepare(air)
+    rwy = to_m(runways) if runways is not None and not runways.is_empty else None
     by_order: dict[int, list[Feature]] = {}
     for f in ground.features:
         by_order.setdefault(f.order, []).append(f)
@@ -461,8 +492,9 @@ def classify(ground: Ground, real_z: _t.Callable[[np.ndarray, np.ndarray], np.nd
             out[order] = CoreClass(order, NO_JOIN, None, cap, 0, empty)
             continue
         steps: list[np.ndarray] = []
+        reach: list[np.ndarray] = []
         for f in parts:
-            o, i = edge_samples(f, m, EDGE_OUT_M, EDGE_SPACING_M)
+            o, i = edge_samples(f, m, EDGE_OUT_M, EDGE_SPACING_M, EDGE_IN_M)
             on = shapely.contains_xy(air, o[:, 0], o[:, 1]) if len(o) else np.zeros(0, bool)
             if not on.any():
                 continue
@@ -471,11 +503,15 @@ def classify(ground: Ground, real_z: _t.Callable[[np.ndarray, np.ndarray], np.nd
             real = np.asarray(real_z(olo, ola), dtype=float)
             zin, _c = surf.at(ilo, ila, np.asarray(real_z(ilo, ila), dtype=float))
             d = zin - real
-            steps.append(d[np.isfinite(d)])
+            ok = np.isfinite(d)
+            steps.append(d[ok])
+            reach.append(shapely.distance(rwy, shapely.points(o[on][ok])) if rwy is not None
+                         else np.full(int(ok.sum()), np.inf))
         d = np.concatenate(steps) if steps else np.empty(0)
         if not d.size:
             out[order] = CoreClass(order, JOIN, None, cap, 0, "no airside pavement at its edge")
             continue
+        cap += min(visual, grade * float(np.median(np.concatenate(reach))))
         step = float(np.median(d))
         if abs(step) <= cap:
             cls, why = JOIN, "our airside meets its edge within the law"
@@ -521,6 +557,178 @@ def with_classes(ground: Ground, classes: _t.Mapping[int, CoreClass]) -> Ground:
     gone = tuple(f for f in ground.features if f not in keep)
     return _dc.replace(ground, features=keep, classes=dict(classes),
                        withdrawn=(*ground.withdrawn, *gone))
+
+
+def base_ring(g: _t.Any) -> "tuple[float, np.ndarray] | None":
+    """``(y0, ring)`` of a parsed OBJ8 (``obj8.ObjGeometry``): its lowest
+    vertex height and the plan ``(x, z)`` of the vertices within
+    :data:`RING_BAND_M` of it (at most :data:`RING_POINTS`); ``None`` for
+    an empty or draped object (it lies on whatever ground is drawn)."""
+    if g is None or len(g.draped) or not len(g.vertices):
+        return None
+    v = np.asarray(g.vertices, dtype=float)
+    y0 = float(v[:, 1].min())
+    ring = v[v[:, 1] <= y0 + RING_BAND_M][:, [0, 2]]
+    if len(ring) > RING_POINTS:
+        ring = ring[np.linspace(0, len(ring) - 1, RING_POINTS).astype(int)]
+    return y0, ring
+
+
+def _ring_ll(lon: float, lat: float, heading_deg: float, ring: np.ndarray
+            ) -> tuple[np.ndarray, np.ndarray]:
+    """A base ring (object frame ``(x, z)``, :func:`base_ring`) placed at
+    ``(lon, lat)`` turned by ``heading_deg``, in ``(lon, lat)``."""
+    h = math.radians(heading_deg)
+    kx = _M_PER_DEG * math.cos(math.radians(lat))
+    east = ring[:, 0] * math.cos(h) - ring[:, 1] * math.sin(h)
+    north = -ring[:, 1] * math.cos(h) - ring[:, 0] * math.sin(h)
+    return lon + east / kx, lat + north / _M_PER_DEG
+
+
+def taken_out(ground: "Ground | None", lon: _t.Any, lat: _t.Any,
+              rings: _t.Sequence["tuple[float, np.ndarray] | None"] = (),
+              headings: _t.Sequence[float] = ()) -> tuple[np.ndarray, np.ndarray]:
+    """THE TAKE-OUT (module docstring, hybrid spec §2.1-2.3):
+    ``(anchored, straddling)`` per row -- its anchor ``(lon, lat)`` stands
+    in a KEPT core, or (RULE S) a vertex of its base ring (``rings``,
+    :func:`base_ring`, turned by ``headings``) does: a wall or foundation
+    at a core's edge, built to the authored ground.  Either way the row
+    is the pack's."""
+    lon = np.atleast_1d(np.asarray(lon, dtype=float))
+    lat = np.atleast_1d(np.asarray(lat, dtype=float))
+    none = np.zeros(lon.shape, dtype=bool)
+    if not objects_authored(ground) or not lon.size:
+        return none, none.copy()
+    surf = Surface(ground.features, float(np.mean(lon)), float(np.mean(lat)))
+    anchored = surf.at(lon, lat, 0.0)[1]
+    straddle = none.copy()
+    pts, owner = [], []
+    for k, br in enumerate(rings):
+        if anchored[k] or br is None or not len(br[1]):
+            continue
+        rl, rt = _ring_ll(float(lon[k]), float(lat[k]), float(headings[k]), br[1])
+        pts.append((rl, rt))
+        owner.append(np.full(len(rl), k))
+    if pts:
+        rl = np.concatenate([p[0] for p in pts])
+        rt = np.concatenate([p[1] for p in pts])
+        hit = surf.at(rl, rt, 0.0)[1]
+        straddle[np.unique(np.concatenate(owner)[hit])] = True
+    return anchored, straddle
+
+
+def take_out_ids(ground: "Ground | None", frame: _t.Any
+                 ) -> "_t.Callable[[_t.Sequence[tuple], _t.Callable], frozenset[str]] | None":
+    """The obj8 reader's take-out (``terrain_feature.feature_ids``'s
+    ``authored``): ``(placements, geometry) -> ids`` taken out of the list,
+    ``placements`` ``(id, def path, frame xy, heading, elevation, kind)``;
+    ``None`` where nothing is taken."""
+    if not objects_authored(ground):
+        return None
+    _to_xy, to_ll = frame.transformers()
+
+    def ids(placements: _t.Sequence[tuple], geometry: _t.Callable) -> frozenset[str]:
+        if not placements:
+            return frozenset()
+        ll = np.array([to_ll(float(p[2][0]), float(p[2][1])) for p in placements], dtype=float)
+        rings: dict[str, _t.Any] = {}
+        for _i, d, *_r in placements:
+            if d not in rings:
+                rings[d] = base_ring(geometry(d))
+        anchored, straddle = taken_out(ground, ll[:, 1], ll[:, 0],
+                                       [rings[p[1]] for p in placements],
+                                       [float(p[3]) for p in placements])
+        print(f"  [authored-ground] take-out (hybrid spec §2): {int(anchored.sum())} rows "
+              f"anchored in a kept core, {int(straddle.sum())} straddling one (Rule S), "
+              f"{len(placements) - int(anchored.sum() + straddle.sum())} fall through")
+        return frozenset(p[0] for p, a, s in zip(placements, anchored, straddle, strict=True)
+                         if a or s)
+    return ids
+
+
+_CORES: dict[tuple, tuple[Metric, _t.Any]] = {}
+
+
+def _kept_cores(ground: Ground) -> tuple[Metric, _t.Any]:
+    """The union of the kept cores in a metric plane (memoised)."""
+    import shapely
+    key = (ground.sha256, ground.kept_orders(), len(ground.features))
+    got = _CORES.get(key)
+    if got is None:
+        b = ground.bounds()
+        m = Metric((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0)
+        u = shapely.union_all([core_polygon(f, m) for f in ground.features])
+        shapely.prepare(u)
+        got = _CORES[key] = (m, u)
+    return got
+
+
+def _in_kept_core(ground: "Ground | None", geom_ll: _t.Any, share: float = 0.5) -> bool:
+    """THE CROSSING TEST (module docstring, hybrid spec §2.4): does at least
+    ``share`` of the footprint ``geom_ll`` (shapely, ``(lon, lat)``; a line
+    is weighed by length) lie in kept cores?  Then the structure there is
+    the pack's: no generated deck, road bridge, bridge ground, pad or bore."""
+    import shapely
+    if not objects_authored(ground) or geom_ll is None or geom_ll.is_empty:
+        return False
+    m, cores = _kept_cores(ground)
+    g = shapely.transform(geom_ll, lambda c: np.column_stack(m.xy(c[:, 0], c[:, 1])))
+    size = g.area if g.area > 0.0 else g.length
+    if size <= 0.0:
+        return bool(shapely.contains_xy(cores, *np.asarray(g.coords)[0]))
+    part = g.intersection(cores)
+    return (part.area if g.area > 0.0 else part.length) >= share * size
+
+
+def kept_core_xy(airport: _t.Any, geom_xy: _t.Any, share: float = 0.5) -> bool:
+    """:func:`_in_kept_core` of a footprint in the airport's FRAME."""
+    import shapely
+    ground = getattr(airport, "authored_ground", None)
+    if not objects_authored(ground) or geom_xy is None or geom_xy.is_empty:
+        return False
+    _to_xy, to_ll = airport.frame.transformers()
+
+    def ll(c: np.ndarray) -> np.ndarray:
+        out = np.array([to_ll(float(x), float(y)) for x, y in c], dtype=float).reshape(-1, 2)
+        return out[:, ::-1]
+    return _in_kept_core(ground, shapely.transform(geom_xy, ll), share)
+
+
+@functools.lru_cache(maxsize=4096)
+def _hard_file(path: str) -> bool:
+    try:
+        with open(path, "rb") as fh:
+            return b"ATTR_hard" in fh.read()
+    except OSError:
+        return False
+
+
+def crossing_note(what: str, geom_xy: _t.Any, objects: _t.Sequence = ()) -> str:
+    """The note a crossing left to the pack leaves (hybrid spec §2.4):
+    whether a kept authored row within :data:`HARD_NEAR_M` carries
+    ``ATTR_hard`` -- a crossing with no usable deck is visible in the log."""
+    c = geom_xy.centroid
+    hard = sorted({os.path.basename(o.path) for o in objects
+                   if getattr(o, "authored_core", False) and getattr(o, "resolved", None)
+                   and math.hypot(o.xy[0] - c.x, o.xy[1] - c.y) <= HARD_NEAR_M
+                   and _hard_file(o.resolved)})
+    return (f"{what} at ({c.x:.0f}, {c.y:.0f}): in a kept authored core, the pack's "
+            f"(hybrid spec §2.4) -- " + (f"hard pack rows within {HARD_NEAR_M:g} m: "
+                                         f"{', '.join(hard[:4])}" if hard else
+                                         f"NO hard pack row within {HARD_NEAR_M:g} m"))
+
+
+def falloff_ring_ll(ground: Ground, order: int) -> list[list[float]]:
+    """``[[lat, lon], ...]``: feature ``order``'s core grown by its falloff
+    (the band Rule H joins a pin to), the outer ring of its largest part."""
+    import shapely
+    parts = [f for f in ground.features if f.order == order]
+    b = ground.bounds()
+    m = Metric((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0)
+    poly = shapely.union_all([core_polygon(f, m).buffer(float(f.falloff_m)) for f in parts])
+    poly = max(getattr(poly, "geoms", [poly]), key=lambda q: q.area)
+    lo, la = m.ll(*np.asarray(poly.exterior.coords).T)
+    return [[round(float(y), 7), round(float(x), 7)] for x, y in zip(lo, la, strict=True)]
 
 
 class AuthoredDem:

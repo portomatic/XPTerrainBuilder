@@ -481,6 +481,11 @@ class RebakePlan:
     #: parting, built at the pack stage (``airport/group_record``).  R1:
     #: carried, read by the scorecard only.  Empty in an older plan.
     groups: tuple[_t.Mapping[str, _t.Any], ...] = ()
+    #: THE PACK'S KEPT AUTHORED CORES (hybrid spec msfs-authored-ground §2.2,
+    #: §3.4): the feature orders DEM prep kept (class 1 or 2) -- the object
+    #: stage takes out the rows they hold on the build's own verdict
+    #: (``terrain_feature.feature_rows``); ``None``: no authored ground.
+    authored_kept: "tuple[int, ...] | None" = None
 
     def bounds(self) -> tuple[float, float, float, float]:
         """``(min_lon, min_lat, max_lon, max_lat)`` over every witness."""
@@ -525,6 +530,8 @@ class RebakePlan:
             **({"group_seats": [dict(r) for r in self.group_seats]}
                if self.group_seats else {}),
             **({"groups": [dict(r) for r in self.groups]} if self.groups else {}),
+            **({"authored_kept": list(self.authored_kept)}
+               if self.authored_kept is not None else {}),
             "units": [{
                 "id": u.id, "anchor": [u.anchor[0], u.anchor[1]], "agl_m": u.agl_m,
                 **({"anchor_z": u.anchor_z} if u.anchor_z is not None else {}),
@@ -716,7 +723,9 @@ class RebakePlan:
                    footprint_chains=tuple(tuple(int(p) for p in c) for c in
                                           d.get("footprint_chains", ()) or ()),
                    group_seats=tuple(dict(r) for r in d.get("group_seats", ()) or ()),
-                   groups=tuple(dict(r) for r in d.get("groups", ()) or ()))
+                   groups=tuple(dict(r) for r in d.get("groups", ()) or ()),
+                   authored_kept=(None if d.get("authored_kept") is None
+                                  else tuple(int(k) for k in d["authored_kept"])))
 
     @classmethod
     def from_json(cls, text: str) -> "RebakePlan":

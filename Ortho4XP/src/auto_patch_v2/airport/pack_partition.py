@@ -721,6 +721,12 @@ def partition_pack(airport: Airport, objects: _t.Sequence[_obj8.PlacedObject],
                                        "terrain_shaped): one rigid body, seated "
                                        f"by its DEM fit at {o.terrain_fit.z0:.2f} m")
             continue
+        if o.terrain_feature and getattr(o, "authored_core", False):
+            counts["authored_core"] = counts.get("authored_core", 0) + 1
+            skipped.setdefault(o.path, "authored core (hybrid spec msfs-authored-ground "
+                                       "§2, the terrain-feature path): on the pack's "
+                                       "kept authored ground, kept as authored")
+            continue
         if o.terrain_feature:
             counts["terrain_feature"] = counts.get("terrain_feature", 0) + 1
             skipped.setdefault(o.path, "terrain feature (RULINGS 2026-10-20aq, "

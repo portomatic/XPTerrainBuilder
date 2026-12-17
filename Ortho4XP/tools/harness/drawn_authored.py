@@ -42,7 +42,7 @@ import typing as _t
 import numpy as np
 
 __all__ = ["BAR_M", "CSV_NAME", "RING_BAND_M", "ELEVATED_M", "expected_ground",
-           "authored_layer", "base_ring", "pack_placements", "seat_layer"]
+           "authored_layer", "base_ring", "round_cores", "pack_placements", "seat_layer"]
 
 #: the port plan's bar: drawn ground within this of the author's
 BAR_M = 0.3
@@ -112,23 +112,54 @@ def authored_layer(pack_root: str, mesh_z: _t.Callable[[float, float], float],
 
 
 def base_ring(path: str, max_points: int = 64) -> "tuple[float, np.ndarray] | None":
-    """``(y0, ring)`` of the OBJ at ``path``: its lowest vertex height and
-    the plan ``(x, z)`` of the vertices within :data:`RING_BAND_M` of it
-    (at most ``max_points``, evenly picked); ``None`` for an unreadable or
-    draped object (it lies on whatever ground is drawn)."""
+    """``(y0, ring)`` of the OBJ at ``path`` (the engine's
+    ``authored_ground.base_ring``, one reading of the base ring for the
+    take-out and this instrument); ``None`` for an unreadable or draped
+    object (it lies on whatever ground is drawn)."""
+    from auto_patch_v2.airport import authored_ground as AG
     from auto_patch_v2.airport.obj8 import parse_obj8
     try:
         g = parse_obj8(path)
     except (OSError, ValueError):
         return None
-    if len(g.draped) or not len(g.vertices):
-        return None
-    v = np.asarray(g.vertices, dtype=float)
-    y0 = float(v[:, 1].min())
-    ring = v[v[:, 1] <= y0 + RING_BAND_M][:, [0, 2]]
-    if len(ring) > max_points:
-        ring = ring[np.linspace(0, len(ring) - 1, max_points).astype(int)]
-    return y0, ring
+    got = AG.base_ring(g)
+    if got is None or len(got[1]) <= max_points:
+        return got
+    return got[0], got[1][np.linspace(0, len(got[1]) - 1, max_points).astype(int)]
+
+
+def round_cores(features: _t.Sequence) -> "tuple[_t.Any, list, list]":
+    """THE BAR'S POPULATION RULE (hybrid spec §6.3, promoted from lmsfsA
+    ``seat12.py``): each feature's core with ROUND end caps -- the KPHX v11
+    prototype's reading the bar's 1,775 rows were counted on -- as
+    ``(metric, [prepared core], [order])``."""
+    import shapely
+    from auto_patch_v2.geom.authored_ground import Metric, core_polygon
+    if not features:
+        return None, [], []
+    b = np.array([f.bounds() for f in features])
+    m = Metric(float(b[:, 0].mean()), float(b[:, 1].mean()))
+    polys = []
+    for f in features:
+        if f.kind == "flatten":
+            q = core_polygon(f, m)
+        else:
+            x, y = m.xy([p[0] for p in f.rings[0]], [p[1] for p in f.rings[0]])
+            q = shapely.LineString(np.column_stack([x, y])).buffer(f.width_m / 2.0)
+        shapely.prepare(q)
+        polys.append(q)
+    return m, polys, [f.order for f in features]
+
+
+def _round_order(rc: tuple, lon: float, lat: float) -> int:
+    """The top-most feature whose round core holds ``(lon, lat)``, -1 none."""
+    import shapely
+    m, polys, orders = rc
+    if m is None:
+        return -1
+    x, y = m.xy(lon, lat)
+    hit = [o for q, o in zip(polys, orders, strict=True) if shapely.contains_xy(q, x, y)]
+    return hit[-1] if hit else -1
 
 
 def pack_placements(pack_root: str, cache_dir: str) -> list:
@@ -156,7 +187,8 @@ def seat_layer(pack_root: str, placements: _t.Sequence, drawn_z: _t.Callable,
                base_z: _t.Callable, regions: _t.Mapping[str, _t.Callable[[float, float], bool]],
                bar_m: float = BAR_M, top: int = 25,
                kinds: _t.Collection[str] = ("OBJECT_MSL", "OBJECT"),
-               core_only: bool = False) -> dict | None:
+               core_only: bool = False,
+               classes: "_t.Mapping[int, int] | None" = None) -> dict | None:
     """THE SKIRT-AWARE SEAT (module docstring) of the pack's ``placements``:
     per region (``"in-core"`` -- the anchor in an authored core -- and each
     of ``regions``, ``name -> pred(lat, lon)``), the seated share on the
@@ -165,14 +197,22 @@ def seat_layer(pack_root: str, placements: _t.Sequence, drawn_z: _t.Callable,
     rows measured (``OBJECT_MSL`` alone is the spec prototype's population);
     ``core_only`` counts a region's rows only where the anchor is in a core
     (the bar's "in core" populations; off-core rows stand on the pack's
-    missing base terrain and are reported apart)."""
+    missing base terrain and are reported apart).  ``classes`` (DEM prep's
+    verdict, ``{order: 1|2|3}``, sidecar ``authored_classes``): the anchor
+    population is split into ``"kept"`` (class 1-2), ``"withdrawn"``
+    (class 3: our seating's, judged by 12-07d) and ``"off-core"``, and
+    ``core_only`` regions count kept rows only; the anchor is read with
+    the bar's round cores (:func:`round_cores`)."""
     from auto_patch_v2.airport import authored_ground as AG
     from auto_patch_v2.airport.obj8 import resolve_resource
     ground = AG.read(AG.path_in(pack_root)) if AG.pack_has_ground(pack_root) else None
     if ground is None:
         return None
     rings: dict[str, _t.Any] = {}
-    names = ("in-core", *regions)
+    split = classes is not None
+    rc = round_cores(ground.features) if split else None
+    pops = ("kept", "withdrawn", "off-core") if split else ("in-core",)
+    names = (*pops, *regions)
     seated = {n: {"drawn": [], "authored": []} for n in names}
     misses: list[dict] = []
     for p in placements:
@@ -204,9 +244,17 @@ def seat_layer(pack_root: str, placements: _t.Sequence, drawn_z: _t.Callable,
         zd = np.asarray(drawn_z(lon, lat), dtype=float)
         foot = (float(p.elevation) if msl else float(zd[0])) + y0
         sd, sa = _skirt_ok(zd[1:] - foot, y0, bar_m), _skirt_ok(za[1:] - foot_a, y0, bar_m)
+        if split:
+            o = _round_order(rc, p.lon, p.lat)
+            pop = ("off-core" if o < 0 else
+                   "withdrawn" if int(classes.get(o, 1)) == 3 else "kept")
+            inside = pop == "kept"
+        else:
+            pop = "in-core" if bool(core[0]) else None
+            inside = bool(core[0])
         hit = [n for n in names
-               if (bool(core[0]) if n == "in-core"
-                   else regions[n](p.lat, p.lon) and (bool(core[0]) or not core_only))]
+               if (n == pop if n in pops
+                   else regions[n](p.lat, p.lon) and (inside or not core_only))]
         for n in hit:
             seated[n]["drawn"].append(sd)
             seated[n]["authored"].append(sa)

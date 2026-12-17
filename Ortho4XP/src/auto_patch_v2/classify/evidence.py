@@ -383,19 +383,15 @@ def build_evidence(airport: Airport, rules: Rules,
 
     # main's pad set FIRST, so the module's report state is the lane's
     base_pads = None
-    # G3 (spec msfs-authored-ground §1): a pack whose objects stand on its
-    # authored ground has its buildings on that ground -- no pad is minted
-    from ..airport.authored_ground import objects_authored
-    pads_off = objects_authored(getattr(airport, "authored_ground", None))
-    if not pads_off and slope_witness(airport, law) is not None:
+    if slope_witness(airport, law) is not None:
         base_pads = _pads(airport, rules, pad_min_area_m2, boundary,
                           pavement_union, runway_union, law, cache,
                           slope=False)[0]
         base_pads = _roots_only(base_pads)
     gained: list = []
-    pads, dropped, skirted = ([], 0, []) if pads_off else _pads(
-        airport, rules, pad_min_area_m2, boundary, pavement_union, runway_union, law, cache,
-        gained=gained)
+    pads, dropped, skirted = _pads(airport, rules, pad_min_area_m2, boundary,
+                                   pavement_union, runway_union, law, cache,
+                                   gained=gained)
     if base_pads is not None and _same_pads(base_pads, pads):
         base_pads = None
     # spec group-pads-respec R1/R3: stage 1 is the airside's problem with
@@ -1121,6 +1117,10 @@ def _pads(airport: Airport, rules: Rules, min_area: float, boundary,
     # this derivation mints pads from the OSM alone again.  A body
     # standing INSIDE an OSM pad still gets that pad's relief offsets
     # (``constraints/pad_relief.py``, §11a (2)) — unchanged.
+    # hybrid spec msfs-authored-ground §2.5: a pad whose footprint lies in a
+    # pack's kept authored core is not minted -- the author shaped its ground
+    from ..airport.authored_ground import kept_core_xy
+    gone |= {r for r, q in out if kept_core_xy(airport, q)}
     return [(r, q) for r, q in out if r not in gone], dropped, skirted
 
 

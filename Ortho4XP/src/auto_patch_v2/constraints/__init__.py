@@ -280,6 +280,4 @@ def post_passes(rows: list[Row], counts: dict[str, int], walls: dict[str, float]
     # W7b (RULINGS 2026-11-19m): no road ramp row inside a walled frame's walls
     from .walled_floor import release_wall_ramps
     rows = release_wall_ramps(rows, planar, law, counts)
-    # spec msfs-authored-ground §4 A2: an authored core our law holds is kept
-    rows = authored_ground.keep_legal(rows, law, counts)
     return assemble(rows, counts, walls, planar, law, only, yielded_out)

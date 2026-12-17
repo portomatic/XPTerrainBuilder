@@ -521,15 +521,12 @@ def load_with_report(icao: str, inputs: Inputs, law: Law | None = None
               "--refresh-data osm_layers (never a build side effect).")
     rep.buildings_by_source["osm"] = len(buildings)
 
-    # ── THE PACK'S AUTHORED GROUND (owner 2026-12-16; spec §1.2) ──────
-    # read HERE, before the DSF: where its objects are authored on it
-    # (``authored_ground.objects_authored``) the pack's DSF is never read --
-    # no placement, facade, page or footprint (G1, "we completely skip even
-    # looking at the packs objects")
+    # ── THE PACK'S AUTHORED GROUND (owner 2026-12-16): read at load; the
+    # DSF is read as at any airport, and DEM prep's verdict (below, after
+    # the DEM) decides which cores are kept (hybrid spec §2-§3)
     from . import authored_ground as _authored
     ground = (_authored.read(_authored.path_in(sel.root), law)
               if _authored.pack_has_ground(sel.root) else None)
-    objects_off = _authored.objects_authored(ground)
 
     # ── DSF: facades, object footprints, placements ────────────────
     dsf_objects: list[DsfObject] = []
@@ -548,10 +545,9 @@ def load_with_report(icao: str, inputs: Inputs, law: Law | None = None
     split = sel.pages_root != sel.root
     reads = []                  # (tile, mark, dump path, pages path)
     for t in _airport_tiles(apt, (lat0, lon0)):
-        dp = None if objects_off else (_dump_override(inputs.dsf_dump_path, t, tile)
-                                       or _pack_dump(icao, inputs, rep, sel.name, sel.root, t))
-        pp = (None if objects_off
-              else _pack_dump(icao, inputs, rep, sel.pages_name, sel.pages_root, t)
+        dp = (_dump_override(inputs.dsf_dump_path, t, tile)
+              or _pack_dump(icao, inputs, rep, sel.name, sel.root, t))
+        pp = (_pack_dump(icao, inputs, rep, sel.pages_name, sel.pages_root, t)
               if split else dp)
         reads.append((t, None if t == tile else t, dp, pp))
     dump_path = reads[0][2]
@@ -665,7 +661,7 @@ def load_with_report(icao: str, inputs: Inputs, law: Law | None = None
     # that file's stem: ``+30+031`` before the object stage first writes
     # the pack, ``+30+031.dsf`` (the ``.anchor_bak``'s) after
     # (#1645: one sidecar per tile DSF read, the origin's first)
-    for t, mark, _dp, _pp in (() if objects_off else reads):
+    for t, mark, _dp, _pp in reads:
         pack_dsf = pristine_dsf_path(_dsf.dsf_path_in_pack(sel.root, *t))
         cache_path = (inputs.footprint_cache_path if mark is None else None) or (
             os.path.join(_dsf.mod_cache_dir(inputs.mod_cache_root, sel.name),
@@ -802,7 +798,9 @@ def load_with_report(icao: str, inputs: Inputs, law: Law | None = None
     rep.dem_provenance = dict(dem.provenance)
 
     pack = _pack.signature(sel, block, *tile, also=[t for t, *_r in reads[1:]])
-    # spec §2: every ground reader reads the authored cores sharp
+    # hybrid spec §3.4: only the cores DEM prep KEPT are the airport's
+    # authored ground; every ground reader reads them sharp (spec §2)
+    ground = _kept_authored(icao, ground, dem)
     dem = _authored.sampler(dem, ground, frame)
     airport = Airport(
         icao, apt.name, frame, apt.elevation_ft * _apt.FT_TO_M,
@@ -1345,6 +1343,28 @@ def _helipad_pavements(apt, to_xy) -> tuple[Pavement, ...]:
             _helipad.helipad_ring(to_xy(h.lon, h.lat), h.heading_deg,
                                   h.length_m, h.width_m), (), h.name))
     return tuple(out)
+
+
+def _kept_authored(icao: str, ground: _t.Any, dem: _t.Any) -> _t.Any:
+    """``ground`` holding the cores DEM prep kept (its class stamp on the
+    production raster, ``ProductionDem.authored_ground_classes``); a
+    production frame without the stamp is COLD (the build never
+    re-measures); another frame (a fixture) keeps every core."""
+    if ground is None or not ground.features:
+        return ground
+    ask = getattr(dem, "authored_ground_classes", None)
+    if ask is None:
+        return ground
+    b = ground.bounds()
+    tiles = sorted({(math.floor(la), math.floor(lo)) for la in (b[1], b[3]) for lo in (b[0], b[2])})
+    classes = ask(ground.sha256, tiles)
+    if classes is None:
+        from .dem_production import ColdDemFrame
+        raise ColdDemFrame(f"{icao}: the pack ships authored ground (sha {ground.sha256}) "
+                           f"but DEM prep stamped no core class on tiles {tiles} -- the "
+                           f"frame is not the one DEM prep decided on (hybrid spec §3.4)")
+    from . import authored_ground as _authored
+    return _authored.with_classes(ground, classes)
 
 
 def _ring(pts: _t.Sequence[tuple[float, float]],

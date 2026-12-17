@@ -921,6 +921,10 @@ class PlacedObject:
     #: (``terrain_feature``) — kept as authored and never read: no
     #: witness, no feet, nothing the patch grades to.
     terrain_feature: bool = False
+    #: hybrid spec msfs-authored-ground §2.2: the terrain-feature path holds
+    #: this row because the pack's KEPT authored ground takes it out
+    #: (``authored_ground.take_out_ids``), not because it is a terrain feature
+    authored_core: bool = False
     #: issue #1730: a TERRAIN-SHAPED hard deck (``terrain_shaped.TerrainFit``)
     #: -- one rigid body seated by its fit to the DEM, never read either: no
     #: witness, no deck, no feet
@@ -1418,7 +1422,8 @@ def read_placed_objects(placements: _t.Sequence[tuple[str, str, XY, float, float
                         fine: "_t.Callable | None" = None,
                         water: "_t.Callable | None" = None,
                         hidden: _t.AbstractSet[str] = frozenset(),
-                        airside: "_t.Any | None" = None
+                        airside: "_t.Any | None" = None,
+                        authored: "_t.Callable | None" = None
                         ) -> tuple[list[PlacedObject], ObjReport]:
     """``placements``: ``(id, def_path, xy, heading_deg, elevation, kind)``
     per ``OBJECT*`` row (``elevation`` is the AGL offset for
@@ -1453,7 +1458,9 @@ def read_placed_objects(placements: _t.Sequence[tuple[str, str, XY, float, float
     offer; ``None``: nowhere); ``water`` the water witness
     (``ProductionDem.water_many``, a terrain model's wet-rim seat);
     ``hidden`` the def paths the user hid in "Hide terrain objects"
-    (#2077 4.2: their frames dissolve)."""
+    (#2077 4.2: their frames dissolve); ``authored`` the pack's authored
+    take-out (``authored_ground.take_out_ids``: those rows and their origin
+    sets ride the terrain-feature path, ``authored_core`` set)."""
     cache = cache or ResourceCache(thickness_m)
     law = ReadLaw(admission_depth_m, contact_band_m, shell_reaches_grade,
                   floor_plate_normal_y_min, rim_reaches_grade,
@@ -1475,7 +1482,11 @@ def read_placed_objects(placements: _t.Sequence[tuple[str, str, XY, float, float
     fam = _family_depths(cache, lifted, authored_rim_tol_m, admission_depth_m)
     msl_lift = _msl_lifts(placements, pack_root, index, cache, msl_tol_m)
     from . import terrain_feature as _tf
-    features = _tf.feature_ids(placements, lambda d: _geometry_of(d, pack_root, index, cache))
+    def _geom(d: str) -> "ObjGeometry | None":
+        return _geometry_of(d, pack_root, index, cache)
+    plain = _tf.feature_ids(placements, _geom)
+    features = (_tf.feature_ids(placements, _geom, authored=authored)
+                if authored is not None else plain)
     # issue #1730: a terrain-shaped hard deck is one rigid body, read by its fit
     from . import terrain_shaped as _ts
     shaped = _ts.placement_fits([p[:4] for p in placements],
@@ -1545,6 +1556,7 @@ def read_placed_objects(placements: _t.Sequence[tuple[str, str, XY, float, float
             out.append(PlacedObject(oid, dpath, phys, xy, heading, agl, kind, anchor_z,
                                     None, None, None, None, None, None,
                                     terrain_feature=oid in features,
+                                    authored_core=oid in features and oid not in plain,
                                     terrain_fit=None if oid in models else shaped.get(oid),
                                     terrain_model=models.get(oid)))
             continue

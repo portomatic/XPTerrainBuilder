@@ -500,3 +500,56 @@ replay, the seat runs). A second capture for option A adds about 20 min.
   behind it (12-07d (19): provisional).
 - `Ortho4XP/STATUS.md`, the seating plan of record and `tools/INDEX.md` were
   not read.
+
+## 9. Addendum (lane lmsfsB, 2026-12-16): Arm 0 and the master's decisions
+
+Arm 0 (DEM-prep dry run, KPHX fork v12, raw tile raster, no capture) did not
+reproduce §1/§3.1 under the spec's literal test: class 3 came out 52 features
+(115.0 ha) against §1's 4 (23.5 ha). The lane stopped and reported; the
+master decided Q1-Q4 as mechanism choices (measured, not owner intent).
+Frames: `XPTerrainBuilderData/.harness/frames/lmsfsB/arm0`.
+
+**Attribution.** The airside the test read was every apt.dat row-110
+pavement polygon, which at KPHX includes roads, car parks and the garage
+decks; with lidar instead of the raster the split hardly moved (lidar + all
+apt.dat pavement: 33 / 21 / 51). The airside definition is the cause.
+
+**Q1 (airside at DEM prep) = (b):** the apt.dat pavement polygons the taxi
+network (row 1202 edges) crosses, runways excluded as before
+(`airport/authored_ground.airside_ll`). Class 3: 52 -> 16 (Q1 alone, lidar
+reading 7, 8, 26, 39, 40, 41, 42, 48, 55, 56, 57, 63, 65, 72, 106, 107).
+
+**Q2 (capacity):** `[cockpit] visual_m` (0.5) + `common.pavement_max_grade`
+(0.05) x falloff PLUS the ramp room our own pavement law gives on the
+airside side of the seam: grade x the median distance from the edge points
+to the nearest runway (the next fixed holder), capped by visual_m. No new
+law key. With Q1 + Q2 the classes are:
+
+| class | features | area | members (KPHX v12) |
+|---|---:|---:|---|
+| 1 JOIN | 74 | 92.60 ha | incl. 6 and 62 (no net-crossed airside at the edge), 47 (+0.36 / 2.50), 48 (+2.04 / 2.50, marginal), 51, 52 (+1.21 / 2.50), 53, 54, 58 (+1.86 / 26.0), 98, 104, 35 (-0.15) |
+| 2 CUT | 18 | 20.53 ha | 30, 33, 59, 60, 61 (-5.06), 66, 74, 77, 78, 81, 82, 83, 84, 86, 94, 95, 101, 102 |
+| 3 NO-JOIN | 13 | 50.97 ha | 0, 7, 8, 55 (empty need, handed back); 26 (+4.64 / 2.50), 39, 40, 41, 42, 56 (+4.65 / 3.50), 57 (+1.05 / 1.00, marginal), 106, 107 |
+
+- **57** stays class 3 by 0.05 m (the master: keep it and report it; L12's
+  solver held it at 91 %). It is marginal.
+- **48** is class 1 under Q2's capacity (2.04 <= 2.50). The master's Q4
+  ("2.04 > 2.0 means class 3") read the capacity before Q2's ramp room; the
+  class test is applied as written (<= capacity), no tuning. Marginal.
+- **6** is class 1 (Q3: follows Q1, no net-crossed airside at its edge).
+- **62** is class 1 for the same reason (§3.2 had it class 3).
+- Empty-need covers: 0 0 %, 1 61 %, 2 85 %, 7 0 %, 8 30 %, 12 53 %, 55 0 %,
+  the rest 100 %; plates 0, 7, 8, 55 are handed back (off real ground by
+  +2.79, +0.56, +6.05, +1.72 m).
+
+**§1 table, corrected.** The scout's steps for falloff-0 features read the
+author's height AT the core boundary, which a zero falloff makes the base
+ground (the step came out near 0). The classifier now reads the author's
+height 0.5 m INSIDE the core (`geom/authored_ground.edge_samples`,
+`in_m`). True steps: ribbon 57 +1.03 m (not ~0), plate 6 +6.76 m (not ~0).
+
+**Population of the bar (§6.2/6.3).** The class-3 cores above (50.97 ha,
+not 23.5) leave the kept-core population; their rows fall through to our
+seating (12-07d). The bar numbers 89.8 / 70.1 / 81.1 are the authored
+model's (square caps) ceiling on the round-anchor population; the lane
+reports the kept-core ceiling next to the drawn share.
