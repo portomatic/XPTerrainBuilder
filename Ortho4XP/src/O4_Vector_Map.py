@@ -1684,7 +1684,7 @@ def load_airports_and_prepare_dem(tile):
     # coarser data -- never a cold-frame stop the user cannot answer.
     RESTING_ASK.settle_resting_providers(
         tile, dico_airports,
-        lambda: _fetch_tile_insets(tile, dico_airports))
+        lambda: _fetch_tile_insets(tile, dico_airports), INSETS)
     if UI.red_flag:
         # #2399: stopped while the insets were fetched -- the DEM step
         # goes no further (the stop return below, never a zero base).

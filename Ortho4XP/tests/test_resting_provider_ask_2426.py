@@ -22,6 +22,8 @@ from elevation_access import refusal_rest as REST  # noqa: E402
 from elevation_access import resting_provider_ask as RASK  # noqa: E402
 from o4_engine import slow_step, task_meter  # noqa: E402
 
+import O4_Airport_Elevation_Insets as _INSETS  # noqa: E402
+
 BOX = [31.1, 30.1, 31.2, 30.2]
 
 
@@ -49,7 +51,7 @@ def _resting_world(monkeypatch, tmp_path, rest_until=None):
 def _ask_in_thread(tile, refetch, wait_s=10):
     result = {}
     thread = threading.Thread(target=lambda: result.update(
-        answer=RASK.settle_resting_providers(tile, ["HECA"], refetch,
+        answer=RASK.settle_resting_providers(tile, ["HECA"], refetch, _INSETS,
                                              wait_s=wait_s)))
     thread.start()
     return thread, result
@@ -130,7 +132,7 @@ def test_wait_sleeps_until_the_rest_ends_then_refetches(monkeypatch,
 def test_with_nobody_to_ask_nothing_is_excused(monkeypatch, tmp_path):
     tile, _state = _resting_world(monkeypatch, tmp_path)
     monkeypatch.setattr(task_meter, "questions_reach_someone", lambda: False)
-    assert RASK.settle_resting_providers(tile, ["HECA"], lambda: None) is None
+    assert RASK.settle_resting_providers(tile, ["HECA"], lambda: None, _INSETS) is None
     assert not getattr(tile, "excused_dem_providers", ())
 
 
@@ -140,8 +142,8 @@ def test_a_provider_that_is_not_resting_is_not_asked_about(monkeypatch,
     state["rest"] = None
     monkeypatch.setattr(task_meter, "questions_reach_someone",
                         lambda: (_ for _ in ()).throw(AssertionError))
-    assert RASK._resting_providers_of_tile(tile) is None
-    assert RASK.settle_resting_providers(tile, ["HECA"], lambda: None) is None
+    assert RASK._resting_providers_of_tile(tile, _INSETS) is None
+    assert RASK.settle_resting_providers(tile, ["HECA"], lambda: None, _INSETS) is None
 
 
 def test_the_solve_frame_takes_the_excuse_and_records_the_degrade(

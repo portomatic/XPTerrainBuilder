@@ -44,23 +44,24 @@ MAX_WAITS = 3
 _WAIT_POLL_S = 5.0
 
 
-def _resting_providers_of_tile(tile, airports=None, now=None):
+def _resting_providers_of_tile(tile, insets, airports=None, now=None):
     """``{"until": epoch, "codes": [...], "airports": {ICAO: fallback}}``
     for the tile's inset airports (``airports``: the idents to judge,
     default all) whose only unanswered providers are resting and not yet
     excused, or ``None``.  ``fallback`` is the cached raster's provider
-    code, ``None`` for the base elevation."""
-    import O4_Airport_Elevation_Insets as INSETS
+    code, ``None`` for the base elevation.  ``insets`` is the pipeline's
+    inset module, handed in by the caller: this package never imports the
+    pipeline (``test_elevation_access_registry``)."""
 
     wanted = None if airports is None else {str(a).upper() for a in airports}
     excused = set(getattr(tile, "excused_dem_providers", ()) or ())
     providers = getattr(tile, "airport_elevation_providers", "auto")
     codes, found = set(), {}
-    for (icao, box) in sorted(INSETS.inset_index_boxes(tile.lat,
+    for (icao, box) in sorted(insets.inset_index_boxes(tile.lat,
                                                        tile.lon).items()):
         if wanted is not None and icao not in wanted:
             continue
-        (resting, fallback) = INSETS.resting_inset_providers(
+        (resting, fallback) = insets.resting_inset_providers(
             tile.lat, tile.lon, icao, box, providers, now)
         resting = [code for code in resting if code not in excused]
         if resting:
@@ -137,16 +138,17 @@ def _excuse(tile, stem, found):
                   ", ".join(sorted(found["airports"]))))
 
 
-def settle_resting_providers(tile, airports, refetch, wait_s=ASK_WAIT_S):
+def settle_resting_providers(tile, airports, refetch, insets,
+                             wait_s=ASK_WAIT_S):
     """Ask the user about the tile's resting preferred providers (module
     doc) and act on the answer: ``refetch()`` re-runs the inset pass after
-    a wait; "Build now" lands the codes on ``tile.excused_dem_providers``.
+    a wait (``insets``: the caller's inset module); "Build now" lands the codes on ``tile.excused_dem_providers``.
     Returns the answer last acted on (``"wait"``, ``"build_now"``) or
     ``None`` (nothing resting, nobody to ask, no reply, stopped)."""
     stem = "%+03d%+04d" % (tile.lat, tile.lon)
     answer = None
     for _round in range(MAX_WAITS):
-        found = _resting_providers_of_tile(tile, airports)
+        found = _resting_providers_of_tile(tile, insets, airports)
         if found is None:
             return answer
         if not someone_listening():
