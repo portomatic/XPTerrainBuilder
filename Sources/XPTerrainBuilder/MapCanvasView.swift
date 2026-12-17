@@ -323,4 +323,5 @@ struct MapCanvasView: View {
     }
 }
 
-extension TileContextMenu: MapContextMenu {}
+// The menu is built and shown on the main thread (the map's right-click).
+extension TileContextMenu: @preconcurrency MapContextMenu {}
