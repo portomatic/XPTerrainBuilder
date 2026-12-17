@@ -4,6 +4,7 @@ import ImageIO
 import UniformTypeIdentifiers
 @testable import XPTerrainBuilder
 @testable import SceneryKit
+import SceneryMapKit
 
 /// #1540: past the ZL where the server answers "no imagery here" (Bing's
 /// camera tile at HECA is ZL 20 and 21 although BI declares no ceiling),

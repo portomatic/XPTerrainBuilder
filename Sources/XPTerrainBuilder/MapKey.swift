@@ -1,26 +1,34 @@
 import SwiftUI
 import SceneryKit
+import SceneryMapKit
 
 /// The map's ONE key in the Build and Fly views (owner 2026-11-12T22:05Z,
-/// #2031; Qt: `O4_Qt_Map_Key`, same items, words, order and colours): a
-/// pill at the map's bottom-right under the ZL pill, its items in a row —
-/// a swatch in the item's one colour and a short word (`MapKeyText`),
-/// truncated with "…" when the row runs out of room, the full sentence on
-/// hover. The Build view lists the kinds on the map now (#1958, #2024),
-/// the Fly view its corridor's items (§14).
-struct MapKey: View {
-    @ObservedObject var buildModel: BuildModel
-    @ObservedObject private var modes: AppModeModel
-    /// The Build view's key is hidden while only other packs are shown.
-    let showBuildKinds: Bool
-    /// The map's width: the pill is at most `MapKeyText.maxWidthFraction`.
-    let mapWidth: CGFloat
-
-    init(buildModel: BuildModel, showBuildKinds: Bool, mapWidth: CGFloat) {
-        self.buildModel = buildModel
-        self.modes = buildModel.appMode
-        self.showBuildKinds = showBuildKinds
-        self.mapWidth = mapWidth
+/// #2031; Qt: `O4_Qt_Map_Key`, same items, words, order and colours),
+/// drawn by SceneryMapKit's `MapKeyPill` at the map's bottom-right under
+/// the ZL pill: a swatch in the item's one colour and a short word
+/// (`MapKeyText`), the full sentence on hover. The Build view lists the
+/// kinds on the map now (#1958, #2024), the Fly view its corridor's items
+/// (§14).
+enum MapKey {
+    /// The key's items now: the Fly view's, or the Build view's kinds on
+    /// the map (none while only other packs are shown, `showBuildKinds`),
+    /// drawn by SceneryMapKit's `MapKeyPill`.
+    @MainActor
+    static func items(mode: AppMode, buildModel: BuildModel, showBuildKinds: Bool) -> [MapKeyItem] {
+        let words: [String]
+        if mode == .fly {
+            words = flyItems()
+        } else if showBuildKinds {
+            words = buildItems(built: buildModel.built, stale: buildModel.staleTiles,
+                               world: buildModel.worldTiles,
+                               customPatch: !buildModel.customPatchTiles.isEmpty)
+        } else {
+            words = []
+        }
+        return words.map { item in
+            MapKeyItem(id: item, color: color(item) ?? .clear, style: style(item),
+                       short: MapKeyText.short[item] ?? item, full: MapKeyText.full[item] ?? "")
+        }
     }
 
     /// The kinds present on the Build map now, in the key's order (Qt:
@@ -89,39 +97,5 @@ struct MapKey: View {
             : item == "other_tool" ? MapWorldStates.otherToolDash
             : item == "off" ? [3, 2] : []
         return StrokeStyle(lineWidth: width, dash: dash)
-    }
-
-    private var items: [String] {
-        if modes.mode == .fly { return Self.flyItems() }
-        guard showBuildKinds else { return [] }
-        return Self.buildItems(built: buildModel.built, stale: buildModel.staleTiles,
-                               world: buildModel.worldTiles,
-                               customPatch: !buildModel.customPatchTiles.isEmpty)
-    }
-
-    var body: some View {
-        let items = self.items
-        if !items.isEmpty {
-            HStack(spacing: 10) {
-                ForEach(items, id: \.self) { item in
-                    HStack(spacing: 4) {
-                        Rectangle()
-                            .strokeBorder(Self.color(item) ?? .clear, style: Self.style(item))
-                            .frame(width: 12, height: 9)
-                        Text(MapKeyText.short[item] ?? item)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                    }
-                    .help(MapKeyText.full[item] ?? "")
-                }
-            }
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 9)
-            .padding(.vertical, 4)
-            .background(.ultraThinMaterial, in: Capsule())
-            .frame(maxWidth: max(120, mapWidth * MapKeyText.maxWidthFraction), alignment: .trailing)
-            .fixedSize(horizontal: false, vertical: true)
-        }
     }
 }

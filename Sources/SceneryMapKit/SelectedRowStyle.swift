@@ -7,13 +7,13 @@ import SwiftUI
 /// `backgroundStyle == .emphasized`; SwiftUI reports the same as
 /// `backgroundProminence == .increased`. There, coloured content is drawn
 /// white; `.primary` / `.secondary` already turn vibrant white on their own.
-enum SelectedRowStyle {
-    static func isEmphasized(_ prominence: BackgroundProminence) -> Bool {
+public enum SelectedRowStyle {
+    public static func isEmphasized(_ prominence: BackgroundProminence) -> Bool {
         prominence == .increased
     }
 
     /// `color`, or white on an emphasized (selected, focused) row.
-    static func tint(_ color: Color, _ prominence: BackgroundProminence) -> Color {
+    public static func tint(_ color: Color, _ prominence: BackgroundProminence) -> Color {
         isEmphasized(prominence) ? .white : color
     }
 
@@ -23,5 +23,5 @@ enum SelectedRowStyle {
     /// line is 28 pt at the default (Medium) sidebar size — 16 pt of line
     /// plus 6 pt above and below; the list's own inset gives a multi-line
     /// row about 4 pt, so 2 pt more each side brings it to the same 6 pt.
-    static let rowVerticalPadding: CGFloat = 2
+    public static let rowVerticalPadding: CGFloat = 2
 }

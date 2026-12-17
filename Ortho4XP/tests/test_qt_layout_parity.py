@@ -47,7 +47,7 @@ TOOLBAR = (
     # RULINGS 2026-11-11k: Build · Fly leads (spec §14; 10j's Library
     # retired).
     ("mode", "ModeSwitch(model:", "mode_switch"),
-    ("imagery_preview", 'Picker("Imagery Preview"', "map_provider_combo"),
+    ("imagery_preview", "ImageryPreviewMenu(selection:", "map_provider_combo"),  # SceneryMapKit
     ("map_filter", "MapFilterMenu(stored:", "map_filter_button"),   # #2097
     ("search", "ToolbarSearchField(", "search_edit"),
     ("side_panel", 'Image(systemName: "sidebar.trailing")', "panel_toggle"),
@@ -162,8 +162,8 @@ FLY_MAP_LAYERS = (
 #: in MapCanvasView.swift's ``zoomControls``, Qt
 #: ``O4_Qt_Map_Controls.MapControls`` attribute).
 MAP_CONTROLS = (
-    ("zoom_out", "zoom(by: 1 / 1.5)", "zoom_out_btn"),
-    ("zoom_in", "zoom(by: 1.5)", "zoom_in_btn"),
+    ("zoom_out", "zoom(by: 1 / 1.5,", "zoom_out_btn"),
+    ("zoom_in", "zoom(by: 1.5,", "zoom_in_btn"),
     ("center_on_aircraft", "CenterOnAircraftButton(model:", "center_btn"),
 )
 
@@ -290,7 +290,7 @@ IMAGERY_ON_DEMAND = (
      "window", "follow_line"),
     ("tile_star", "BuildPane.swift", "FavoriteStarButton(pinned:",
      "window", "favorite_star"),
-    ("map_star", "MapCanvasView.swift", "FavoriteStar.hit(",
+    ("map_star", "BuildMapLayers.swift", "FavoriteStar.hit(",
      "map", "favorite_requested"),
     ("library_pin", "LibraryView.swift", "model.togglePin(",
      "library_tiles", "pin_btn"),
@@ -1109,7 +1109,8 @@ def test_both_apps_raise_a_tile_the_world_pack_refused(window, monkeypatch):
     assert "refused?.badge ?? progress.label" in activity
     assert "statusHelp: refused?.why" in activity
     canvas = (SWIFT / "MapCanvasView.swift").read_text(encoding="utf-8")
-    assert "worldTilesWaiting?.failed" in canvas and ".help(cursorRefused)" in canvas
+    layers = (SWIFT / "BuildMapLayers.swift").read_text(encoding="utf-8")
+    assert "worldTilesWaiting?.failed" in layers and ".help(cursorRefused)" in canvas
     # It went in: back to what the World pack holds.
     window._on_world_tiles_waiting(EV.WorldTilesWaiting())
     assert row.status_label.text().startswith("Built (in the World pack)")
@@ -1133,8 +1134,13 @@ def test_both_maps_share_the_tile_legend_and_the_stale_row(window):
                     QTLEGEND.WORLD_OTHER_TOOL, QTLEGEND.STALE, QTLEGEND.CUSTOM_PATCH]
     assert swift_kinds == python_kinds
     assert set(python_kinds) <= set(KEYTEXT.SHORT)
+    # The ZL pill sits above the key: the host's accessory over SceneryMapKit's
+    # MapKeyPill, whose items are MapKey's (BuildMapLayers.keyItems).
     canvas = (SWIFT / "MapCanvasView.swift").read_text(encoding="utf-8")
-    assert canvas.index("zoomChip\n") < canvas.index("MapKey(buildModel:")
+    assert canvas.index("} accessory: {") < canvas.index("zoomChip\n")
+    mapkit = (SWIFT.parent / "SceneryMapKit" / "MapCanvas.swift").read_text(encoding="utf-8")
+    assert mapkit.index("accessory()") < mapkit.index("MapKeyPill(items: host.keyItems")
+    assert "MapKey.items(mode:" in (SWIFT / "BuildMapLayers.swift").read_text(encoding="utf-8")
     wire = (SWIFT.parent / "SceneryKit" / "TileStalenessWire.swift").read_text(
         encoding="utf-8")
     for name, value in (("rowTitle", QTSTALEROW.ROW_TITLE),
@@ -1619,7 +1625,9 @@ def test_mac_side_column_is_a_resizable_full_height_inspector():
         encoding="utf-8")
     assert "line.3.horizontal.decrease.circle" in (
         SWIFT / "MapFilter.swift").read_text(encoding="utf-8")
-    assert "NSSearchField()" in main
+    assert "ToolbarSearchField(" in main
+    assert "NSSearchField()" in (SWIFT.parent / "SceneryMapKit" / "ToolbarSearchField.swift"
+                                 ).read_text(encoding="utf-8")
 
 
 def test_qt_mode_switch_is_a_bordered_segmented_control(qapp, window):

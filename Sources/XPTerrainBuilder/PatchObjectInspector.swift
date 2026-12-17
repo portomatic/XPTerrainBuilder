@@ -2,6 +2,7 @@ import Foundation
 import Combine
 import SwiftUI
 import SceneryKit
+import SceneryMapKit
 
 /// The object inspector (#1702): in Edit mode a click on a pack object's
 /// footprint (no node, "+" or line under it) selects the object. It is

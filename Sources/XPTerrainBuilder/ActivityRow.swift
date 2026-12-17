@@ -1,5 +1,6 @@
 import SwiftUI
 import SceneryKit
+import SceneryMapKit
 
 /// One per-tile row of the Activity list (`ActivitySections`), like the Qt
 /// row: tile key · status · progress bar · per-tile stop (resume, once

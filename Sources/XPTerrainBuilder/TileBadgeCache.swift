@@ -1,5 +1,6 @@
 import Foundation
 import SceneryKit
+import SceneryMapKit
 
 /// The map's per-tile badges from the engine's last answers (#2301): stale
 /// airport packs (`tile_staleness`, minutes of work on a large install),

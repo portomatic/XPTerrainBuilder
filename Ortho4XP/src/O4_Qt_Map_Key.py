@@ -8,6 +8,7 @@ view both paint it (``O4_Qt_Map.MapView.paintEvent``).
 from __future__ import annotations
 
 import O4_Map_Key_Text as KEYTEXT
+import O4_Qt_Map_Host as HOST
 import O4_Qt_Map_Legend as QTLEGEND
 import O4_Qt_Map_World as QTWORLD
 from PySide6.QtCore import QRectF, Qt
@@ -40,9 +41,16 @@ def item_color(item: str) -> QColor | None:
     return None if color is None else QColor(color)
 
 
-def _item_pen(item: str) -> QPen | None:
+def _item_pen(item) -> QPen | None:
     """The swatch's pen: dashed for a stale tile, dotted for another
-    tool's tile, thick for the custom-patch band."""
+    tool's tile, thick for the custom-patch band; a host's
+    ``O4_Qt_Map_Host.KeyItem`` carries its own."""
+    if isinstance(item, HOST.KeyItem):
+        pen = QPen(QColor(item.color))
+        pen.setWidthF(item.width)
+        if item.dash:
+            pen.setDashPattern(list(item.dash))
+        return pen
     color = item_color(item)
     if color is None:
         return None
@@ -78,14 +86,15 @@ def _fit_caps(widths: list, available: float) -> list:
 
 
 def paint_key(painter, viewport: QRectF, items: list) -> tuple:
-    """The key pill at the viewport's bottom-right; returns ``(pill,
+    """The key pill at the viewport's bottom-right (``items``: item words
+    or a host's ``KeyItem`` rows); returns ``(pill,
     hits)`` with ``hits`` each item's ``(QRectF, sentence)`` (an empty
     pill and no hits when there are no items)."""
     if not items:
         return QRectF(), []
     metrics = painter.fontMetrics()
     height = metrics.height() + 8
-    words = [KEYTEXT.SHORT[item] for item in items]
+    words = [_short(item) for item in items]
     fixed = 2 * _PAD + len(items) * (_SWATCH_W + _GAP) + (len(items) - 1) * _SPACING
     # capped at MAX_WIDTH_FRACTION of the map, like the Mac: the words
     # truncate to fit and the pill never grows past it (RULINGS 2026-11-13f)
@@ -115,10 +124,20 @@ def paint_key(painter, viewport: QRectF, items: list) -> tuple:
         painter.drawText(QRectF(x + _SWATCH_W + _GAP, pill.top(), text_w + 1, height),
                          Qt.AlignVCenter | Qt.AlignLeft, word)
         span = QRectF(x, pill.top(), _SWATCH_W + _GAP + text_w, height)
-        hits.append((span, KEYTEXT.FULL[item]))
+        hits.append((span, _full(item)))
         x += _SWATCH_W + _GAP + text_w + _SPACING
     painter.restore()
     return pill, hits
+
+
+def _short(item) -> str:
+    """The item's word: a host's own, or ``O4_Map_Key_Text``'s."""
+    return item.short if isinstance(item, HOST.KeyItem) else KEYTEXT.SHORT[item]
+
+
+def _full(item) -> str:
+    """The item's sentence on hover."""
+    return item.full if isinstance(item, HOST.KeyItem) else KEYTEXT.FULL[item]
 
 
 def tooltip_at(hits: list, pos) -> str | None:

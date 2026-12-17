@@ -6,15 +6,24 @@ import SceneryKit
 /// (SceneryKit `AirportSearch`, the rule the Qt window shares), or one
 /// "No airport matches" row. Drawn over the map's top-right corner, under
 /// the toolbar field, so typing never loses focus to a popover.
-struct AirportSearchResults: View {
-    @ObservedObject var text: ViewState<String>
-    let search: AirportSearch
+public struct AirportSearchResults: View {
+    @ObservedObject public var text: ViewState<String>
+    public let search: AirportSearch
     /// Whether the text is something else the field handles — a tile key
     /// or a list of codes — which shows no airport list.
-    let handledElsewhere: (String) -> Bool
-    let onPick: (GlobalAirport) -> Void
+    public let handledElsewhere: (String) -> Bool
+    public let onPick: (GlobalAirport) -> Void
 
-    var body: some View {
+    public init(text: ViewState<String>, search: AirportSearch,
+                handledElsewhere: @escaping (String) -> Bool = { _ in false },
+                onPick: @escaping (GlobalAirport) -> Void) {
+        self.text = text
+        self.search = search
+        self.handledElsewhere = handledElsewhere
+        self.onPick = onPick
+    }
+
+    public var body: some View {
         let query = text.value
         if AirportSearch.normalize(query).unicodeScalars.count >= AirportSearch.minQueryLength,
            !handledElsewhere(query) {

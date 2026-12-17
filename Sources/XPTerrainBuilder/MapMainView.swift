@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import SceneryKit
+import SceneryMapKit
 
 /// The map-centric main window: toolbar (search / analyze), world map with
 /// the X-Plane tile grid + scenery overlays, package inspector on the right,
@@ -192,34 +193,14 @@ struct MapMainView: View {
             ModeSwitch(model: buildModel.appMode)
         }
         ToolbarItem(placement: .navigation) {
-            // Live map imagery source — independent of the build provider.
-            Menu {
-                Picker("Imagery Preview", selection: Binding(
-                    get: { buildModel.mapPreviewProvider },
-                    set: { buildModel.mapPreviewProvider = $0 }
-                )) {
-                    // The engine's one list (#1345): sources the map can't
-                    // draw, or that didn't answer at launch, show greyed
-                    // with the reason.
-                    ForEach(ImageryMenu.sections(ImageryMenu.entries(
-                        buildModel.imagerySources, statuses: buildModel.imageryStatus,
-                        forMap: true))) { section in
-                        Section(section.title) {
-                            ForEach(section.entries) { entry in
-                                Text(entry.label).tag(entry.code)
-                                    .disabled(!entry.enabled)
-                                    .help(entry.tooltip)
-                            }
-                        }
-                    }
-                }
-                .pickerStyle(.inline)
-            } label: {
-                Label(buildModel.imagery.activeLabel ?? "Imagery",
-                      systemImage: "globe.americas.fill")
-                    .labelStyle(.titleAndIcon)
-            }
-            .help("Choose which imagery source the map previews — independent of the provider used for building")
+            // Live map imagery source — independent of the build provider
+            // (SceneryMapKit's picker over the engine's one list, #1345).
+            ImageryPreviewMenu(selection: Binding(
+                                   get: { buildModel.mapPreviewProvider },
+                                   set: { buildModel.mapPreviewProvider = $0 }),
+                               sources: buildModel.imagerySources,
+                               statuses: buildModel.imageryStatus,
+                               activeLabel: buildModel.imagery.activeLabel)
         }
         // Trailing edge, per the HIG (Finder/Mail put search last). The
         // map's Filter menu (#2097) sits just left of search, standard
@@ -580,94 +561,5 @@ struct UnknownCodesAlert: ViewModifier {
     private var isPresented: Binding<Bool> {
         Binding(get: { !message.value.isEmpty },
                 set: { if !$0 { message.value = "" } })
-    }
-}
-
-/// The genuine AppKit search control, wrapped: correct placeholder
-/// metrics, magnifier, clear button, ESC handling — for free.
-struct ToolbarSearchField: NSViewRepresentable {
-    /// Posted by the Edit ▸ Find menu (⌘F) to focus the field.
-    static let focusNotification = Notification.Name("XPSDFocusSearch")
-
-    @ObservedObject var text: ViewState<String>
-    let placeholder: String
-    let onSubmit: () -> Void
-    /// The field was emptied (Esc, its clear button, or deleting the text).
-    var onClear: () -> Void = {}
-
-    func makeNSView(context: Context) -> NSSearchField {
-        let field = Self.makeField(placeholder: placeholder)
-        // Action fires on Return (and on clear), not per keystroke.
-        field.sendsWholeSearchString = true
-        field.target = context.coordinator
-        field.action = #selector(Coordinator.submitted(_:))
-        field.delegate = context.coordinator
-        context.coordinator.observeFocusRequests(for: field)
-        return field
-    }
-
-    /// The bare control. Long text scrolls horizontally inside the field
-    /// instead of being clipped at its right edge (#1224).
-    static func makeField(placeholder: String) -> NSSearchField {
-        let field = NSSearchField()
-        field.placeholderString = placeholder
-        field.controlSize = .regular
-        field.usesSingleLineMode = true
-        field.lineBreakMode = .byClipping
-        field.cell?.isScrollable = true
-        field.cell?.wraps = false
-        return field
-    }
-
-    func updateNSView(_ field: NSSearchField, context: Context) {
-        if field.stringValue != text.value {
-            field.stringValue = text.value
-        }
-        if field.placeholderString != placeholder {
-            field.placeholderString = placeholder
-        }
-    }
-
-    func makeCoordinator() -> Coordinator {
-        Coordinator(self)
-    }
-
-    final class Coordinator: NSObject, NSSearchFieldDelegate {
-        let parent: ToolbarSearchField
-        private var focusObserver: NSObjectProtocol?
-
-        init(_ parent: ToolbarSearchField) {
-            self.parent = parent
-        }
-
-        deinit {
-            if let focusObserver {
-                NotificationCenter.default.removeObserver(focusObserver)
-            }
-        }
-
-        func observeFocusRequests(for field: NSSearchField) {
-            focusObserver = NotificationCenter.default.addObserver(
-                forName: ToolbarSearchField.focusNotification, object: nil, queue: .main
-            ) { [weak field] _ in
-                guard let field, field.window?.isKeyWindow == true else { return }
-                field.window?.makeFirstResponder(field)
-            }
-        }
-
-        func controlTextDidChange(_ notification: Notification) {
-            guard let field = notification.object as? NSSearchField else { return }
-            parent.text.value = field.stringValue
-            if field.stringValue.isEmpty { parent.onClear() }
-        }
-
-        @objc func submitted(_ sender: NSSearchField) {
-            parent.text.value = sender.stringValue
-            if !sender.stringValue.isEmpty {
-                parent.onSubmit()
-            } else {
-                parent.onClear()
-            }
-        }
     }
 }

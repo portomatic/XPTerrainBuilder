@@ -292,7 +292,8 @@ public struct InstallationScanner {
         }
     }
 
-    static let laminarPackNames: Set<String> = [
+    /// Laminar's own packs (a host draws their airports as X-Plane's defaults).
+    public static let laminarPackNames: Set<String> = [
         "Global Airports",
         "X-Plane Landmarks - Chicago",
         "X-Plane Landmarks - Dubai",
@@ -346,7 +347,7 @@ public struct InstallationScanner {
     /// is the single implementation, reached over the protocol's
     /// `airport_index` command, and the app only reads the TSV cache it
     /// produces (`GlobalAirportIndex.readCache`).
-    func parseAirports(inPack packURL: URL) -> [String: AirportInfo] {
+    public func parseAirports(inPack packURL: URL) -> [String: AirportInfo] {
         let candidates = [
             packURL.appendingPathComponent("Earth nav data/apt.dat"),
             packURL.appendingPathComponent("Earth Nav Data/apt.dat"),

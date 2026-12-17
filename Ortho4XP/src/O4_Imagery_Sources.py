@@ -40,6 +40,7 @@ __all__ = [
     "imagery_sources", "is_previewable", "preview_max_zl", "preview_min_zl",
     "preview_tile_url",
     "tile_source",
+    "api_key", "set_api_key",
 ]
 
 #: Internal layers no picker offers (the sea overlay's low-resolution layer).
@@ -536,3 +537,48 @@ def check_status(emit: Callable[[str, str, str], None],
 
     threading.Thread(target=run, daemon=True, name="o4-imagery-status").start()
     return {"started": True, "count": len(wanted)}
+
+
+# ---------------------------------------------------------------------------
+# API keys: the one store (docs/SceneryMapKit.md)
+# ---------------------------------------------------------------------------
+def _key_session(code: str) -> str:
+    """The session a source's API key is stored under, or ``ValueError``."""
+    provider = IMG.providers_dict.get(code)
+    if provider is None:
+        raise ValueError(f"unknown imagery source {code!r}")
+    import O4_Authenticated_Sessions as SESSIONS
+    session_name = provider.get("session_name")
+    if (not session_name or SESSIONS.credential_kind(provider)
+            != SESSIONS.CREDENTIAL_KIND_API_KEY):
+        raise ValueError(f"imagery source {code!r} takes no API key")
+    return session_name
+
+
+def api_key(code: str) -> Optional[str]:
+    """The API key stored for source ``code``, or None.
+
+    The engine's own store (``O4_Authenticated_Sessions``: the platform
+    secret store, or the front end's secret broker) -- the same key a
+    build and :func:`check_status` use, so another app reading imagery
+    through this module shares it.  ``ValueError`` for a source that
+    takes no key.
+    """
+    import O4_Authenticated_Sessions as SESSIONS
+    return SESSIONS.load_api_key(_key_session(code)) or None
+
+
+def set_api_key(code: str, key: Optional[str]) -> None:
+    """Store ``key`` for source ``code`` (None or blank forgets it).
+
+    No validation against the service (``O4_Authenticated_Sessions.
+    sign_in_api_key`` does that); raises ``CredentialStoreUnavailable``
+    when no secret store can hold it.
+    """
+    import O4_Authenticated_Sessions as SESSIONS
+    session_name = _key_session(code)
+    key = (key or "").strip()
+    if key:
+        SESSIONS.store_api_key(session_name, key)
+    else:
+        SESSIONS.delete_api_key(session_name)

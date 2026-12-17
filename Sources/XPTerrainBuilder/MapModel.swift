@@ -1,129 +1,7 @@
 import Foundation
 import SwiftUI
 import SceneryKit
-
-/// Equirectangular camera: world position of the view center plus zoom.
-/// Web-Mercator camera. Conformal: shapes keep their true local
-/// proportions everywhere — a 1°×1° scenery tile is square at the equator
-/// and progressively TALLER than wide toward the poles (~2.4:1 at 65°N),
-/// matching reality and the mercator imagery sources (whose tiles project
-/// to exact screen rects, no warping).
-struct MapCamera: Equatable {
-    var centerLon: Double = -40
-    var centerLat: Double = 30
-    /// Pixels per degree of LONGITUDE. Mercator Y is measured in the same
-    /// unit (degrees at the equator), so zoom thresholds keep their
-    /// meaning and the world spans 360 × 2·yLimit "degrees".
-    var scale: Double = 3.4
-
-    /// Mercator Y in equator-degree units.
-    static func mercatorY(lat: Double) -> Double {
-        let phi = min(max(lat, -latLimit), latLimit) * .pi / 180
-        return log(tan(.pi / 4 + phi / 2)) * 180 / .pi
-    }
-
-    static func latitude(mercatorY y: Double) -> Double {
-        (2 * atan(exp(y * .pi / 180)) - .pi / 2) * 180 / .pi
-    }
-
-    func point(lon: Double, lat: Double, in size: CGSize) -> CGPoint {
-        CGPoint(x: size.width / 2 + (lon - centerLon) * scale,
-                y: size.height / 2
-                    - (Self.mercatorY(lat: lat) - Self.mercatorY(lat: centerLat)) * scale)
-    }
-
-    func coordinate(of point: CGPoint, in size: CGSize) -> (lon: Double, lat: Double) {
-        (centerLon + (Double(point.x) - Double(size.width) / 2) / scale,
-         Self.latitude(mercatorY: Self.mercatorY(lat: centerLat)
-                       - (Double(point.y) - Double(size.height) / 2) / scale))
-    }
-
-    /// The map's latitude reach matches web-mercator imagery coverage, so
-    /// tiles always fill the viewport — no imagery-less polar bands.
-    static let latLimit = 85.05
-    /// ±latLimit in mercator-Y units (the web-mercator square: ≈ ±180).
-    static let yLimit = MapCamera.mercatorY(lat: latLimit)
-
-    /// Keep the viewport inside the (mercator-bounded) world: minimum zoom
-    /// is "the map fills the window", and the center can't pan past edges.
-    mutating func clamp(in size: CGSize) {
-        if size.width > 0, size.height > 0 {
-            let minScale = max(Double(size.width) / 360,
-                               Double(size.height) / (2 * Self.yLimit))
-            scale = max(scale, minScale)
-        }
-        // Deep-inspection zoom, independent of the imagery source (#1315):
-        // past its ceiling the map overzooms its finest tiles, so nodes can
-        // be edited at fine scale.
-        scale = min(scale, MapOverzoom.scale(forZL: MapOverzoom.maxViewZL))
-        if size.width > 0 {
-            let halfW = Double(size.width) / 2 / scale
-            centerLon = min(max(centerLon, -180 + halfW), 180 - halfW)
-        }
-        if size.height > 0 {
-            let halfH = Double(size.height) / 2 / scale
-            let y = min(max(Self.mercatorY(lat: centerLat), -Self.yLimit + halfH),
-                        Self.yLimit - halfH)
-            centerLat = Self.latitude(mercatorY: y)
-        }
-    }
-
-    /// World-filling fit for a fresh window.
-    static func fitted(to size: CGSize) -> MapCamera {
-        var cam = MapCamera(centerLon: -40, centerLat: 30,
-                            scale: max(Double(size.width) / 360,
-                                       Double(size.height) / (2 * yLimit)))
-        cam.clamp(in: size)
-        return cam
-    }
-}
-
-/// Offline Natural Earth land polygons at two detail levels: 110m for world
-/// views, 50m (with per-ring bounding boxes for viewport culling) at zoom.
-enum LandData {
-    struct Ring {
-        let minLon: Double, minLat: Double, maxLon: Double, maxLat: Double
-        let points: [CGPoint]
-    }
-
-    /// Coarse (110m): drawn whole, tiny.
-    static let polygons: [[CGPoint]] = {
-        guard let url = Bundle.appResources.url(forResource: "land", withExtension: "json"),
-              let data = try? Data(contentsOf: url),
-              let raw = try? JSONSerialization.jsonObject(with: data) as? [[[Double]]]
-        else { return [] }
-        return raw.map { ring in
-            ring.compactMap { pair in
-                pair.count >= 2 ? CGPoint(x: pair[0], y: pair[1]) : nil
-            }
-        }
-    }()
-
-    /// Detailed (50m): 60k points across 1,421 bbox-tagged rings; the canvas
-    /// draws only rings intersecting the viewport.
-    static let detailedRings: [Ring] = {
-        guard let url = Bundle.appResources.url(forResource: "land50", withExtension: "json"),
-              let data = try? Data(contentsOf: url),
-              let raw = try? JSONSerialization.jsonObject(with: data) as? [[Any]]
-        else { return [] }
-        return raw.compactMap { entry in
-            guard entry.count == 5,
-                  let minLon = entry[0] as? Double, let minLat = entry[1] as? Double,
-                  let maxLon = entry[2] as? Double, let maxLat = entry[3] as? Double,
-                  let flat = entry[4] as? [Double], flat.count >= 8
-            else { return nil }
-            var points: [CGPoint] = []
-            points.reserveCapacity(flat.count / 2)
-            var i = 0
-            while i + 1 < flat.count {
-                points.append(CGPoint(x: flat[i], y: flat[i + 1]))
-                i += 2
-            }
-            return Ring(minLon: minLon, minLat: minLat, maxLon: maxLon, maxLat: maxLat,
-                        points: points)
-        }
-    }()
-}
+import SceneryMapKit
 
 /// Everything the map needs, precomputed ONCE per installation scan.
 /// Rebuilding this per frame (or string-parsing tile keys in the draw loop)
@@ -143,7 +21,19 @@ struct MapOverlays: Sendable {
         /// The index files it as an ICAO airport (the Filter menu's kind,
         /// #2097); one the index lacks is Small.
         var icaoCoded = false
+
+        /// Its SceneryMapKit pin: a pack's airport is "custom" (magenta,
+        /// prominent), X-Plane's own "default" (gray).
+        func pin(state: String) -> MapPin {
+            MapPin(code: icao, latitude: info.latitude, longitude: info.longitude,
+                   sizeClass: sizeClass, runwayMeters: runwayMeters,
+                   icaoCoded: icaoCoded, state: state)
+        }
     }
+
+    /// The pin states this app draws (`BuildMapLayers.pinStyle`).
+    static let customPinState = "custom"
+    static let defaultPinState = "default"
 
     struct TintTile: Sendable {
         let lat: Int
@@ -303,6 +193,14 @@ struct MapOverlays: Sendable {
     /// load order): they belong to every viewport — hiding them made the
     /// inspector count disagree with the catalog and buried their findings.
     var everywherePacks: [SceneryPack] = []
+    /// `airports` and `defaultAirports` as the map's pins, made with them
+    /// (never per frame: the default list is 35k rows).
+    private(set) var pins = MapPins.empty
+
+    private mutating func makePins() {
+        pins = MapPins(background: defaultAirports.map { $0.pin(state: Self.defaultPinState) },
+                       prominent: airports.map { $0.pin(state: Self.customPinState) })
+    }
 
     static let empty = MapOverlays(packs: [])
 
@@ -393,6 +291,7 @@ struct MapOverlays: Sendable {
         tintTiles = kinds.map { hash, kind in
             TintTile(lat: hash / 1000 - 90, lon: hash % 1000 - 180, kind: kind)
         }
+        makePins()
     }
 
     /// Same overlays carrying the default-airport marks, minus every ICAO a
@@ -434,6 +333,7 @@ struct MapOverlays: Sendable {
                            icaoCoded: airport.category == GlobalAirport.icaoCategory)
         }
         .sorted { ($0.sizeClass, -$0.runwayMeters) < ($1.sizeClass, -$1.runwayMeters) }
+        updated.makePins()
         return updated
     }
 

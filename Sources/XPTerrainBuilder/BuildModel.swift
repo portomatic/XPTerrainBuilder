@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import SceneryKit
+import SceneryMapKit
 import os
 
 private let buildLog = Logger(subsystem: "com.novemberlima.XPTerrainBuilder", category: "build")

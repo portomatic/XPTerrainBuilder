@@ -1,5 +1,6 @@
 import SwiftUI
 import SceneryKit
+import SceneryMapKit
 
 // The sloping rectangle on the map (#2137, owner 2026-11-17 15:58Z; Qt's
 // `O4_Qt_Patch_Shape_Alt`): the high edge drawn thicker, a large outlined

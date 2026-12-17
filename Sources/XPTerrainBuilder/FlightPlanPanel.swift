@@ -1,5 +1,6 @@
 import SwiftUI
 import SceneryKit
+import SceneryMapKit
 
 /// The "Select from flight plan" panel over the map's top-left corner
 /// (issue #829; the Qt half is `O4_Qt_Flight_Plan.FlightPlanDialog`). Not a

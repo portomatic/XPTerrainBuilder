@@ -2,6 +2,7 @@ import AppKit
 import Combine
 import CoreGraphics
 import SceneryKit
+import SceneryMapKit
 
 /// The 3D preview's imagery drape (patch-editor spec §5, round 6c): the
 /// map's live-imagery tiles, asked of the app's `ImageryModel` — its memory

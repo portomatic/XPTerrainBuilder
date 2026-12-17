@@ -3,6 +3,7 @@ import Combine
 import ImageIO
 import SwiftUI
 import SceneryKit
+import SceneryMapKit
 
 /// The terrain view under the patch layer (#1320, owner Q134: hillshade
 /// plus contours; the Qt app's `O4_Qt_Terrain_Relief`). While the

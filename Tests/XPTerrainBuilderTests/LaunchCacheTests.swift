@@ -1,5 +1,6 @@
 import XCTest
 import SceneryKit
+import SceneryMapKit
 @testable import XPTerrainBuilder
 
 /// #2301: a launch draws last session's map (tiles, World states, imagery

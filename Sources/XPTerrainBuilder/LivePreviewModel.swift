@@ -1,6 +1,7 @@
 import AppKit
 import ImageIO
 import SceneryKit
+import SceneryMapKit
 
 /// The map's "Live flight preview" (#2001): each visible texture square
 /// drawn from the imagery installed for X-Plane, at the resolution the map

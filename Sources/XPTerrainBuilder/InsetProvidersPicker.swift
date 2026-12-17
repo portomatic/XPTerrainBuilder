@@ -1,5 +1,6 @@
 import SwiftUI
 import SceneryKit
+import SceneryMapKit
 
 /// Settings' "Inset providers" (`airport_elevation_providers`, #2395):
 /// "Auto (best available)" plus one checkbox per airport inset provider

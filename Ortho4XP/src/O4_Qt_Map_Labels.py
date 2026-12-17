@@ -289,6 +289,20 @@ class AirportLayer:
             self._plan_key = key
         return self._plan
 
+    def airport_at(self, x: float, y: float, slack: float = 3.0):
+        """The code of the mark last planned nearest viewport point
+        ``(x, y)``, within its radius plus ``slack`` px, or None."""
+        if self._plan is None:
+            return None
+        (candidates, _dims, marks, _labels, radius) = self._plan
+        best = None
+        for i in marks:
+            c = candidates[i]
+            d = math.hypot(c.x - x, c.y - y)
+            if d <= radius + slack and (best is None or d <= best[1]):
+                best = (c.code, d)
+        return best[0] if best else None
+
     def paint(self, painter, key, scale, bounds, affine,
               default_color: QColor, custom_color: QColor,
               dim_alpha: int, text_scale: float = TS.DEFAULT) -> None:
@@ -323,11 +337,13 @@ class AirportLayer:
     def _draw(self, painter, ratio, default_color, custom_color, dim_alpha):
         (candidates, _dims, _marks, labels, radius) = self._plan
         width = max(1.4, radius * 0.4)
-        # Default marks first, custom (magenta) on top: one blit a mark.
-        (defaults, dimmed, customs) = self._points
-        for points, color, alpha in ((defaults, default_color, None),
-                                     (dimmed, custom_color, dim_alpha),
-                                     (customs, custom_color, 242)):
+        # Default marks first, custom (magenta) on top: one blit a mark;
+        # a host's styled pins (O4_Qt_Map_Host.pin_style) between them.
+        (defaults, dimmed, customs, styled) = self._points
+        groups = [(defaults, default_color, None), (dimmed, custom_color, dim_alpha)]
+        groups += [(points, QColor.fromRgba(rgba), None) for rgba, points in styled.items()]
+        groups.append((customs, custom_color, 242))
+        for points, color, alpha in groups:
             if not points:
                 continue
             color = QColor(color)
@@ -373,10 +389,15 @@ def _mark_sprite(radius: float, width: float, color: QColor, ratio: float
 
 
 def _mark_points(candidates, dims, marks):
-    """The marks' points as ``(default, dimmed custom, custom)`` lists,
-    drawn in that order (custom on top)."""
-    points = ([], [], [])
+    """The marks' points as ``(default, dimmed custom, custom, styled)``:
+    three lists and ``{rgba: points}`` for the custom rows whose ``dim``
+    is a host's ``QColor`` (O4_Qt_Map_Host), drawn default, dimmed,
+    styled, custom (custom on top)."""
+    points = ([], [], [], {})
     for i in marks:
         c = candidates[i]
+        if c.custom and isinstance(dims[i], QColor):
+            points[3].setdefault(dims[i].rgba(), []).append((c.x, c.y))
+            continue
         points[0 if not c.custom else 1 if dims[i] else 2].append((c.x, c.y))
     return points

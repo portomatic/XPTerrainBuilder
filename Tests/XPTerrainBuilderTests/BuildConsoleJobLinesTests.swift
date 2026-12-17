@@ -1,5 +1,6 @@
 import XCTest
 import SceneryKit
+import SceneryMapKit
 @testable import XPTerrainBuilder
 
 /// #2148: the build console shows the selected tiles' lines; another

@@ -5,10 +5,10 @@ import Combine
 /// Command Line Tools toolchain (the SwiftUIMacros plugin only ships inside
 /// Xcode). Use `@StateObject private var flag = ViewState(false)` and bind
 /// with `$flag.value`.
-final class ViewState<Value>: ObservableObject {
-    @Published var value: Value
+public final class ViewState<Value>: ObservableObject {
+    @Published public var value: Value
 
-    init(_ initialValue: Value) {
+    public init(_ initialValue: Value) {
         self.value = initialValue
     }
 }

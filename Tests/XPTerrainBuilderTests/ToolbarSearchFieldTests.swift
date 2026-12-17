@@ -1,5 +1,6 @@
 import AppKit
 import XCTest
+import SceneryMapKit
 @testable import XPTerrainBuilder
 
 /// The toolbar search field scrolls long text instead of clipping it (#1224).

@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import SceneryMapKit
 
 /// First-launch prompt for the data folder: where downloaded imagery,
 /// elevation data, caches and built scenery tiles are stored. The engine

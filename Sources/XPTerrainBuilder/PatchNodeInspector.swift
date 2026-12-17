@@ -1,5 +1,6 @@
 import SwiftUI
 import SceneryKit
+import SceneryMapKit
 
 /// The Patch box's node inspector in Edit mode (patch-editor spec §4,
 /// mockup): one node — lat/lon (a click copies `lat, lon`, #1281), the

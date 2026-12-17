@@ -39,7 +39,10 @@ struct ImageryProviderSpec: Equatable {
     static let appUserAgent: String = {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString")
             as? String ?? "1.0"
-        return "XPTerrainBuilder/\(version) (X-Plane scenery builder; macOS)"
+        // The host app's own name (OSM's policy names the app asking).
+        let app = Bundle.main.object(forInfoDictionaryKey: "CFBundleName")
+            as? String ?? "XPTerrainBuilder"
+        return "\(app)/\(version) (X-Plane scenery builder; macOS)"
     }()
 
     /// The UA to send for this provider: honest for OSM (policy), the
@@ -60,9 +63,11 @@ struct ImageryProviderSpec: Equatable {
 /// them in memory and on disk — the same Previews/livemap/<code>/<z>/<x>_<y>.jpg
 /// layout under the data root, so the two GUIs share downloads.
 @MainActor
-final class ImageryModel: ObservableObject {
+public final class ImageryModel: ObservableObject {
     /// Bumped whenever a tile lands; the map canvas observes this.
-    @Published private(set) var generation = 0
+    @Published public private(set) var generation = 0
+
+    public init() {}
 
     struct TileKey: Hashable {
         let code: String
@@ -126,14 +131,14 @@ final class ImageryModel: ObservableObject {
     }()
 
     /// The active source's display name for the toolbar button.
-    var activeLabel: String? {
+    public var activeLabel: String? {
         activeCombined?.code ?? active?.code
     }
 
-    var hasActiveSource: Bool { active != nil || activeCombined != nil }
+    public var hasActiveSource: Bool { active != nil || activeCombined != nil }
 
     /// Zoom ceiling for the active source (max member ceiling for combined).
-    var activeMaxZL: Int {
+    public var activeMaxZL: Int {
         if let activeCombined {
             return activeCombined.members.compactMap { specs[$0.code]?.maxZL }.max() ?? 21
         }
@@ -142,7 +147,7 @@ final class ImageryModel: ObservableObject {
 
     /// Zoom floor for the active source (#2017): the highest member floor
     /// for combined, nil when none declares one (`preview_min_zl`).
-    var activeMinZL: Int? {
+    public var activeMinZL: Int? {
         if let activeCombined {
             return activeCombined.members.compactMap { specs[$0.code]?.preview.minZL }.max()
         }
@@ -152,7 +157,7 @@ final class ImageryModel: ObservableObject {
     /// Takes the engine's source list: every single source's preview and
     /// every combined source's layers (with their own previews and extent
     /// boxes), and points the disk cache at the data root.
-    func configure(sources: [O4ImagerySource], dataRoot: URL?) {
+    public func configure(sources: [O4ImagerySource], dataRoot: URL?) {
         specs = [:]
         combined = [:]
         for source in sources {
@@ -183,7 +188,7 @@ final class ImageryModel: ObservableObject {
     /// Realtime provider switch: the map re-requests visible tiles from the
     /// new source on its next draw. Unmappable/unknown codes fall back to
     /// OSM, exactly like the Qt map.
-    func setProvider(_ code: String) {
+    public func setProvider(_ code: String) {
         requestedCode = code
         let nextCombined = combined[code]
         let next = nextCombined == nil ? (specs[code] ?? specs["OSM"]) : nil
@@ -204,7 +209,7 @@ final class ImageryModel: ObservableObject {
     }
 
     /// True while a source cross-fade is still in progress.
-    var crossfading: Bool {
+    public var crossfading: Bool {
         (previousActive != nil || previousCombined != nil)
             && CACurrentMediaTime() - switchedAt < Self.crossfadeDuration
     }
@@ -242,7 +247,7 @@ final class ImageryModel: ObservableObject {
     /// disk-load/download is scheduled and `generation` bumps when the tile
     /// becomes drawable. Cache keys use the RESOLVED member code, so
     /// combined and direct selections share downloads.
-    func image(z: Int, x: Int, y: Int) -> (image: CGImage, alpha: CGFloat)? {
+    public func image(z: Int, x: Int, y: Int) -> (image: CGImage, alpha: CGFloat)? {
         guard let spec = resolvedSpec(single: active, combined: activeCombined,
                                       z: z, x: x, y: y),
               z <= spec.maxZL else { return nil }
@@ -255,7 +260,7 @@ final class ImageryModel: ObservableObject {
     /// sub-square of it to crop and scale up — and past a tile the server
     /// answered "no imagery here", the next coarser one (#1540). Never
     /// schedules a URL above `maxZL`.
-    func displayImage(z: Int, x: Int, y: Int)
+    public func displayImage(z: Int, x: Int, y: Int)
         -> (image: CGImage, alpha: CGFloat, ancestor: MapOverzoom.Ancestor)? {
         guard let spec = resolvedSpec(single: active, combined: activeCombined,
                                       z: z, x: x, y: y),
@@ -276,7 +281,7 @@ final class ImageryModel: ObservableObject {
     /// The finest ZL the map draws at a point (#1540): the source's ceiling,
     /// lowered past the tiles there the server answered "no imagery here" —
     /// the "max ZL" the zoom badge names. nil with no source there.
-    func drawnMaxZL(lat: Double, lon: Double) -> Int? {
+    public func drawnMaxZL(lat: Double, lon: Double) -> Int? {
         let z = min(activeMaxZL, 21)
         let x = Int(floor(WebMercator.tileX(lon: lon, z: z)))
         let y = Int(floor(WebMercator.tileY(lat: lat, z: z)))
@@ -302,7 +307,7 @@ final class ImageryModel: ObservableObject {
 
     /// Cache-only peek (never schedules): used for lower-zoom stand-ins
     /// while a tile loads, and for the outgoing source during cross-fades.
-    func cachedImage(previous: Bool, z: Int, x: Int, y: Int) -> CGImage? {
+    public func cachedImage(previous: Bool, z: Int, x: Int, y: Int) -> CGImage? {
         guard let spec = resolvedSpec(previous: previous, z: z, x: x, y: y),
               z <= spec.maxZL else { return nil }
         return memory[TileKey(code: spec.code, z: z, x: x, y: y)]
@@ -310,7 +315,7 @@ final class ImageryModel: ObservableObject {
 
     /// `cachedImage` past the source's ceiling: the cached ancestor and the
     /// sub-square of it that covers the tile (#1315).
-    func cachedDisplayImage(previous: Bool, z: Int, x: Int, y: Int)
+    public func cachedDisplayImage(previous: Bool, z: Int, x: Int, y: Int)
         -> (image: CGImage, ancestor: MapOverzoom.Ancestor)? {
         guard let spec = resolvedSpec(previous: previous, z: z, x: x, y: y),
               let anc = displayAncestor(spec: spec, z: z, x: x, y: y),

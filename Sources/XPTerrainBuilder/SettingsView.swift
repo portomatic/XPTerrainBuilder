@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import SceneryKit
+import SceneryMapKit
 
 /// System Settings-style window: a searchable sidebar of sections. General
 /// holds the app's own settings plus the Ortho4XP app-level ones (engine,

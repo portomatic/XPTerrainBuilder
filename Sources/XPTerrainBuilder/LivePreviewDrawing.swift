@@ -1,5 +1,6 @@
 import SwiftUI
 import SceneryKit
+import SceneryMapKit
 
 /// The live flight preview on Fly mode's map (#2001; owner
 /// 2026-11-12T19:28Z: the map shows exactly what X-Plane shows): each
