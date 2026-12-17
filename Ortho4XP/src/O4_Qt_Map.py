@@ -30,6 +30,7 @@ import O4_Map_Labels as LABELS
 import O4_Map_Overzoom as OVERZOOM
 import O4_Qt_Map_Controls as QTMAPCONTROLS
 import O4_Qt_Map_Favorite as QTFAVSTAR
+import O4_Qt_Map_Host as HOST
 import O4_Qt_Map_Key as QTKEY
 import O4_Qt_Map_Labels as QTLABELS
 import O4_Qt_Map_Legend as QTLEGEND
@@ -332,6 +333,9 @@ class MapView(QGraphicsView):
     tile_menu_requested = Signal(int, int, object)
     # A click on a built tile's star (#2033): (lat, lon, wanted pinned).
     favorite_requested = Signal(object)
+    # A click on a host's item (O4_Qt_Map_Host): its hit_test answer, or
+    # ("airport", code) for a pin under the click.
+    host_hit = Signal(object)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -421,6 +425,9 @@ class MapView(QGraphicsView):
         self._chrome_lift = 0
         #: The Favorite stars on built tiles (#2033): the Build view's only.
         self.favorite_stars = True
+
+        #: Another app's layers (O4_Qt_Map_Host); None: this app's own.
+        self._host = None
 
         # Layers drawn over the map that take the mouse first (the patch
         # editor): paint(painter), mouse_press/move/release(event) -> bool,
@@ -662,9 +669,15 @@ class MapView(QGraphicsView):
         self._airport_layer.set_default(
             [row for row in self._default_airports
              if MAPFILTER.shows_airport(hidden, row[0] in icao, False)])
-        self._airport_layer.set_custom(
-            [row for row in self._custom_airports
-             if MAPFILTER.shows_airport(hidden, row[0] in icao, True)])
+        custom = [row for row in self._custom_airports
+                  if MAPFILTER.shows_airport(hidden, row[0] in icao, True)]
+        if self._host is not None:
+            # A host's state word becomes its mark colour (pin_style);
+            # None leaves the pin out.
+            custom = [(code, lat, lon, self._host.pin_style(state))
+                      for (code, lat, lon, state) in custom]
+            custom = [row for row in custom if row[3] is not None]
+        self._airport_layer.set_custom(custom)
         self.viewport().update()
 
     def set_airport_sizes(self, sizes):
@@ -684,6 +697,20 @@ class MapView(QGraphicsView):
         """The enabled custom packs' airport marks as ``(code, lat, lon)``."""
         return [(row[0], row[1], row[2]) for row in self._custom_airports]
 
+    def set_host(self, host):
+        """Hand the map another app's layers (``O4_Qt_Map_Host``): the map
+        then draws the base world and its pins and calls ``host`` for the
+        rest, its key and its clicks; this app's tile layers stay off."""
+        self._host = host
+        self.favorite_stars = host is None
+        self._refresh_airport_layer()
+
+    def _host_paint(self, painter, layer):
+        if self._host is not None:
+            painter.save()
+            self._host.paint(painter, layer, self)
+            painter.restore()
+
     def add_layer(self, layer):
         """Draw ``layer`` over the map and offer it the mouse first."""
         self._layers.append(layer)
@@ -698,9 +725,11 @@ class MapView(QGraphicsView):
 
     def set_custom_airports(self, airports):
         """Custom-pack airport marks: ``(code, lat, lon, dim)`` rows,
-        ``dim`` marking a pack X-Plane will not load."""
+        ``dim`` marking a pack X-Plane will not load; with a host
+        (:meth:`set_host`) the fourth field is the host's state word."""
         self._custom_airports = [
-            (str(code), float(lat), float(lon), bool(dim))
+            (str(code), float(lat), float(lon),
+             str(dim) if self._host is not None else bool(dim))
             for (code, lat, lon, dim) in airports
         ]
         self._refresh_airport_layer()
@@ -986,7 +1015,7 @@ class MapView(QGraphicsView):
             and (event.position() - self._press_pos).manhattanLength() < MAP_CLICK_SLOP_PX
             and not self._locked
         ):
-            if not self._favorite_click(event):
+            if not (self._host_click(event) or self._favorite_click(event)):
                 self._handle_click(event)
         self._press_pos = None
         super().mouseReleaseEvent(event)
@@ -1002,6 +1031,21 @@ class MapView(QGraphicsView):
         scene_pos = self.mapToScene(event.position().toPoint())
         lat, lon = GEO.pix_to_wgs84(scene_pos.x(), scene_pos.y(), SCENE_ZL)
         return (math.floor(lat), math.floor(lon))
+
+    def _host_click(self, event) -> bool:
+        """With a host: its item, else a pin, under the click is emitted
+        as :attr:`host_hit` instead of selecting the tile."""
+        if self._host is None:
+            return False
+        pos = event.position()
+        hit = self._host.hit_test(self, pos)
+        if hit is None:
+            code = self._airport_layer.airport_at(pos.x(), pos.y())
+            hit = None if code is None else ("airport", code)
+        if hit is None:
+            return False
+        self.host_hit.emit(hit)
+        return True
 
     def _favorite_click(self, event) -> bool:
         """A click on a built tile's star (#2033) asks for its Favorite to
@@ -1359,8 +1403,11 @@ class MapView(QGraphicsView):
         # radius-1e-5 ellipses through that transform costs an order of
         # magnitude more than stroking the same dots at screen scale.
         # Tile labels likewise (#817): under the airports.
-        self._draw_tile_labels(painter)
+        if self._host is None:
+            self._draw_tile_labels(painter)
+        self._host_paint(painter, HOST.LAYERS[1])
         self._draw_airports(painter)
+        self._host_paint(painter, HOST.LAYERS[2])
         for layer in self._layers:
             layer.paint(painter)
         # The one key (O4_Qt_Map_Key) at the bottom-right, the ZL pill
@@ -1377,6 +1424,8 @@ class MapView(QGraphicsView):
 
     def _key_items(self) -> list:
         """The key's items: the Fly view's, or the kinds on the map now."""
+        if self._host is not None:
+            return self._host.key_items()
         if self.fly_key is not None:
             return self.fly_key()
         if not MAPFILTER.shows_any_tile(self._filter_hidden):
@@ -1429,6 +1478,7 @@ class MapView(QGraphicsView):
             180, math.ceil(lon_hi)
         )
 
+        self._host_paint(painter, HOST.LAYERS[0])
         # 1-degree grid
         if self._zoom >= 4.5 and (lat_hi - lat_lo) * (lon_hi - lon_lo) < 3000:
             pen = QPen(QColor(255, 255, 255, 70))
@@ -1452,7 +1502,7 @@ class MapView(QGraphicsView):
         font.setPointSizeF(9)
         painter.setFont(font)
 
-        if (lat_hi - lat_lo) * (lon_hi - lon_lo) < 3000:
+        if self._host is None and (lat_hi - lat_lo) * (lon_hi - lon_lo) < 3000:
             visible = list(visible)
             QTWORLD.paint_world(
                 painter, self._world, visible, self._tile_rect, scale,
