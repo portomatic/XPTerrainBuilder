@@ -47,7 +47,7 @@ TOOLBAR = (
     # RULINGS 2026-11-11k: Build · Fly leads (spec §14; 10j's Library
     # retired).
     ("mode", "ModeSwitch(model:", "mode_switch"),
-    ("imagery_preview", 'Picker("Imagery Preview"', "map_provider_combo"),
+    ("imagery_preview", "ImageryPreviewMenu(selection:", "map_provider_combo"),  # SceneryMapKit
     ("map_filter", "MapFilterMenu(stored:", "map_filter_button"),   # #2097
     ("search", "ToolbarSearchField(", "search_edit"),
     ("side_panel", 'Image(systemName: "sidebar.trailing")', "panel_toggle"),

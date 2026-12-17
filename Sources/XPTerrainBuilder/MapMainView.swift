@@ -193,34 +193,14 @@ struct MapMainView: View {
             ModeSwitch(model: buildModel.appMode)
         }
         ToolbarItem(placement: .navigation) {
-            // Live map imagery source — independent of the build provider.
-            Menu {
-                Picker("Imagery Preview", selection: Binding(
-                    get: { buildModel.mapPreviewProvider },
-                    set: { buildModel.mapPreviewProvider = $0 }
-                )) {
-                    // The engine's one list (#1345): sources the map can't
-                    // draw, or that didn't answer at launch, show greyed
-                    // with the reason.
-                    ForEach(ImageryMenu.sections(ImageryMenu.entries(
-                        buildModel.imagerySources, statuses: buildModel.imageryStatus,
-                        forMap: true))) { section in
-                        Section(section.title) {
-                            ForEach(section.entries) { entry in
-                                Text(entry.label).tag(entry.code)
-                                    .disabled(!entry.enabled)
-                                    .help(entry.tooltip)
-                            }
-                        }
-                    }
-                }
-                .pickerStyle(.inline)
-            } label: {
-                Label(buildModel.imagery.activeLabel ?? "Imagery",
-                      systemImage: "globe.americas.fill")
-                    .labelStyle(.titleAndIcon)
-            }
-            .help("Choose which imagery source the map previews — independent of the provider used for building")
+            // Live map imagery source — independent of the build provider
+            // (SceneryMapKit's picker over the engine's one list, #1345).
+            ImageryPreviewMenu(selection: Binding(
+                                   get: { buildModel.mapPreviewProvider },
+                                   set: { buildModel.mapPreviewProvider = $0 }),
+                               sources: buildModel.imagerySources,
+                               statuses: buildModel.imageryStatus,
+                               activeLabel: buildModel.imagery.activeLabel)
         }
         // Trailing edge, per the HIG (Finder/Mail put search last). The
         // map's Filter menu (#2097) sits just left of search, standard
