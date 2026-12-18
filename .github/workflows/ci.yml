@@ -55,7 +55,7 @@ env:
 jobs:
   changes:
     name: Changed areas
-    runs-on: ubuntu-22.04
+    runs-on: "t5host-9bc0d21591f2749e4613-1"
     timeout-minutes: 5
     outputs:
       python: ${{ steps.areas.outputs.python }}
@@ -76,7 +76,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.swift == 'true'
     name: Build & test (macOS)
-    runs-on: macos-15
+    runs-on: "t5host-9bc0d21591f2749e4613-0"
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -142,7 +142,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.python == 'true'
     name: Python tests (${{ matrix.os }}, ${{ matrix.shard }}/4)
-    runs-on: ${{ matrix.os }}
+    runs-on: "t5host-9bc0d21591f2749e4613-parked"
     timeout-minutes: 60
     strategy:
       fail-fast: false        # one platform's red must not hide another's
